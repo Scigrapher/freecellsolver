@@ -1,0 +1,279 @@
+import { advanceFoundations, generateLegalMoves, type Move } from "./moves";
+import type {
+  SolveWorkerRequest,
+  WorkerResponse,
+} from "./protocol";
+import { GameState, type PositionSnapshot } from "./state";
+
+export interface ParallelSolveStats {
+  expanded: number;
+  generated: number;
+  workers: number;
+  branches: number;
+  elapsedMs: number;
+}
+
+export interface ParallelSolveResult {
+  status: "solved" | "proved-impossible" | "limit" | "cancelled";
+  moves: Move[];
+  prefixMoves: Move[];
+  stats: ParallelSolveStats;
+  message?: string;
+}
+
+export interface ParallelProgress {
+  expanded: number;
+  generated: number;
+  foundationCount: number;
+  frontier: number;
+  workers: number;
+  elapsedMs: number;
+}
+
+export interface ParallelSolveOptions {
+  threads?: number;
+  maxExpandedPerBranch?: number;
+  weight?: number;
+  timeLimitMs?: number;
+  onProgress?: (progress: ParallelProgress) => void;
+}
+
+interface WorkerSlot {
+  worker: Worker;
+  expanded: number;
+  generated: number;
+  frontier: number;
+  foundationCount: number;
+  done: boolean;
+  finishedStatus: "exhausted" | "limit";
+}
+
+export class ParallelSolver {
+  private workers: WorkerSlot[] = [];
+  private cancelled = false;
+  private settle: ((result: ParallelSolveResult) => void) | null = null;
+
+  async solve(
+    snapshot: PositionSnapshot,
+    options: ParallelSolveOptions = {},
+  ): Promise<ParallelSolveResult> {
+    this.cancel();
+    this.cancelled = false;
+
+    const startedAt = Date.now();
+    const maxExpanded = options.maxExpandedPerBranch ?? 400_000;
+    const weight = options.weight ?? 1.28;
+    const timeLimit = options.timeLimitMs ?? 180_000;
+    const deadline = startedAt + timeLimit;
+
+    const prepared = GameState.fromSnapshot(snapshot);
+    const prefixMoves = advanceFoundations(prepared);
+    if (prepared.isSolved()) {
+      return {
+        status: "solved",
+        moves: [],
+        prefixMoves,
+        stats: {
+          expanded: 0,
+          generated: 0,
+          workers: 0,
+          branches: 0,
+          elapsedMs: Date.now() - startedAt,
+        },
+      };
+    }
+
+    const rootMoves = generateLegalMoves(prepared);
+    if (rootMoves.length === 0) {
+      return {
+        status: "proved-impossible",
+        moves: [],
+        prefixMoves,
+        stats: {
+          expanded: 0,
+          generated: 0,
+          workers: 0,
+          branches: 0,
+          elapsedMs: Date.now() - startedAt,
+        },
+        message: "No legal continuation exists from this position.",
+      };
+    }
+
+    const hardwareThreads =
+      typeof navigator !== "undefined" && navigator.hardwareConcurrency
+        ? navigator.hardwareConcurrency
+        : 4;
+    const requestedThreads = Math.max(1, options.threads ?? Math.min(4, hardwareThreads));
+    const workerCount = Math.min(requestedThreads, rootMoves.length);
+    const buckets = Array.from({ length: workerCount }, () => [] as number[]);
+    rootMoves.forEach((_move, index) => {
+      buckets[index % workerCount].push(index);
+    });
+
+    return new Promise<ParallelSolveResult>((resolve, reject) => {
+      this.settle = resolve;
+
+      let completedWorkers = 0;
+      let limitSeen = false;
+      const activeWorkerCount = workerCount;
+
+      const overall = () => {
+        return this.workers.reduce(
+          (totals, slot) => ({
+            expanded: totals.expanded + slot.expanded,
+            generated: totals.generated + slot.generated,
+            foundationCount: Math.max(totals.foundationCount, slot.foundationCount),
+            frontier: totals.frontier + slot.frontier,
+          }),
+          { expanded: 0, generated: 0, foundationCount: 0, frontier: 0 },
+        );
+      };
+
+      const finishIfComplete = () => {
+        if (completedWorkers !== this.workers.length || this.cancelled) {
+          return;
+        }
+        const current = overall();
+        this.disposeWorkers();
+        resolve({
+          status: limitSeen ? "limit" : "proved-impossible",
+          moves: [],
+          prefixMoves,
+          stats: {
+            expanded: current.expanded,
+            generated: current.generated,
+            workers: activeWorkerCount,
+            branches: rootMoves.length,
+            elapsedMs: Date.now() - startedAt,
+          },
+          message: limitSeen
+            ? "The search limits were reached before every branch could be exhausted."
+            : "Every legal continuation was exhausted without reaching a solution.",
+        });
+      };
+
+      this.workers = buckets.map((branchIndexes) => {
+        const worker = new Worker(new URL("./search.worker.ts", import.meta.url), {
+          type: "module",
+          name: "freecell-zobrist-search",
+        });
+        const slot: WorkerSlot = {
+          worker,
+          expanded: 0,
+          generated: 0,
+          frontier: 0,
+          foundationCount: prepared.foundationCount,
+          done: false,
+          finishedStatus: "exhausted",
+        };
+
+        worker.onmessage = (event: MessageEvent<WorkerResponse>) => {
+          if (this.cancelled) {
+            return;
+          }
+          const message = event.data;
+
+          if (message.type === "progress") {
+            slot.expanded = message.expanded;
+            slot.generated = message.generated;
+            slot.frontier = message.frontier;
+            slot.foundationCount = message.foundationCount;
+            const current = overall();
+            options.onProgress?.({
+              ...current,
+              workers: this.workers.length,
+              elapsedMs: Date.now() - startedAt,
+            });
+            return;
+          }
+
+          if (message.type === "solved") {
+            slot.expanded = message.stats.expanded;
+            slot.generated = message.stats.generated;
+            const current = overall();
+            this.disposeWorkers();
+            resolve({
+              status: "solved",
+              moves: message.moves,
+              prefixMoves,
+              stats: {
+                expanded: current.expanded,
+                generated: current.generated,
+              workers: activeWorkerCount,
+                branches: rootMoves.length,
+                elapsedMs: Date.now() - startedAt,
+              },
+            });
+            return;
+          }
+
+          if (message.type === "finished") {
+            slot.expanded = message.stats.expanded;
+            slot.generated = message.stats.generated;
+            slot.done = true;
+            slot.finishedStatus = message.status;
+            if (message.status === "limit") {
+              limitSeen = true;
+            }
+            completedWorkers += 1;
+            finishIfComplete();
+            return;
+          }
+
+          if (message.type === "error") {
+            this.disposeWorkers();
+            reject(new Error(message.message));
+          }
+        };
+
+        worker.onerror = (event) => {
+          this.disposeWorkers();
+          reject(new Error(event.message || "Search worker failed."));
+        };
+
+        const request: SolveWorkerRequest = {
+          type: "solve",
+          start: prepared.toSnapshot(),
+          rootMoves,
+          branchIndexes,
+          maxExpandedPerBranch: maxExpanded,
+          weight,
+          deadline,
+        };
+        worker.postMessage(request);
+        return slot;
+      });
+    });
+  }
+
+  cancel(): void {
+    if (this.workers.length === 0 && !this.settle) {
+      return;
+    }
+    const settle = this.settle;
+    this.cancelled = true;
+    this.disposeWorkers();
+    this.settle = null;
+    settle?.({
+      status: "cancelled",
+      moves: [],
+      prefixMoves: [],
+      stats: {
+        expanded: 0,
+        generated: 0,
+        workers: 0,
+        branches: 0,
+        elapsedMs: 0,
+      },
+    });
+  }
+
+  private disposeWorkers(): void {
+    for (const slot of this.workers) {
+      slot.worker.terminate();
+    }
+    this.workers = [];
+    this.settle = null;
+  }
+}

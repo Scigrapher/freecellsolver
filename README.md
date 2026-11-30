@@ -1,0 +1,65 @@
+# FreeCell Zobrist Solver
+
+A TypeScript FreeCell solver with a browser interface, transposition-aware 64-bit position IDs, supermove support, and parallel Web Worker search.
+
+## Run
+
+```powershell
+npm install
+npm run dev
+```
+
+Production build:
+
+```powershell
+npm run build
+npm run preview
+```
+
+Tests:
+
+```powershell
+npm test
+```
+
+## Features
+
+- Load any valid midgame position from the visual editor. Columns are entered bottom-to-top, free cells accept one card each, and foundations store the number of completed ranks.
+- Generate and solve normal 8-column FreeCell deals.
+- Treat legal multi-card alternating-color runs as one supermove and prioritize longer stack moves during move generation.
+- Use a weighted A* search with a compact custom transposition table, automatic safe foundation moves, and symmetry reductions for interchangeable empty columns and free cells.
+- Split root moves across up to eight Web Workers. A worker is only started when it has a branch to search.
+- Distinguish an exhaustively proved impossible position from a search that reached its node/time limit.
+- Replay solutions with per-move card animation, a precise instruction list, pause/play controls, speed selection, and clickable steps.
+
+## Architecture
+
+The solver has no DOM dependencies:
+
+- `src/solver/state.ts` - board state, position validation, and incremental hash bookkeeping
+- `src/solver/moves.ts` - legal move generation, supermove capacity, foundation auto-moves
+- `src/solver/zobrist.ts` - deterministic 64-bit key tables and hash operations
+- `src/solver/search.ts` - weighted best-first search and compact transposition table
+- `src/solver/search.worker.ts` - worker-side branch search
+- `src/solver/parallel.ts` - worker pool and branch partitioning API
+- `src/ui/` - position editor, board renderer, timeline, and animation
+
+The browser layer only calls the `ParallelSolver` API and consumes ordinary move objects. A future image recognizer can therefore produce a `PositionSnapshot` and feed the same solver without touching the search engine.
+
+## Position hash
+
+Each feature has a deterministic random 64-bit Zobrist key:
+
+- Every `(card, card-below)` pair, including `(card, empty-column)`.
+- Every card when it occupies a free cell.
+- Every card when it has reached a foundation.
+
+A tableau column's hash is the XOR of its bottom-to-top pair keys. Column hashes are combined with modular 64-bit addition, then XORed with free-cell and foundation keys. This makes column transpositions produce the same ID while avoiding cancellation if two identical column hashes occur. Free cells are intentionally slot-independent because swapping two free cells does not change the game state.
+
+During a move, only the affected columns, free cells, and foundation entries are updated. The state hash is not rebuilt from all 52 cards.
+
+## Search notes
+
+The search is weighted best-first rather than an exact minimum-move proof. Solutions are intended to be short, but are not guaranteed to be globally optimal. Automatic foundation moves are always replayed as explicit instructions. Legal-card validation is applied again immediately before any move mutates a state.
+
+The current move set follows standard FreeCell restrictions: foundation cards are permanent, a move from an empty tableau column or an empty column reshuffle is considered a transposition, and supermove capacity is based on available free cells and empty columns.

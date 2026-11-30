@@ -1,0 +1,1030 @@
+import {
+  cardsFromText,
+  cardCode,
+  isDescendingAlternating,
+  isRed,
+  RANK_LABELS,
+  SUIT_NAMES,
+  type Card,
+} from "../solver/cards";
+import { applyMove } from "../solver/moves";
+import {
+  ParallelSolver,
+  type ParallelProgress,
+  type ParallelSolveResult,
+} from "../solver/parallel";
+import { GameState, type PositionSnapshot } from "../solver/state";
+import { buildTimeline, type TimelineStep } from "./timeline";
+
+type StatusTone = "idle" | "working" | "success" | "warning" | "error";
+
+const SUIT_GLYPHS = ["♣", "♦", "♥", "♠"] as const;
+
+export class FreeCellApp {
+  private readonly root: HTMLElement;
+  private readonly solver = new ParallelSolver();
+  private initialState: GameState;
+  private currentState: GameState;
+  private steps: TimelineStep[] = [];
+  private stepIndex = 0;
+  private isSolving = false;
+  private isPlaying = false;
+  private solveGeneration = 0;
+  private playbackGeneration = 0;
+  private speed = 1;
+  private progressFrame = 0;
+  private pendingProgress: ParallelProgress | null = null;
+
+  private readonly board!: HTMLElement;
+  private readonly caption!: HTMLElement;
+  private readonly status!: HTMLElement;
+  private readonly solveButton!: HTMLButtonElement;
+  private readonly stopButton!: HTMLButtonElement;
+  private readonly editorButton!: HTMLButtonElement;
+  private readonly newDealButton!: HTMLButtonElement;
+  private readonly stepsSection!: HTMLElement;
+  private readonly stepsList!: HTMLElement;
+  private readonly playbackBar!: HTMLElement;
+  private readonly playButton!: HTMLButtonElement;
+  private readonly previousButton!: HTMLButtonElement;
+  private readonly nextButton!: HTMLButtonElement;
+  private readonly resetButton!: HTMLButtonElement;
+  private readonly speedSelect!: HTMLSelectElement;
+  private readonly threadSelect!: HTMLSelectElement;
+  private readonly hashValue!: HTMLElement;
+  private readonly foundationValue!: HTMLElement;
+  private readonly cardValue!: HTMLElement;
+  private readonly searchStats!: HTMLElement;
+  private readonly editorDialog!: HTMLDialogElement;
+  private readonly editorStatus!: HTMLElement;
+  private readonly editorColumns!: HTMLElement;
+  private readonly editorCells!: HTMLElement;
+  private readonly editorFoundations!: HTMLElement;
+
+  constructor(root: HTMLElement) {
+    this.root = root;
+    this.initialState = GameState.fromDeal(randomDealSeed());
+    this.currentState = this.initialState.clone();
+    this.renderShell();
+    this.bindElements();
+    this.bindEvents();
+    this.renderBoard();
+    this.updatePositionMeta();
+    this.updateControls();
+  }
+
+  private renderShell(): void {
+    const threadOptions = Array.from({ length: 8 }, (_, index) => index + 1)
+      .map((count) => `<option value="${count}">${count}</option>`)
+      .join("");
+
+    this.root.innerHTML = `
+      <div class="ambient ambient-one"></div>
+      <div class="ambient ambient-two"></div>
+      <div class="app-shell">
+        <header class="app-header">
+          <div class="brand">
+            <div class="brand-mark" aria-hidden="true">
+              <span>♠</span><span>♥</span>
+            </div>
+            <div>
+              <p class="eyebrow">Transposition-aware</p>
+              <h1>FreeCell <span>Zobrist Solver</span></h1>
+            </div>
+          </div>
+          <div class="header-badges">
+            <span class="badge">64-bit IDs</span>
+            <span class="badge">Worker pool</span>
+            <span class="badge">Any midgame</span>
+          </div>
+        </header>
+
+        <main class="workspace">
+          <section class="game-panel">
+            <div class="game-toolbar">
+              <div class="toolbar-actions">
+                <button class="button button-quiet" id="new-deal" type="button">
+                  <span class="button-icon">✦</span> New deal
+                </button>
+                <button class="button button-quiet" id="edit-position" type="button">
+                  <span class="button-icon">✎</span> Edit position
+                </button>
+              </div>
+              <div class="status-pill" id="game-status" data-tone="idle">
+                <span class="status-dot"></span>
+                <span class="status-text">Ready to solve</span>
+              </div>
+            </div>
+
+            <div class="board-frame">
+              <div class="board" id="board" aria-label="FreeCell board"></div>
+              <div class="move-caption" id="move-caption" data-visible="false"></div>
+            </div>
+
+            <div class="board-note">
+              <span><strong>Columns</strong> are shown bottom → top.</span>
+              <span><strong>Stack badge</strong> marks a movable alternating run.</span>
+            </div>
+          </section>
+
+          <aside class="control-panel">
+            <section class="panel-card solver-card">
+              <div class="section-heading">
+                <div>
+                  <p class="eyebrow">Search engine</p>
+                  <h2>Solve this position</h2>
+                </div>
+                <span class="engine-light" aria-hidden="true"></span>
+              </div>
+
+              <div class="position-meta">
+                <div>
+                  <span class="meta-label">Position ID</span>
+                  <code id="hash-value">0000000000000000</code>
+                </div>
+                <div class="mini-metrics">
+                  <div><span id="foundation-value">0</span><small>foundation</small></div>
+                  <div><span id="card-value">52</span><small>in play</small></div>
+                </div>
+              </div>
+
+              <label class="select-label" for="thread-count">
+                <span>Solver workers</span>
+                <select id="thread-count">${threadOptions}</select>
+              </label>
+
+              <div class="solve-actions">
+                <button class="button button-primary" id="solve" type="button">
+                  <span class="solve-icon">▶</span>
+                  <span>Solve position</span>
+                </button>
+                <button class="button button-stop" id="stop" type="button" disabled>Stop</button>
+              </div>
+
+              <div class="search-stats" id="search-stats" hidden>
+                <div><span data-stat="expanded">0</span><small>states expanded</small></div>
+                <div><span data-stat="generated">0</span><small>branches tested</small></div>
+                <div><span data-stat="workers">0</span><small>worker threads</small></div>
+              </div>
+
+              <details class="hash-details">
+                <summary>How the position ID works</summary>
+                <p>
+                  Each (card, card-below) pair, free-cell card, and foundation card has a
+                  deterministic 64-bit Zobrist key. A column XORs its pair keys; columns are
+                  combined commutatively, so column transpositions produce the same ID.
+                  Moves update the fingerprint incrementally.
+                </p>
+              </details>
+            </section>
+
+            <section class="panel-card solution-card" id="solution-card" hidden>
+              <div class="section-heading solution-heading">
+                <div>
+                  <p class="eyebrow">Solution</p>
+                  <h2><span id="step-count">0</span> moves</h2>
+                </div>
+                <span class="solution-time" id="solution-time"></span>
+              </div>
+
+              <div class="playback-bar" id="playback-bar">
+                <button class="icon-button" id="reset-playback" type="button" title="Reset">↺</button>
+                <button class="icon-button" id="previous-step" type="button" title="Previous move">‹</button>
+                <button class="icon-button play-toggle" id="play-toggle" type="button" title="Play">▶</button>
+                <button class="icon-button" id="next-step" type="button" title="Next move">›</button>
+                <label class="speed-control">
+                  <span>Speed</span>
+                  <select id="playback-speed">
+                    <option value="0.5">0.5×</option>
+                    <option value="1" selected>1×</option>
+                    <option value="1.75">1.75×</option>
+                    <option value="3">3×</option>
+                  </select>
+                </label>
+              </div>
+
+              <ol class="steps-list" id="steps-list"></ol>
+            </section>
+          </aside>
+        </main>
+
+        <footer class="app-footer">
+          <span>FreeCell rules enforced · Supermoves enabled</span>
+          <span>Built with TypeScript &amp; Web Workers</span>
+        </footer>
+      </div>
+
+      <dialog class="editor-dialog" id="position-editor">
+        <form method="dialog" class="editor-form">
+          <div class="editor-header">
+            <div>
+              <p class="eyebrow">Position setup</p>
+              <h2>Load any game state</h2>
+            </div>
+            <button class="dialog-close" value="cancel" aria-label="Close editor">×</button>
+          </div>
+          <p class="editor-intro">
+            Enter cards from <strong>bottom to top</strong>. Use codes such as
+            <code>AH</code>, <code>10C</code>, or <code>KS</code>, separated by spaces,
+            commas, or lines. Foundations store the number of completed cards (A through
+            that rank).
+          </p>
+
+          <div class="editor-section">
+            <h3>Tableau columns</h3>
+            <div class="column-editor" id="column-editor"></div>
+          </div>
+
+          <div class="editor-section editor-split">
+            <div>
+              <h3>Free cells</h3>
+              <div class="freecell-editor" id="freecell-editor"></div>
+            </div>
+            <div>
+              <h3>Foundations</h3>
+              <div class="foundation-editor" id="foundation-editor"></div>
+            </div>
+          </div>
+
+          <div class="editor-validation" id="editor-validation">Checking position…</div>
+          <div class="editor-actions">
+            <button class="button button-quiet" value="cancel" type="button" id="editor-cancel">
+              Cancel
+            </button>
+            <button class="button button-primary" type="button" id="editor-apply">
+              Apply position
+            </button>
+          </div>
+        </form>
+      </dialog>
+    `;
+  }
+
+  private bindElements(): void {
+    const get = <T extends Element>(selector: string): T => {
+      const element = this.root.querySelector<T>(selector);
+      if (!element) {
+        throw new Error(`Missing application element: ${selector}`);
+      }
+      return element;
+    };
+
+    Object.assign(this, {
+      board: get<HTMLElement>("#board"),
+      caption: get<HTMLElement>("#move-caption"),
+      status: get<HTMLElement>("#game-status"),
+      solveButton: get<HTMLButtonElement>("#solve"),
+      stopButton: get<HTMLButtonElement>("#stop"),
+      editorButton: get<HTMLButtonElement>("#edit-position"),
+      newDealButton: get<HTMLButtonElement>("#new-deal"),
+      stepsSection: get<HTMLElement>("#solution-card"),
+      stepsList: get<HTMLElement>("#steps-list"),
+      playbackBar: get<HTMLElement>("#playback-bar"),
+      playButton: get<HTMLButtonElement>("#play-toggle"),
+      previousButton: get<HTMLButtonElement>("#previous-step"),
+      nextButton: get<HTMLButtonElement>("#next-step"),
+      resetButton: get<HTMLButtonElement>("#reset-playback"),
+      speedSelect: get<HTMLSelectElement>("#playback-speed"),
+      threadSelect: get<HTMLSelectElement>("#thread-count"),
+      hashValue: get<HTMLElement>("#hash-value"),
+      foundationValue: get<HTMLElement>("#foundation-value"),
+      cardValue: get<HTMLElement>("#card-value"),
+      searchStats: get<HTMLElement>("#search-stats"),
+      editorDialog: get<HTMLDialogElement>("#position-editor"),
+      editorStatus: get<HTMLElement>("#editor-validation"),
+      editorColumns: get<HTMLElement>("#column-editor"),
+      editorCells: get<HTMLElement>("#freecell-editor"),
+      editorFoundations: get<HTMLElement>("#foundation-editor"),
+    });
+
+    const hardwareThreads =
+      typeof navigator !== "undefined" && navigator.hardwareConcurrency
+        ? navigator.hardwareConcurrency
+        : 4;
+    this.threadSelect.value = String(Math.max(1, Math.min(4, hardwareThreads)));
+  }
+
+  private bindEvents(): void {
+    this.newDealButton.addEventListener("click", () => this.newDeal());
+    this.editorButton.addEventListener("click", () => this.openEditor());
+    this.solveButton.addEventListener("click", () => void this.solve());
+    this.stopButton.addEventListener("click", () => this.solver.cancel());
+    this.playButton.addEventListener("click", () => this.togglePlayback());
+    this.previousButton.addEventListener("click", () => void this.previousStep());
+    this.nextButton.addEventListener("click", () => void this.nextStep());
+    this.resetButton.addEventListener("click", () => this.resetPlayback());
+    this.speedSelect.addEventListener("change", () => {
+      this.speed = Number(this.speedSelect.value);
+    });
+    this.editorDialog.addEventListener("close", () => {
+      if (this.editorDialog.returnValue === "cancel") {
+        this.editorDialog.returnValue = "";
+      }
+    });
+    this.root
+      .querySelector<HTMLButtonElement>("#editor-apply")
+      ?.addEventListener("click", () => this.applyEditor());
+    this.root
+      .querySelector<HTMLButtonElement>("#editor-cancel")
+      ?.addEventListener("click", () => this.editorDialog.close("cancel"));
+  }
+
+  private newDeal(): void {
+    this.stopEverything();
+    this.initialState = GameState.fromDeal(randomDealSeed());
+    this.currentState = this.initialState.clone();
+    this.clearSolution();
+    this.renderBoard();
+    this.updatePositionMeta();
+    this.setStatus("idle", "Fresh deal ready");
+    this.updateControls();
+  }
+
+  private async solve(): Promise<void> {
+    if (this.isSolving) {
+      return;
+    }
+    this.stopPlayback();
+    this.resetPlayback(false);
+
+    if (this.initialState.isSolved()) {
+      this.setStatus("success", "Position is already complete");
+      return;
+    }
+
+    this.isSolving = true;
+    const generation = ++this.solveGeneration;
+    this.searchStats.hidden = false;
+    this.searchStats.querySelectorAll<HTMLElement>("[data-stat]").forEach((element) => {
+      element.textContent = "0";
+    });
+    this.setStatus("working", "Preparing parallel search…");
+    this.updateControls();
+
+    try {
+      const result = await this.solver.solve(this.initialState.toSnapshot(), {
+        threads: Number(this.threadSelect.value),
+        onProgress: (progress) => this.queueProgress(progress),
+      });
+      if (generation !== this.solveGeneration) {
+        return;
+      }
+      this.handleSolveResult(result);
+    } catch (error) {
+      if (generation !== this.solveGeneration) {
+        return;
+      }
+      this.setStatus(
+        "error",
+        error instanceof Error ? error.message : "The solver encountered an error.",
+      );
+    } finally {
+      if (generation !== this.solveGeneration) {
+        return;
+      }
+      if (this.progressFrame) {
+        cancelAnimationFrame(this.progressFrame);
+        this.progressFrame = 0;
+      }
+      this.isSolving = false;
+      this.updateControls();
+    }
+  }
+
+  private handleSolveResult(result: ParallelSolveResult): void {
+    if (result.status === "cancelled") {
+      this.setStatus("warning", "Search stopped");
+      return;
+    }
+
+    this.renderSearchStats(result.stats.expanded, result.stats.generated, result.stats.workers);
+
+    if (result.status === "solved") {
+      const moves = [...result.prefixMoves, ...result.moves];
+      this.steps = buildTimeline(this.initialState, moves);
+      this.stepIndex = 0;
+      this.currentState = this.initialState.clone();
+      this.renderBoard();
+      this.renderSteps();
+      this.renderSolutionHeader(result);
+      this.setStatus(
+        "success",
+        `Solution found: ${moves.length} moves in ${formatDuration(result.stats.elapsedMs)}`,
+      );
+      this.updateControls();
+
+      window.setTimeout(() => {
+        if (
+          !this.isSolving &&
+          !this.editorDialog.open &&
+          this.steps.length > 0 &&
+          this.stepIndex === 0
+        ) {
+          void this.play();
+        }
+      }, 420);
+      return;
+    }
+
+    this.setStatus(
+      result.status === "proved-impossible" ? "warning" : "error",
+      result.message ?? (result.status === "limit" ? "Search limit reached" : "No solution found"),
+    );
+  }
+
+  private queueProgress(progress: ParallelProgress): void {
+    this.pendingProgress = progress;
+    if (this.progressFrame) {
+      return;
+    }
+    this.progressFrame = requestAnimationFrame(() => {
+      this.progressFrame = 0;
+      if (!this.pendingProgress) {
+        return;
+      }
+      const current = this.pendingProgress;
+      this.pendingProgress = null;
+      this.renderSearchStats(current.expanded, current.generated, current.workers);
+      this.setStatus(
+        "working",
+        `Searching ${current.workers} worker${current.workers === 1 ? "" : "s"} · ${formatNumber(current.expanded)} states`,
+      );
+    });
+  }
+
+  private renderSearchStats(expanded: number, generated: number, workers: number): void {
+    const values: Record<string, number> = {
+      expanded,
+      generated,
+      workers,
+    };
+    this.searchStats.querySelectorAll<HTMLElement>("[data-stat]").forEach((element) => {
+      const key = element.dataset.stat;
+      if (key) {
+        element.textContent = formatNumber(values[key] ?? 0);
+      }
+    });
+  }
+
+  private renderSolutionHeader(result: ParallelSolveResult): void {
+    this.stepsSection.hidden = false;
+    const count = this.root.querySelector<HTMLElement>("#step-count");
+    const time = this.root.querySelector<HTMLElement>("#solution-time");
+    if (count) {
+      count.textContent = String(this.steps.length);
+    }
+    if (time) {
+      time.textContent = `${result.stats.workers} worker${result.stats.workers === 1 ? "" : "s"}`;
+    }
+  }
+
+  private clearSolution(): void {
+    this.steps = [];
+    this.stepIndex = 0;
+    this.stepsSection.hidden = true;
+    this.searchStats.hidden = true;
+    this.stepsList.innerHTML = "";
+    this.caption.dataset.visible = "false";
+    this.playbackBar.hidden = false;
+  }
+
+  private stopEverything(): void {
+    this.stopPlayback();
+    this.solveGeneration += 1;
+    this.solver.cancel();
+    this.isSolving = false;
+    this.pendingProgress = null;
+    if (this.progressFrame) {
+      cancelAnimationFrame(this.progressFrame);
+      this.progressFrame = 0;
+    }
+  }
+
+  private async togglePlayback(): Promise<void> {
+    if (this.isPlaying) {
+      this.stopPlayback();
+      this.setStatus("idle", "Playback paused");
+      return;
+    }
+    await this.play();
+  }
+
+  private async play(): Promise<void> {
+    if (this.isPlaying || this.steps.length === 0) {
+      return;
+    }
+    if (this.stepIndex >= this.steps.length) {
+      this.resetPlayback();
+    }
+
+    this.isPlaying = true;
+    const generation = ++this.playbackGeneration;
+    this.setStatus("working", "Animating solution…");
+    this.updateControls();
+
+    while (this.isPlaying && generation === this.playbackGeneration) {
+      if (this.stepIndex >= this.steps.length) {
+        this.stopPlayback();
+        this.setStatus("success", "Solution complete");
+        break;
+      }
+      await this.advanceToStep(this.stepIndex + 1, true);
+      if (!this.isPlaying || generation !== this.playbackGeneration) {
+        break;
+      }
+      await delay(130 / this.speed);
+    }
+  }
+
+  private stopPlayback(): void {
+    this.isPlaying = false;
+    this.playbackGeneration += 1;
+    this.updateControls();
+  }
+
+  private resetPlayback(render = true): void {
+    this.stopPlayback();
+    this.stepIndex = 0;
+    this.currentState = this.initialState.clone();
+    if (render) {
+      this.renderBoard();
+      this.updateCaption();
+      this.updatePositionMeta();
+      if (this.steps.length > 0) {
+        this.setStatus("idle", "Playback reset");
+      }
+    }
+    this.updateControls();
+  }
+
+  private async previousStep(): Promise<void> {
+    if (this.stepIndex === 0) {
+      return;
+    }
+    this.stopPlayback();
+    this.stepIndex -= 1;
+    this.currentState = this.initialState.clone();
+    for (let index = 0; index < this.stepIndex; index += 1) {
+      applyMove(this.currentState, this.steps[index].move);
+    }
+    this.renderBoard();
+    this.updateCaption();
+    this.updatePositionMeta();
+    this.updateStepSelection();
+    this.updateControls();
+  }
+
+  private async nextStep(): Promise<void> {
+    this.stopPlayback();
+    if (this.stepIndex < this.steps.length) {
+      await this.advanceToStep(this.stepIndex + 1, true);
+    }
+  }
+
+  private async advanceToStep(targetIndex: number, animate: boolean): Promise<void> {
+    while (this.stepIndex < targetIndex) {
+      const step = this.steps[this.stepIndex];
+      await this.animateStep(step, animate);
+      this.stepIndex += 1;
+      this.updateCaption();
+      this.updatePositionMeta();
+      this.updateStepSelection();
+      this.updateControls();
+    }
+  }
+
+  private async animateStep(step: TimelineStep, animate: boolean): Promise<void> {
+    const oldRects = animate ? this.captureCardRects(step.cards) : new Map<string, DOMRect>();
+    applyMove(this.currentState, step.move);
+    this.renderBoard();
+
+    if (!animate || oldRects.size === 0 || typeof Element.prototype.animate !== "function") {
+      return;
+    }
+
+    const animations: Promise<Animation>[] = [];
+    this.board.querySelectorAll<HTMLElement>("[data-card-code]").forEach((element) => {
+      const code = element.dataset.cardCode;
+      const oldRect = code ? oldRects.get(code) : undefined;
+      if (!code || !oldRect) {
+        return;
+      }
+      const newRect = element.getBoundingClientRect();
+      const index = Math.max(0, step.cards.indexOf(code));
+      const dx = oldRect.left - newRect.left;
+      const dy = oldRect.top - newRect.top;
+      if (Math.abs(dx) < 1 && Math.abs(dy) < 1) {
+        return;
+      }
+
+      element.classList.add("is-moving");
+      const animation = element.animate(
+        [
+          {
+            transform: `translate(${dx}px, ${dy}px)`,
+            filter: "drop-shadow(0 18px 18px rgba(22, 35, 30, .2))",
+          },
+          {
+            transform: "translate(0, 0)",
+            filter: "drop-shadow(0 8px 12px rgba(22, 35, 30, .18))",
+          },
+        ],
+        {
+          duration: 420 / this.speed,
+          delay: (index * 45) / this.speed,
+          easing: "cubic-bezier(.2,.72,.25,1)",
+          fill: "both",
+        },
+      );
+      animations.push(animation.finished);
+      animation.finished.finally(() => element.classList.remove("is-moving"));
+    });
+
+    if (animations.length > 0) {
+      await Promise.allSettled(animations);
+    }
+  }
+
+  private captureCardRects(codes: readonly string[]): Map<string, DOMRect> {
+    const rectangles = new Map<string, DOMRect>();
+    for (const code of codes) {
+      const element = this.board.querySelector<HTMLElement>(
+        `[data-card-code="${CSS.escape(code)}"]`,
+      );
+      if (element) {
+        rectangles.set(code, element.getBoundingClientRect());
+      }
+    }
+    return rectangles;
+  }
+
+  private renderBoard(): void {
+    const state = this.currentState;
+    const topRowCells = state.freeCells
+      .map((card, index) => {
+        if (card === null) {
+          return `
+            <div class="card-slot freecell-slot" aria-label="Free cell ${index + 1}">
+              <span class="slot-mark">+</span>
+            </div>
+          `;
+        }
+        return `<div class="slot-card-wrap">${this.cardMarkup(card, "freecell-card")}</div>`;
+      })
+      .join("");
+
+    const foundations = state.foundations
+      .map((count, suit) => {
+        const card = count > 0 ? suit * 13 + count - 1 : null;
+        return `
+          <div class="card-slot foundation-slot ${count === 13 ? "is-complete" : ""}"
+               aria-label="${SUIT_NAMES[suit]} foundation, ${count} cards">
+            <span class="foundation-glyph ${suit === 1 || suit === 2 ? "red" : "black"}">
+              ${SUIT_GLYPHS[suit]}
+            </span>
+            ${card !== null ? this.cardMarkup(card, "foundation-card") : ""}
+            <span class="foundation-count">${count}</span>
+          </div>
+        `;
+      })
+      .join("");
+
+    const columns = state.columns
+      .map((column, columnIndex) => {
+        const step = this.cardStep(column.length);
+        const cards = column
+          .map((card, cardIndex) => {
+            const top = cardIndex === column.length - 1;
+            const run = top ? this.runLength(column) : 1;
+            const badge = top && run > 1 ? `<span class="run-badge">×${run}</span>` : "";
+            return `
+              <div class="tableau-card-wrap" style="top:${cardIndex * step}px; z-index:${cardIndex + 1}">
+                ${this.cardMarkup(card, `tableau-card ${top ? "is-top" : ""}`, badge)}
+              </div>
+            `;
+          })
+          .join("");
+        return `
+          <div class="tableau-column ${column.length === 0 ? "is-empty" : ""}" data-column="${columnIndex + 1}">
+            <span class="column-label">${columnIndex + 1}</span>
+            ${column.length === 0 ? '<span class="empty-column-mark">K</span>' : ""}
+            ${cards}
+          </div>
+        `;
+      })
+      .join("");
+
+    this.board.innerHTML = `
+      <div class="top-row">
+        <div class="top-zone freecell-zone">
+          <span class="zone-label">Free cells</span>
+          <div class="top-slot-grid">${topRowCells}</div>
+        </div>
+        <div class="top-zone foundation-zone">
+          <span class="zone-label">Foundations</span>
+          <div class="top-slot-grid">${foundations}</div>
+        </div>
+      </div>
+      <div class="tableau-grid">${columns}</div>
+    `;
+    this.updateCaption();
+  }
+
+  private cardMarkup(card: Card, className = "", badge = ""): string {
+    const code = cardCode(card);
+    const rank = RANK_LABELS[card % 13];
+    const suitIndex = Math.floor(card / 13);
+    const suit = SUIT_GLYPHS[suitIndex];
+    const color = isRed(card) ? "red" : "black";
+    return `
+      <div class="playing-card ${color} ${className}" data-card-code="${code}" aria-label="${rank} of ${SUIT_NAMES[suitIndex]}">
+        <div class="card-corner top-left">
+          <span class="card-rank">${rank}</span>
+          <span class="card-suit">${suit}</span>
+        </div>
+        <div class="card-center">${suit}</div>
+        <div class="card-corner bottom-right">
+          <span class="card-rank">${rank}</span>
+          <span class="card-suit">${suit}</span>
+        </div>
+        ${badge}
+      </div>
+    `;
+  }
+
+  private cardStep(cardCount: number): number {
+    if (cardCount <= 1) {
+      return 0;
+    }
+    const compact = window.innerWidth < 760;
+    const cardWidth = compact ? 58 : Math.min(102, Math.max(60, window.innerWidth * 0.066));
+    const cardHeight = cardWidth * 1.4;
+    const columnHeight = compact ? 300 : 420;
+    const fittedStep = (columnHeight - cardHeight - 8) / Math.max(1, cardCount - 1);
+    return Math.max(compact ? 5 : 6, Math.min(compact ? 24 : 31, fittedStep));
+  }
+
+  private runLength(column: readonly Card[]): number {
+    if (column.length < 2) {
+      return column.length;
+    }
+    let index = column.length - 1;
+    while (index > 0 && isDescendingAlternating(column[index - 1], column[index])) {
+      index -= 1;
+    }
+    return column.length - index;
+  }
+
+  private renderSteps(): void {
+    this.stepsList.innerHTML = this.steps
+      .map(
+        (step) => `
+          <li class="step-item" data-step="${step.number}">
+            <button type="button">
+              <span class="step-number">${String(step.number).padStart(2, "0")}</span>
+              <span class="step-copy">
+                <span class="step-short">${step.shortLabel}</span>
+                <span class="step-description">${step.description}</span>
+              </span>
+              <span class="step-cards">${step.cards
+                .map((code) => `<span class="card-chip">${code}</span>`)
+                .join("")}</span>
+            </button>
+          </li>
+        `,
+      )
+      .join("");
+    this.stepsList.querySelectorAll<HTMLButtonElement>("li > button").forEach((button) => {
+      button.addEventListener("click", () => {
+        const item = button.closest<HTMLElement>("[data-step]");
+        const targeted = Number(item?.dataset.step ?? 0);
+        void this.jumpToStep(targeted);
+      });
+    });
+    this.updateStepSelection();
+  }
+
+  private async jumpToStep(target: number): Promise<void> {
+    this.stopPlayback();
+    const clamped = Math.max(0, Math.min(this.steps.length, target));
+    this.currentState = this.initialState.clone();
+    for (let index = 0; index < clamped; index += 1) {
+      applyMove(this.currentState, this.steps[index].move);
+    }
+    this.stepIndex = clamped;
+    this.renderBoard();
+    this.updateCaption();
+    this.updatePositionMeta();
+    this.updateStepSelection();
+    this.updateControls();
+  }
+
+  private updateStepSelection(): void {
+    this.stepsList.querySelectorAll<HTMLElement>("[data-step]").forEach((element) => {
+      const step = Number(element.dataset.step);
+      element.classList.toggle("is-active", step === this.stepIndex);
+      element.classList.toggle("is-complete", step < this.stepIndex);
+      if (step === this.stepIndex) {
+        element.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      }
+    });
+  }
+
+  private updateCaption(): void {
+    if (this.stepIndex === 0 || this.steps.length === 0) {
+      this.caption.dataset.visible = "false";
+      this.caption.innerHTML = "";
+      return;
+    }
+    const step = this.steps[this.stepIndex - 1];
+    this.caption.dataset.visible = "true";
+    this.caption.innerHTML = `
+      <span class="caption-step">Move ${step.number} / ${this.steps.length}</span>
+      <strong>${step.description}</strong>
+    `;
+  }
+
+  private updateControls(): void {
+    const playingControls = this.steps.length > 0;
+    this.solveButton.disabled = this.isSolving;
+    this.stopButton.disabled = !this.isSolving;
+    this.newDealButton.disabled = this.isSolving;
+    this.editorButton.disabled = this.isSolving;
+    this.stepsSection.hidden = this.steps.length === 0;
+    this.playbackBar.hidden = !playingControls;
+    this.previousButton.disabled = !playingControls || this.stepIndex === 0;
+    this.nextButton.disabled = !playingControls || this.stepIndex >= this.steps.length;
+    this.resetButton.disabled = !playingControls || this.stepIndex === 0;
+    this.playButton.textContent = this.isPlaying ? "❚❚" : "▶";
+    this.playButton.title = this.isPlaying ? "Pause" : "Play";
+    this.playButton.disabled = !playingControls;
+  }
+
+  private updatePositionMeta(): void {
+    this.hashValue.textContent = this.currentState.hash;
+    this.foundationValue.textContent = String(this.currentState.foundationCount);
+    this.cardValue.textContent = String(52 - this.currentState.foundationCount);
+  }
+
+  private setStatus(tone: StatusTone, text: string): void {
+    this.status.dataset.tone = tone;
+    const textElement = this.status.querySelector<HTMLElement>(".status-text");
+    if (textElement) {
+      textElement.textContent = text;
+    }
+  }
+
+  private openEditor(): void {
+    this.stopEverything();
+    this.populateEditor();
+    this.editorDialog.returnValue = "";
+    this.editorDialog.showModal();
+  }
+
+  private populateEditor(): void {
+    const state = this.initialState;
+    this.editorColumns.innerHTML = state.columns
+      .map(
+        (column, index) => `
+          <label class="column-input">
+            <span>Column ${index + 1}</span>
+            <textarea rows="2" data-column-input="${index}" spellcheck="false"
+              placeholder="bottom card … top card">${column.map(cardCode).join(" ")}</textarea>
+          </label>
+        `,
+      )
+      .join("");
+
+    this.editorCells.innerHTML = state.freeCells
+      .map(
+        (card, index) => `
+          <label class="cell-input">
+            <span>Cell ${index + 1}</span>
+            <input data-cell-input="${index}" value="${card === null ? "" : cardCode(card)}"
+              placeholder="empty" spellcheck="false" />
+          </label>
+        `,
+      )
+      .join("");
+
+    const rankOptions = ["0", ...RANK_LABELS]
+      .map((label, value) => {
+        const text = value === 0 ? "Empty" : `A–${label}`;
+        return `<option value="${value}">${text}</option>`;
+      })
+      .join("");
+    this.editorFoundations.innerHTML = state.foundations
+      .map(
+        (_count, suit) => `
+          <label class="foundation-input">
+            <span><b class="${suit === 1 || suit === 2 ? "red" : ""}">${SUIT_GLYPHS[suit]}</b> ${SUIT_NAMES[suit]}</span>
+            <select data-foundation-input="${suit}">
+              ${rankOptions}
+            </select>
+          </label>
+        `,
+      )
+      .join("");
+    this.editorFoundations.querySelectorAll<HTMLSelectElement>("select").forEach((select, suit) => {
+      select.value = String(state.foundations[suit]);
+      select.addEventListener("change", () => this.validateEditor());
+    });
+    this.editorColumns.querySelectorAll("textarea").forEach((input) => {
+      input.addEventListener("input", () => this.validateEditor());
+    });
+    this.editorCells.querySelectorAll("input").forEach((input) => {
+      input.addEventListener("input", () => this.validateEditor());
+    });
+
+    this.validateEditor();
+  }
+
+  private readEditorPosition(): PositionSnapshot {
+    const columns = Array.from(
+      this.editorColumns.querySelectorAll<HTMLTextAreaElement>("[data-column-input]"),
+      (input) => cardsFromText(input.value),
+    );
+    const freeCells = Array.from(
+      this.editorCells.querySelectorAll<HTMLInputElement>("[data-cell-input]"),
+      (input, index) => {
+        if (input.value.trim() === "") {
+          return null;
+        }
+        const cards = cardsFromText(input.value);
+        if (cards.length !== 1) {
+          throw new Error(`Free cell ${index + 1} must contain exactly one card.`);
+        }
+        return cards[0] ?? null;
+      },
+    );
+    const foundations = Array.from(
+      this.editorFoundations.querySelectorAll<HTMLSelectElement>("[data-foundation-input]"),
+      (select) => Number(select.value),
+    );
+    return { columns, freeCells, foundations };
+  }
+
+  private validateEditor(): PositionSnapshot | null {
+    try {
+      const snapshot = this.readEditorPosition();
+      GameState.fromSnapshot(snapshot);
+      const foundationCount = snapshot.foundations.reduce((sum, count) => sum + count, 0);
+      this.editorStatus.dataset.tone = "valid";
+      this.editorStatus.textContent = `Valid position · ${52 - foundationCount} cards in play · ${foundationCount} in foundations`;
+      const applyButton = this.root.querySelector<HTMLButtonElement>("#editor-apply");
+      if (applyButton) {
+        applyButton.disabled = false;
+      }
+      return snapshot;
+    } catch (error) {
+      this.editorStatus.dataset.tone = "invalid";
+      this.editorStatus.textContent =
+        error instanceof Error ? error.message : "This position is not valid.";
+      const applyButton = this.root.querySelector<HTMLButtonElement>("#editor-apply");
+      if (applyButton) {
+        applyButton.disabled = true;
+      }
+      return null;
+    }
+  }
+
+  private applyEditor(): void {
+    const snapshot = this.validateEditor();
+    if (!snapshot) {
+      return;
+    }
+    this.initialState = GameState.fromSnapshot(snapshot);
+    this.currentState = this.initialState.clone();
+    this.clearSolution();
+    this.renderBoard();
+    this.updatePositionMeta();
+    this.setStatus("idle", "Custom position loaded");
+    this.editorDialog.close();
+    this.updateControls();
+  }
+}
+
+function randomDealSeed(): number {
+  return (Math.random() * 0xffffffff) >>> 0;
+}
+
+function delay(milliseconds: number): Promise<void> {
+  return new Promise((resolve) => window.setTimeout(resolve, milliseconds));
+}
+
+function formatNumber(value: number): string {
+  if (value >= 1_000_000) {
+    return `${(value / 1_000_000).toFixed(1)}m`;
+  }
+  if (value >= 1_000) {
+    return `${(value / 1_000).toFixed(1)}k`;
+  }
+  return String(value);
+}
+
+function formatDuration(milliseconds: number): string {
+  if (milliseconds < 1_000) {
+    return `${Math.round(milliseconds)} ms`;
+  }
+  return `${(milliseconds / 1_000).toFixed(1)} s`;
+}

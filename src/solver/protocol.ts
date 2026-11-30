@@ -1,0 +1,51 @@
+import type { Move } from "./moves";
+import type { PositionSnapshot } from "./state";
+
+export interface WorkerSearchStats {
+  expanded: number;
+  generated: number;
+  frontier: number;
+  elapsedMs: number;
+}
+
+export interface SolveWorkerRequest {
+  type: "solve";
+  start: PositionSnapshot;
+  rootMoves: Move[];
+  branchIndexes: number[];
+  maxExpandedPerBranch: number;
+  weight: number;
+  deadline: number;
+}
+
+export interface WorkerProgressMessage {
+  type: "progress";
+  expanded: number;
+  generated: number;
+  frontier: number;
+  foundationCount: number;
+}
+
+export interface WorkerSolvedMessage {
+  type: "solved";
+  moves: Move[];
+  stats: WorkerSearchStats;
+}
+
+export interface WorkerFinishedMessage {
+  type: "finished";
+  status: "exhausted" | "limit";
+  branchesCompleted: number;
+  stats: WorkerSearchStats;
+}
+
+export interface WorkerErrorMessage {
+  type: "error";
+  message: string;
+}
+
+export type WorkerResponse =
+  | WorkerProgressMessage
+  | WorkerSolvedMessage
+  | WorkerFinishedMessage
+  | WorkerErrorMessage;
