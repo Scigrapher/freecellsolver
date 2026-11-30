@@ -220,6 +220,17 @@ describe("FreeCell move rules", () => {
 });
 
 describe("search", () => {
+  it("honors an absolute wall-clock deadline", () => {
+    const state = GameState.fromDeal(2);
+    const result = solveFromState(state, {
+      maxExpanded: 1_000_000,
+      deadline: Date.now() - 1,
+    });
+
+    expect(result.status).toBe("limit");
+    expect(result.expanded).toBe(0);
+  });
+
   it("solves a complete generated deal and returns a legal replay", () => {
     const state = GameState.fromDeal(1);
     const prefix = advanceFoundations(state);

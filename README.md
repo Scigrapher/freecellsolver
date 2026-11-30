@@ -32,18 +32,24 @@ It generates random full deals and keeps running until you press `Ctrl+C`, then
 prints the accumulated statistics. Use `--games` for a finite run:
 
 ```powershell
-npm run benchmark -- --games 100 --seed 12345
+npm run benchmark -- --games 100 --seed 12345 --threads 8
 ```
 
 Use `npm run benchmark -- --help` for search-limit and output options.
+
+The benchmark splits each solution's root moves across the requested Node
+worker threads. `--threads` defaults to the number of CPUs reported by the
+operating system. Increasing it can reduce wall-clock solve time, but the
+search branches are not guaranteed to be equally difficult.
 
 Benchmark definitions:
 
 - `Solvable` means the search found a complete move sequence.
 - `Unbeatable` means the search exhaustively ruled out every legal continuation.
-- `Unresolved` means a state or time limit was reached before either result was proved.
-- `States seen` counts unique positions inserted into the solver's transposition table.
+- `Unresolved` means `--max-expanded` or `--time-limit-ms` stopped the search before it could prove either `Solvable` or `Unbeatable`. Unresolved games are included in attempt-time averages but not solve-time averages.
+- `States seen` counts transposition-table entries across the worker searches. The same position can be counted in more than one worker.
 - Each deal is solved once with supermoves and once with only single-card tableau moves, so both move averages come from actual solver runs.
+- Solve times are monotonic wall-clock times from starting a mode's search until it finds a solution. `--time-limit-ms` applies separately to each move mode.
 
 ## Features
 
@@ -53,7 +59,7 @@ Benchmark definitions:
 - Use a weighted A* search with a compact custom transposition table, automatic safe foundation moves, and symmetry reductions for interchangeable empty columns and free cells.
 - Split root moves across up to eight Web Workers. A worker is only started when it has a branch to search.
 - Distinguish an exhaustively proved impossible position from a search that reached its node/time limit.
-- Run the solver continuously on random deals without a UI, with live solved/unbeatable counts, state counts, move counts, and timing averages.
+- Run the solver continuously on random deals without a UI, using a configurable Node worker-thread pool and live solved/unbeatable counts, state counts, move counts, and timing averages.
 - Replay solutions with per-move card animation, a precise instruction list, pause/play controls, speed selection, and clickable steps.
 
 ## Architecture
@@ -67,6 +73,8 @@ The solver has no DOM dependencies:
 - `src/solver/benchmark.ts` - headless random-game runner and accumulated statistics
 - `src/solver/search.worker.ts` - worker-side branch search
 - `src/solver/parallel.ts` - worker pool and branch partitioning API
+- `scripts/node-parallel.ts` - Node worker-thread branch partitioning for the headless runner
+- `scripts/thread-search.worker.ts` - Node worker-side branch search
 - `src/ui/` - position editor, board renderer, timeline, and animation
 
 The browser layer only calls the `ParallelSolver` API and consumes ordinary move objects. A future image recognizer can therefore produce a `PositionSnapshot` and feed the same solver without touching the search engine.

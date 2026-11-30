@@ -1,11 +1,11 @@
 import { randomSeed } from "../src/solver/cards";
 import {
   BenchmarkAccumulator,
-  solveRandomGame,
   type BenchmarkSummary,
   type MoveMode,
 } from "../src/solver/benchmark";
-import type { SearchProgress } from "../src/solver/search";
+import { defaultThreadCount, type NodeParallelProgress } from "./node-parallel";
+import { solveRandomGameThreaded } from "./threaded-benchmark";
 
 interface CliOptions {
   games: number;
@@ -13,6 +13,7 @@ interface CliOptions {
   timeLimitMs: number;
   weight: number;
   seed: number;
+  threads: number;
   refreshMs: number;
   help: boolean;
 }
@@ -33,22 +34,22 @@ const accumulator = new BenchmarkAccumulator();
 const startedAt = Date.now();
 let skipping = false;
 let lastRenderAt = 0;
-let renderedLineLength = 0;
+let renderedLineCount = 0;
 
 process.on("SIGINT", () => {
   if (skipping) {
     process.exit(130);
   }
   skipping = true;
-  process.stdout.write("\n");
   renderLive();
 });
 
 console.log("FreeCell random-game benchmark");
 console.log(
   `Games: ${options.games === 0 ? "continuous" : formatInteger(options.games)} | ` +
-    `max expansions/game: ${formatInteger(options.maxExpanded)} | ` +
-    `time limit/game: ${formatDuration(options.timeLimitMs)} | ` +
+    `threads/game: ${formatInteger(options.threads)} | ` +
+    `max expansions/branch: ${formatInteger(options.maxExpanded)} | ` +
+    `time limit/mode: ${formatDuration(options.timeLimitMs)} | ` +
     `base seed: ${options.seed}`,
 );
 console.log("Press Ctrl+C to stop and print final statistics.");
@@ -57,14 +58,13 @@ console.log("");
 let gameIndex = 0;
 while (!skipping && (options.games === 0 || gameIndex < options.games)) {
   const seed = (options.seed + gameIndex) >>> 0;
-  const deadline = options.timeLimitMs === 0
-    ? Number.POSITIVE_INFINITY
-    : Date.now() + options.timeLimitMs;
 
-  const result = solveRandomGame(seed, {
+  const result = await solveRandomGameThreaded(seed, {
+    threads: options.threads,
     maxExpanded: options.maxExpanded,
     weight: options.weight,
-    deadline,
+    timeLimitMs: options.timeLimitMs,
+    shouldStop: () => skipping,
     onProgress: (progress, mode) => {
       if (process.stdout.isTTY) {
         renderLive(seed, mode, progress);
@@ -84,33 +84,39 @@ while (!skipping && (options.games === 0 || gameIndex < options.games)) {
 }
 
 const summary = accumulator.summary;
-if (renderedLineLength > 0 && process.stdout.isTTY) {
-  process.stdout.write("\r\x1b[2K");
-}
+clearLive();
 console.log("");
 printSummary(summary, Date.now() - startedAt);
 
 function renderLive(
   seed?: number,
   mode?: MoveMode,
-  progress?: SearchProgress,
+  progress?: NodeParallelProgress,
 ): void {
   const summary = accumulator.summary;
   const current = seed === undefined
-    ? ""
-    : ` | searching ${seed} ${mode === "with-supermoves" ? "with" : "without"} supermoves ` +
-      `(${formatNumber(progress?.expanded ?? 0)} states)`;
-  const line =
-    `Games ${formatInteger(summary.games)} | ` +
-    `solvable ${formatInteger(summary.solvable)} (${summary.solvablePercent.toFixed(2)}%) | ` +
-    `unbeatable ${formatInteger(summary.unbeatable)} (${summary.unbeatablePercent.toFixed(2)}%) | ` +
-    `unresolved ${formatInteger(summary.unresolved)} | ` +
-    `avg states ${formatNumber(summary.averageStatesSeenWithSupermoves)}/` +
-    `${formatNumber(summary.averageStatesSeenWithoutSupermoves)} | ` +
-    `moves ${summary.averageSupermoveMoveCount.toFixed(2)}/${summary.averageSingleCardMoveCount.toFixed(2)} | ` +
-    `avg solve ${formatDuration(summary.averageSolveTimeWithSupermovesMs)}/` +
-    `${formatDuration(summary.averageSolveTimeWithoutSupermovesMs)}` +
-    current;
+    ? ["Current: waiting for next deal", ""]
+    : [
+        `Current: seed ${seed} (${mode === "with-supermoves" ? "with" : "without"} supermoves)`,
+        `Progress: ${formatNumber(progress?.expanded ?? 0)} expanded | ` +
+          `${formatInteger(progress?.workers ?? options.threads)} workers | ` +
+          `${formatSeconds(progress?.elapsedMs ?? 0)} elapsed`,
+      ];
+  const lines = [
+    `Games completed: ${formatInteger(summary.games)} | ` +
+      `solvable: ${formatInteger(summary.solvable)} (${summary.solvablePercent.toFixed(2)}%)`,
+    `Unbeatable: ${formatInteger(summary.unbeatable)} (${summary.unbeatablePercent.toFixed(2)}%) | ` +
+      `unresolved/limit: ${formatInteger(summary.unresolved)}`,
+    `Avg states seen (with/without): ` +
+      `${formatNumber(summary.averageStatesSeenWithSupermoves)} / ` +
+      `${formatNumber(summary.averageStatesSeenWithoutSupermoves)}`,
+    `Avg moves (with/without): ` +
+      `${formatSolvedAverage(summary.averageSupermoveMoveCount, summary.solvedWithSupermoves)} / ` +
+      `${formatSolvedAverage(summary.averageSingleCardMoveCount, summary.solvedWithoutSupermoves)} | ` +
+      `solve: ${formatSolvedSeconds(summary.averageSolveTimeWithSupermovesMs, summary.solvedWithSupermoves)} / ` +
+      `${formatSolvedSeconds(summary.averageSolveTimeWithoutSupermovesMs, summary.solvedWithoutSupermoves)}`,
+    ...current,
+  ];
 
   if (process.stdout.isTTY) {
     const now = Date.now();
@@ -118,9 +124,13 @@ function renderLive(
       return;
     }
     lastRenderAt = now;
-    const padding = " ".repeat(Math.max(0, renderedLineLength - line.length));
-    process.stdout.write(`\r\x1b[2K${line}${padding}`);
-    renderedLineLength = line.length;
+    if (renderedLineCount > 0) {
+      process.stdout.write(`\x1b[${renderedLineCount}A`);
+    }
+    for (const line of lines) {
+      process.stdout.write(`\r\x1b[2K${line}\n`);
+    }
+    renderedLineCount = lines.length;
     return;
   }
 
@@ -129,11 +139,19 @@ function renderLive(
       `unresolved=${summary.unresolved} ` +
       `avg_states_super=${summary.averageStatesSeenWithSupermoves.toFixed(2)} ` +
       `avg_states_single=${summary.averageStatesSeenWithoutSupermoves.toFixed(2)} ` +
-      `avg_moves_super=${summary.averageSupermoveMoveCount.toFixed(2)} ` +
-      `avg_moves_single=${summary.averageSingleCardMoveCount.toFixed(2)} ` +
-      `avg_solve_ms_super=${summary.averageSolveTimeWithSupermovesMs.toFixed(2)} ` +
-      `avg_solve_ms_single=${summary.averageSolveTimeWithoutSupermovesMs.toFixed(2)}`,
+      `avg_moves_super=${formatSolvedAverage(summary.averageSupermoveMoveCount, summary.solvedWithSupermoves)} ` +
+      `avg_moves_single=${formatSolvedAverage(summary.averageSingleCardMoveCount, summary.solvedWithoutSupermoves)} ` +
+      `avg_solve_s_super=${formatSolvedSeconds(summary.averageSolveTimeWithSupermovesMs, summary.solvedWithSupermoves)} ` +
+      `avg_solve_s_single=${formatSolvedSeconds(summary.averageSolveTimeWithoutSupermovesMs, summary.solvedWithoutSupermoves)}`,
   );
+}
+
+function clearLive(): void {
+  if (renderedLineCount === 0 || !process.stdout.isTTY) {
+    return;
+  }
+  process.stdout.write(`\x1b[${renderedLineCount}A\x1b[0J`);
+  renderedLineCount = 0;
 }
 
 function printSummary(summary: BenchmarkSummary, elapsedMs: number): void {
@@ -148,7 +166,8 @@ function printSummary(summary: BenchmarkSummary, elapsedMs: number): void {
       `${formatInteger(summary.games)} (${summary.unbeatablePercent.toFixed(2)}%)`,
   );
   console.log(
-    `Unresolved (search limit reached): ${formatInteger(summary.unresolved)} / ` +
+    `Unresolved (hit --max-expanded or --time-limit-ms before proving ` +
+      `solvable/unbeatable): ${formatInteger(summary.unresolved)} / ` +
       `${formatInteger(summary.games)} (${summary.unresolvedPercent.toFixed(2)}%)`,
   );
   console.log(
@@ -158,8 +177,8 @@ function printSummary(summary: BenchmarkSummary, elapsedMs: number): void {
   );
   console.log(
     `Average moves (with / without supermoves, solved games): ` +
-      `${summary.averageSupermoveMoveCount.toFixed(2)} / ` +
-      `${summary.averageSingleCardMoveCount.toFixed(2)}`,
+      `${formatSolvedAverage(summary.averageSupermoveMoveCount, summary.solvedWithSupermoves)} / ` +
+      `${formatSolvedAverage(summary.averageSingleCardMoveCount, summary.solvedWithoutSupermoves)}`,
   );
   console.log(
     `Solved by mode (with / without supermoves): ` +
@@ -167,16 +186,16 @@ function printSummary(summary: BenchmarkSummary, elapsedMs: number): void {
       `${formatInteger(summary.solvedWithoutSupermoves)}`,
   );
   console.log(
-    `Average time taken to solve (with / without supermoves): ` +
-      `${formatDuration(summary.averageSolveTimeWithSupermovesMs)} / ` +
-      `${formatDuration(summary.averageSolveTimeWithoutSupermovesMs)}`,
+    `Average time taken to solve, solved games only (with / without supermoves): ` +
+      `${formatSolvedSeconds(summary.averageSolveTimeWithSupermovesMs, summary.solvedWithSupermoves)} / ` +
+      `${formatSolvedSeconds(summary.averageSolveTimeWithoutSupermovesMs, summary.solvedWithoutSupermoves)}`,
   );
   console.log(
-    `Average attempt time per mode (all games): ` +
-      `${formatDuration(summary.averageAttemptTimeWithSupermovesMs)} / ` +
-      `${formatDuration(summary.averageAttemptTimeWithoutSupermovesMs)}`,
+    `Average attempt time per mode, including unresolved games (with / without): ` +
+      `${formatSeconds(summary.averageAttemptTimeWithSupermovesMs)} / ` +
+      `${formatSeconds(summary.averageAttemptTimeWithoutSupermovesMs)}`,
   );
-  console.log(`Benchmark wall time: ${formatDuration(elapsedMs)}`);
+  console.log(`Benchmark wall time: ${formatSeconds(elapsedMs)}`);
 }
 
 function parseArgs(args: string[]): CliOptions {
@@ -186,6 +205,7 @@ function parseArgs(args: string[]): CliOptions {
     timeLimitMs: 180_000,
     weight: 1.28,
     seed: randomSeed(),
+    threads: defaultThreadCount(),
     refreshMs: 250,
     help: false,
   };
@@ -213,6 +233,10 @@ function parseArgs(args: string[]): CliOptions {
         break;
       case "--seed":
         parsed.seed = parseUint32("--seed", value);
+        index += 1;
+        break;
+      case "--threads":
+        parsed.threads = parsePositiveInteger("--threads", value);
         index += 1;
         break;
       case "--refresh-ms":
@@ -276,11 +300,15 @@ continuous operation; stop with Ctrl+C to print the accumulated statistics.
 Options:
   --games <count>          Stop after this many games (default: continuous)
   --seed <uint32>          Base deal seed (default: random)
-  --max-expanded <count>   Search-state cap per game (default: 500000)
-  --time-limit-ms <ms>     Per-game time limit; 0 disables it (default: 180000)
+  --threads <count>        Worker threads per solution (default: CPU count)
+  --max-expanded <count>   Expansion cap per search branch (default: 500000)
+  --time-limit-ms <ms>     Time limit per search mode; 0 disables it (default: 180000)
   --weight <number>        Weighted A* heuristic weight (default: 1.28)
   --refresh-ms <ms>        Live terminal refresh interval (default: 250)
   --help, -h               Show this help
+
+Unresolved games hit either search limit before they could be proved solvable
+or unbeatable. Attempt-time averages include them; solve-time averages do not.
 `.trim());
 }
 
@@ -299,8 +327,29 @@ function formatDuration(milliseconds: number): string {
   if (!Number.isFinite(milliseconds)) {
     return "disabled";
   }
+  if (milliseconds === 0) {
+    return "disabled";
+  }
   if (milliseconds < 1_000) {
     return `${Math.round(milliseconds)} ms`;
   }
   return `${(milliseconds / 1_000).toFixed(1)} s`;
+}
+
+function formatSeconds(milliseconds: number): string {
+  if (!Number.isFinite(milliseconds)) {
+    return "disabled";
+  }
+  return `${(milliseconds / 1_000).toFixed(3)} s`;
+}
+
+function formatSolvedAverage(value: number, solvedCount: number): string {
+  return solvedCount === 0 ? "n/a" : value.toFixed(2);
+}
+
+function formatSolvedSeconds(
+  milliseconds: number,
+  solvedCount: number,
+): string {
+  return solvedCount === 0 ? "n/a" : formatSeconds(milliseconds);
 }

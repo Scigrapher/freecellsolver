@@ -16,6 +16,7 @@ export interface SearchProgress {
 export interface SearchOptions {
   maxExpanded?: number;
   weight?: number;
+  /** Absolute deadline as epoch milliseconds from Date.now(). */
   deadline?: number;
   supermoves?: boolean;
   shouldStop?: () => boolean;
@@ -261,7 +262,7 @@ export function solveFromState(
     if (
       expanded >= maxExpanded ||
       tableFull ||
-      now() >= deadline ||
+      Date.now() >= deadline ||
       options.shouldStop?.()
     ) {
       return {
