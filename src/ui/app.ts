@@ -1,5 +1,4 @@
 import {
-  cardsFromText,
   cardCode,
   isDescendingAlternating,
   isRed,
@@ -19,6 +18,14 @@ import { buildTimeline, type TimelineStep } from "./timeline";
 
 type StatusTone = "idle" | "working" | "success" | "warning" | "error";
 
+type EditorZoneKind = "column" | "freecell" | "foundation";
+
+interface EditorDragSource {
+  kind: EditorZoneKind;
+  index: number;
+  cardIndex?: number;
+}
+
 const SUIT_GLYPHS = ["♣", "♦", "♥", "♠"] as const;
 
 export class FreeCellApp {
@@ -35,6 +42,8 @@ export class FreeCellApp {
   private speed = 1;
   private progressFrame = 0;
   private pendingProgress: ParallelProgress | null = null;
+  private editorState: PositionSnapshot | null = null;
+  private editorDragSource: EditorDragSource | null = null;
 
   private readonly board!: HTMLElement;
   private readonly caption!: HTMLElement;
@@ -244,18 +253,12 @@ export class FreeCellApp {
             <button class="dialog-close" value="cancel" aria-label="Close editor">×</button>
           </div>
           <p class="editor-intro">
-            Enter cards from <strong>bottom to top</strong>. Use codes such as
-            <code>AH</code>, <code>10C</code>, or <code>KS</code>, separated by spaces,
-            commas, or lines. Foundations store the number of completed cards (A through
-            that rank).
+            Drag cards between tableau columns, free cells, and the matching foundation.
+            Dragging a tableau card moves that card and every card above it. Drag the top
+            foundation card back into play to lower that foundation.
           </p>
 
-          <div class="editor-section">
-            <h3>Tableau columns</h3>
-            <div class="column-editor" id="column-editor"></div>
-          </div>
-
-          <div class="editor-section editor-split">
+          <div class="editor-section editor-top-row">
             <div>
               <h3>Free cells</h3>
               <div class="freecell-editor" id="freecell-editor"></div>
@@ -264,6 +267,11 @@ export class FreeCellApp {
               <h3>Foundations</h3>
               <div class="foundation-editor" id="foundation-editor"></div>
             </div>
+          </div>
+
+          <div class="editor-section">
+            <h3>Tableau columns</h3>
+            <div class="column-editor" id="column-editor"></div>
           </div>
 
           <div class="editor-validation" id="editor-validation">Checking position…</div>
@@ -349,6 +357,22 @@ export class FreeCellApp {
     this.root
       .querySelector<HTMLButtonElement>("#editor-cancel")
       ?.addEventListener("click", () => this.editorDialog.close("cancel"));
+    this.editorDialog.addEventListener("dragstart", (event) =>
+      this.beginEditorDrag(event),
+    );
+    this.editorDialog.addEventListener("dragover", (event) =>
+      this.allowEditorDrop(event),
+    );
+    this.editorDialog.addEventListener("dragleave", (event) =>
+      this.clearEditorDropTarget(event),
+    );
+    this.editorDialog.addEventListener("drop", (event) =>
+      this.completeEditorDrop(event),
+    );
+    this.editorDialog.addEventListener("dragend", () => {
+      this.editorDragSource = null;
+      this.clearEditorDropHighlights();
+    });
   }
 
   private newDeal(): void {
@@ -367,13 +391,15 @@ export class FreeCellApp {
       return;
     }
     this.stopPlayback();
-    this.resetPlayback(false);
+    const solveStartState = this.currentState.clone();
 
-    if (this.initialState.isSolved()) {
+    if (solveStartState.isSolved()) {
       this.setStatus("success", "Position is already complete");
       return;
     }
 
+    this.initialState = solveStartState.clone();
+    this.clearSolution();
     this.isSolving = true;
     const optimal = this.optimalCheckbox.checked;
     const moveMode = this.moveModeSelect.value as MoveSelectionMode;
@@ -394,7 +420,7 @@ export class FreeCellApp {
     try {
       const runs: ModeSolveRun[] = [];
       for (const supermoves of modes) {
-        const result = await this.solver.solve(this.initialState.toSnapshot(), {
+        const result = await this.solver.solve(solveStartState.toSnapshot(), {
           threads: Number(this.threadSelect.value),
           optimal,
           supermoves,
@@ -728,14 +754,28 @@ export class FreeCellApp {
 
     const foundations = state.foundations
       .map((count, suit) => {
-        const card = count > 0 ? suit * 13 + count - 1 : null;
+        const cards = Array.from(
+          { length: count },
+          (_, rank) => suit * 13 + rank,
+        );
         return `
           <div class="card-slot foundation-slot ${count === 13 ? "is-complete" : ""}"
                aria-label="${SUIT_NAMES[suit]} foundation, ${count} cards">
             <span class="foundation-glyph ${suit === 1 || suit === 2 ? "red" : "black"}">
               ${SUIT_GLYPHS[suit]}
             </span>
-            ${card !== null ? this.cardMarkup(card, "foundation-card") : ""}
+            <div class="foundation-stack">
+              ${cards
+                .map(
+                  (card, rank) => `
+                    <div class="foundation-card-wrap"
+                         style="top:${rank * 3}px; z-index:${rank + 1}">
+                      ${this.cardMarkup(card, "foundation-card")}
+                    </div>
+                  `,
+                )
+                .join("")}
+            </div>
             <span class="foundation-count">${count}</span>
           </div>
         `;
@@ -938,15 +978,43 @@ export class FreeCellApp {
   }
 
   private populateEditor(): void {
-    const state = this.initialState;
+    this.editorState = this.currentState.toSnapshot();
+    this.renderEditor();
+  }
+
+  private readEditorPosition(): PositionSnapshot {
+    if (!this.editorState) {
+      throw new Error("The editor position has not been initialized.");
+    }
+    return cloneSnapshot(this.editorState);
+  }
+
+  private renderEditor(): void {
+    const state = this.editorState;
+    if (!state) {
+      return;
+    }
+
     this.editorColumns.innerHTML = state.columns
       .map(
-        (column, index) => `
-          <label class="column-input">
-            <span>Column ${index + 1}</span>
-            <textarea rows="2" data-column-input="${index}" spellcheck="false"
-              placeholder="bottom card … top card">${column.map(cardCode).join(" ")}</textarea>
-          </label>
+        (column, columnIndex) => `
+          <div class="editor-drop-zone editor-column-zone ${column.length === 0 ? "is-empty" : ""}"
+               data-editor-zone="column" data-zone-index="${columnIndex}">
+            <span class="editor-zone-label">Column ${columnIndex + 1}</span>
+            ${column
+              .map(
+                (card, cardIndex) => `
+                  <div class="editor-card-wrap" draggable="true"
+                       data-editor-draggable="true" data-drag-kind="column"
+                       data-drag-index="${columnIndex}" data-card-index="${cardIndex}"
+                       style="--card-index:${cardIndex}">
+                    ${this.cardMarkup(card, "editor-card")}
+                  </div>
+                `,
+              )
+              .join("")}
+            ${column.length === 0 ? '<span class="editor-empty-mark">Drop cards</span>' : ""}
+          </div>
         `,
       )
       .join("");
@@ -954,70 +1022,240 @@ export class FreeCellApp {
     this.editorCells.innerHTML = state.freeCells
       .map(
         (card, index) => `
-          <label class="cell-input">
-            <span>Cell ${index + 1}</span>
-            <input data-cell-input="${index}" value="${card === null ? "" : cardCode(card)}"
-              placeholder="empty" spellcheck="false" />
-          </label>
+          <div class="editor-drop-zone editor-freecell-zone ${card === null ? "is-empty" : ""}"
+               data-editor-zone="freecell" data-zone-index="${index}">
+            <span class="editor-zone-label">Cell ${index + 1}</span>
+            ${
+              card === null
+                ? '<span class="editor-empty-mark">Drop card</span>'
+                : `
+                  <div class="editor-cell-card" draggable="true"
+                       data-editor-draggable="true" data-drag-kind="freecell"
+                       data-drag-index="${index}">
+                    ${this.cardMarkup(card, "editor-card")}
+                  </div>
+                `
+            }
+          </div>
         `,
       )
       .join("");
 
-    const rankOptions = ["0", ...RANK_LABELS]
-      .map((label, value) => {
-        const text = value === 0 ? "Empty" : `A–${label}`;
-        return `<option value="${value}">${text}</option>`;
+    this.editorFoundations.innerHTML = state.foundations
+      .map((count, suit) => {
+        const cards = Array.from(
+          { length: count },
+          (_, rank) => suit * 13 + rank,
+        );
+        return `
+          <div class="editor-drop-zone editor-foundation-zone ${count === 13 ? "is-complete" : ""}"
+               data-editor-zone="foundation" data-zone-index="${suit}">
+            <span class="editor-suit ${suit === 1 || suit === 2 ? "red" : ""}">
+              ${SUIT_GLYPHS[suit]}
+            </span>
+            <div class="editor-foundation-stack">
+              ${cards
+                .map(
+                  (card, rank) => {
+                    const top = rank === count - 1;
+                    return `
+                      <div class="editor-foundation-card ${top ? "is-top" : ""}"
+                           ${top ? `draggable="true" data-editor-draggable="true"
+                             data-drag-kind="foundation" data-drag-index="${suit}"` : ""}
+                           style="top:${rank * 4}px; z-index:${rank + 1}">
+                        ${this.cardMarkup(card, "editor-card")}
+                      </div>
+                    `;
+                  },
+                )
+                .join("")}
+            </div>
+            <span class="editor-foundation-count">${count} / 13</span>
+          </div>
+        `;
       })
       .join("");
-    this.editorFoundations.innerHTML = state.foundations
-      .map(
-        (_count, suit) => `
-          <label class="foundation-input">
-            <span><b class="${suit === 1 || suit === 2 ? "red" : ""}">${SUIT_GLYPHS[suit]}</b> ${SUIT_NAMES[suit]}</span>
-            <select data-foundation-input="${suit}">
-              ${rankOptions}
-            </select>
-          </label>
-        `,
-      )
-      .join("");
-    this.editorFoundations.querySelectorAll<HTMLSelectElement>("select").forEach((select, suit) => {
-      select.value = String(state.foundations[suit]);
-      select.addEventListener("change", () => this.validateEditor());
-    });
-    this.editorColumns.querySelectorAll("textarea").forEach((input) => {
-      input.addEventListener("input", () => this.validateEditor());
-    });
-    this.editorCells.querySelectorAll("input").forEach((input) => {
-      input.addEventListener("input", () => this.validateEditor());
-    });
 
     this.validateEditor();
   }
 
-  private readEditorPosition(): PositionSnapshot {
-    const columns = Array.from(
-      this.editorColumns.querySelectorAll<HTMLTextAreaElement>("[data-column-input]"),
-      (input) => cardsFromText(input.value),
+  private beginEditorDrag(event: DragEvent): void {
+    const sourceElement = (event.target as HTMLElement).closest<HTMLElement>(
+      "[data-editor-draggable='true']",
     );
-    const freeCells = Array.from(
-      this.editorCells.querySelectorAll<HTMLInputElement>("[data-cell-input]"),
-      (input, index) => {
-        if (input.value.trim() === "") {
-          return null;
-        }
-        const cards = cardsFromText(input.value);
-        if (cards.length !== 1) {
-          throw new Error(`Free cell ${index + 1} must contain exactly one card.`);
-        }
-        return cards[0] ?? null;
-      },
+    if (!sourceElement) {
+      return;
+    }
+    const kind = sourceElement.dataset.dragKind as EditorZoneKind | undefined;
+    const index = Number(sourceElement.dataset.dragIndex);
+    if (!kind || !Number.isInteger(index)) {
+      return;
+    }
+    this.editorDragSource = {
+      kind,
+      index,
+      cardIndex: sourceElement.dataset.cardIndex === undefined
+        ? undefined
+        : Number(sourceElement.dataset.cardIndex),
+    };
+    sourceElement.classList.add("is-dragging");
+    const cardCodeValue =
+      sourceElement.querySelector<HTMLElement>("[data-card-code]")?.dataset.cardCode ??
+      "card";
+    event.dataTransfer?.setData(
+      "text/plain",
+      cardCodeValue,
     );
-    const foundations = Array.from(
-      this.editorFoundations.querySelectorAll<HTMLSelectElement>("[data-foundation-input]"),
-      (select) => Number(select.value),
+    if (event.dataTransfer) {
+      event.dataTransfer.effectAllowed = "move";
+    }
+  }
+
+  private allowEditorDrop(event: DragEvent): void {
+    if (!this.editorDragSource) {
+      return;
+    }
+    const zone = (event.target as HTMLElement).closest<HTMLElement>(
+      "[data-editor-zone]",
     );
-    return { columns, freeCells, foundations };
+    if (!zone) {
+      return;
+    }
+    event.preventDefault();
+    if (event.dataTransfer) {
+      event.dataTransfer.dropEffect = "move";
+    }
+    this.clearEditorDropHighlights();
+    zone.classList.add("is-drop-target");
+  }
+
+  private clearEditorDropTarget(event: DragEvent): void {
+    const zone = (event.target as HTMLElement).closest<HTMLElement>(
+      "[data-editor-zone]",
+    );
+    const related = event.relatedTarget;
+    if (zone && related instanceof Node && zone.contains(related)) {
+      return;
+    }
+    zone?.classList.remove("is-drop-target");
+  }
+
+  private completeEditorDrop(event: DragEvent): void {
+    event.preventDefault();
+    const zone = (event.target as HTMLElement).closest<HTMLElement>(
+      "[data-editor-zone]",
+    );
+    const source = this.editorDragSource;
+    this.clearEditorDropHighlights();
+    this.editorDragSource = null;
+    if (!zone || !source || !this.editorState) {
+      return;
+    }
+
+    try {
+      const next = cloneSnapshot(this.editorState);
+      const moved = this.removeEditorSource(next, source);
+      this.placeEditorCards(
+        next,
+        zone.dataset.editorZone as EditorZoneKind,
+        Number(zone.dataset.zoneIndex),
+        moved,
+      );
+      GameState.fromSnapshot(next);
+      this.editorState = next;
+      this.renderEditor();
+    } catch (error) {
+      this.editorStatus.dataset.tone = "invalid";
+      this.editorStatus.textContent =
+        error instanceof Error ? error.message : "That card cannot be placed there.";
+    }
+  }
+
+  private removeEditorSource(
+    state: PositionSnapshot,
+    source: EditorDragSource,
+  ): Card[] {
+    if (source.kind === "column") {
+      const column = state.columns[source.index];
+      const cardIndex = source.cardIndex;
+      if (
+        !column ||
+        cardIndex === undefined ||
+        cardIndex < 0 ||
+        cardIndex >= column.length
+      ) {
+        throw new Error("The dragged tableau stack is no longer available.");
+      }
+      return column.splice(cardIndex);
+    }
+    if (source.kind === "freecell") {
+      const card = state.freeCells[source.index];
+      if (card === null) {
+        throw new Error("That free cell is already empty.");
+      }
+      state.freeCells[source.index] = null;
+      return [card];
+    }
+    const count = state.foundations[source.index];
+    if (count <= 0) {
+      throw new Error("That foundation is already empty.");
+    }
+    state.foundations[source.index] = count - 1;
+    return [source.index * 13 + count - 1];
+  }
+
+  private placeEditorCards(
+    state: PositionSnapshot,
+    zone: EditorZoneKind,
+    index: number,
+    cards: readonly Card[],
+  ): void {
+    if (zone === "column") {
+      state.columns[index].push(...cards);
+      return;
+    }
+    if (zone === "freecell") {
+      if (cards.length !== 1) {
+        throw new Error("A free cell can hold only one card at a time.");
+      }
+      if (state.freeCells[index] !== null) {
+        throw new Error("That free cell is already occupied.");
+      }
+      state.freeCells[index] = cards[0];
+      return;
+    }
+    if (cards.length !== 1) {
+      throw new Error("Drop one card at a time onto a foundation.");
+    }
+    const card = cards[0];
+    const suit = Math.floor(card / 13);
+    const rank = card % 13;
+    if (suit !== index) {
+      throw new Error(`That card belongs on the ${SUIT_NAMES[suit]} foundation.`);
+    }
+    if (rank < state.foundations[index]) {
+      throw new Error("That card is already below the current foundation top.");
+    }
+    const newCount = rank + 1;
+    state.foundations[index] = newCount;
+    for (let column = 0; column < state.columns.length; column += 1) {
+      state.columns[column] = state.columns[column].filter(
+        (other) => Math.floor(other / 13) !== suit || other % 13 >= newCount,
+      );
+    }
+    state.freeCells = state.freeCells.map((other) =>
+      other !== null && Math.floor(other / 13) === suit && other % 13 < newCount
+        ? null
+        : other,
+    );
+  }
+
+  private clearEditorDropHighlights(): void {
+    this.editorDialog
+      .querySelectorAll<HTMLElement>(".is-drop-target, .is-dragging")
+      .forEach((element) => {
+        element.classList.remove("is-drop-target", "is-dragging");
+      });
   }
 
   private validateEditor(): PositionSnapshot | null {
@@ -1137,6 +1375,14 @@ function formatMoveModeSuffix(
     return " (single-card moves)";
   }
   return "";
+}
+
+function cloneSnapshot(snapshot: PositionSnapshot): PositionSnapshot {
+  return {
+    columns: snapshot.columns.map((column) => [...column]),
+    freeCells: [...snapshot.freeCells],
+    foundations: [...snapshot.foundations],
+  };
 }
 
 function randomDealSeed(): number {

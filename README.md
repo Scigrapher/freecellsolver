@@ -82,14 +82,16 @@ Benchmark definitions:
 
 ## Features
 
-- Load any valid midgame position from the visual editor. Columns are entered bottom-to-top, free cells accept one card each, and foundations store the number of completed ranks.
+- Load any valid midgame position with the drag-and-drop editor. Move tableau stacks, free-cell cards, and the top foundation card between drop zones.
 - Generate and solve normal 8-column FreeCell deals.
+- Solve the position currently shown on the board, including a partially replayed solution.
 - Treat legal multi-card alternating-color runs as one supermove and prioritize longer stack moves during move generation.
 - Use a weighted A* search with a compact custom transposition table, automatic safe foundation moves, and symmetry reductions for interchangeable empty columns and free cells.
 - Optionally use unweighted A* with an admissible lower bound to prove minimum-move solutions across every root branch.
 - Split root moves across up to eight Web Workers. A worker is only started when it has a branch to search.
 - Distinguish an exhaustively proved impossible position from a search that reached its node/time limit.
 - Run the solver continuously on random deals without a UI, using a configurable Node worker-thread pool and live solved/unbeatable counts, state counts, move counts, and timing averages.
+- Render foundation piles as persistent overlapping stacks instead of showing only the latest card.
 - Replay solutions with per-move card animation, a precise instruction list, pause/play controls, speed selection, and clickable steps.
 
 ## Architecture
