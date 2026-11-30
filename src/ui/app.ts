@@ -1085,14 +1085,29 @@ export class FreeCellApp {
   }
 
   private updateStepSelection(): void {
+    let activeStep: HTMLElement | null = null;
     this.stepsList.querySelectorAll<HTMLElement>("[data-step]").forEach((element) => {
       const step = Number(element.dataset.step);
       element.classList.toggle("is-active", step === this.stepIndex);
       element.classList.toggle("is-complete", step < this.stepIndex);
       if (step === this.stepIndex) {
-        element.scrollIntoView({ block: "nearest", behavior: "smooth" });
+        activeStep = element;
       }
     });
+    if (activeStep) {
+      this.scrollStepIntoView(activeStep);
+    }
+  }
+
+  private scrollStepIntoView(element: HTMLElement): void {
+    const listBounds = this.stepsList.getBoundingClientRect();
+    const stepBounds = element.getBoundingClientRect();
+
+    if (stepBounds.top < listBounds.top) {
+      this.stepsList.scrollTop -= listBounds.top - stepBounds.top;
+    } else if (stepBounds.bottom > listBounds.bottom) {
+      this.stepsList.scrollTop += stepBounds.bottom - listBounds.bottom;
+    }
   }
 
   private updateCaption(): void {
