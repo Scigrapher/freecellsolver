@@ -244,6 +244,10 @@ export class GameState {
     this.foundationCountValue += 1;
   }
 
+  adjustFoundationCount(delta: number): void {
+    this.foundationCountValue += delta;
+  }
+
   private replaceColumnHash(
     columnIndex: number,
     nextLo: number,

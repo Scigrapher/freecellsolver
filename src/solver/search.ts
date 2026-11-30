@@ -4,6 +4,8 @@ import {
   advanceFoundationsInPlace,
   applyKnownLegalMove,
   generateLegalMoves,
+  undoAppliedMoves,
+  type AppliedMove,
   type Move,
 } from "./moves";
 import type { GameState } from "./state";
@@ -41,7 +43,6 @@ export interface SearchResult {
 }
 
 interface SearchNode {
-  state: GameState | null;
   parent: SearchNode | null;
   move: Move | null;
   g: number;
@@ -52,6 +53,11 @@ interface SearchNode {
   hashLo2: number;
   hashHi2: number;
   sequence: number;
+}
+
+interface AppliedPathEntry {
+  node: SearchNode;
+  applications: AppliedMove[];
 }
 
 class BinaryHeap {
@@ -339,6 +345,8 @@ export function solveFromState(
   const hashBits = initialState.hashBits;
   const table = new TranspositionTable(maxExpanded, hashBits);
   const frontier = new BinaryHeap();
+  const searchState = initialState.clone();
+  const currentPath: AppliedPathEntry[] = [];
   let expanded = 0;
   let generated = 0;
   let sequence = 0;
@@ -346,7 +354,6 @@ export function solveFromState(
 
   const initialH = heuristicForState(initialState);
   const root: SearchNode = {
-    state: initialState.clone(),
     parent: null,
     move: null,
     g: 0,
@@ -394,7 +401,7 @@ export function solveFromState(
     }
 
     const node = frontier.pop();
-    if (!node || node.state === null) {
+    if (!node) {
       continue;
     }
     const bestKnownCost = table.bestCost(
@@ -404,10 +411,19 @@ export function solveFromState(
       node.hashHi2,
     );
     if (bestKnownCost !== undefined && bestKnownCost < node.g) {
-      node.state = null;
       continue;
     }
-    if (node.state.isSolved()) {
+    seekNodeState(searchState, currentPath, node);
+    if (
+      searchState.hashLo !== node.hashLo ||
+      searchState.hashHi !== node.hashHi ||
+      (hashBits === 128 &&
+        (searchState.hashLo2 !== node.hashLo2 ||
+          searchState.hashHi2 !== node.hashHi2))
+    ) {
+      throw new Error("Search state diverged from the frontier node hash.");
+    }
+    if (searchState.isSolved()) {
       return {
         status: "solved",
         moves: reconstructMoves(node, initialState),
@@ -420,35 +436,42 @@ export function solveFromState(
       };
     }
 
-    const state = node.state;
-    node.state = null;
     expanded += 1;
 
-    for (const move of generateLegalMoves(state, {
+    for (const move of generateLegalMoves(searchState, {
       supermoves: options.supermoves,
     })) {
       generated += 1;
-      const childState = state.clone();
-      applyKnownLegalMove(childState, move);
-      const foundationMoveCount = advanceFoundationsInPlace(childState);
+      const applications: AppliedMove[] = [
+        {
+          move,
+          cards: applyKnownLegalMove(searchState, move),
+        },
+      ];
+      const foundationMoveCount = advanceFoundationsInPlace(
+        searchState,
+        undefined,
+        applications,
+      );
       const g = node.g + 1 + foundationMoveCount;
-      const hashLo = childState.hashLo;
-      const hashHi = childState.hashHi;
-      const hashLo2 = childState.hashLo2;
-      const hashHi2 = childState.hashHi2;
+      const hashLo = searchState.hashLo;
+      const hashHi = searchState.hashHi;
+      const hashLo2 = searchState.hashLo2;
+      const hashHi2 = searchState.hashHi2;
       const insertion = table.tryInsert(hashLo, hashHi, hashLo2, hashHi2, g);
 
       if (insertion === "full") {
+        undoAppliedMoves(searchState, applications);
         tableFull = true;
         break;
       }
       if (insertion === "worse") {
+        undoAppliedMoves(searchState, applications);
         continue;
       }
 
-      const h = heuristicForState(childState);
+      const h = heuristicForState(searchState);
       const child: SearchNode = {
-        state: childState,
         parent: node,
         move,
         g,
@@ -461,7 +484,7 @@ export function solveFromState(
         sequence: sequence++,
       };
 
-      if (childState.isSolved() && !optimal) {
+      if (searchState.isSolved() && !optimal) {
         return {
           status: "solved",
           moves: reconstructMoves(child, initialState),
@@ -475,6 +498,7 @@ export function solveFromState(
       }
 
       frontier.push(child);
+      undoAppliedMoves(searchState, applications);
     }
 
     if (expanded % 256 === 0) {
@@ -483,7 +507,7 @@ export function solveFromState(
         generated,
         statesSeen: table.size,
         frontier: frontier.size,
-        foundationCount: state.foundationCount,
+        foundationCount: searchState.foundationCount,
       });
     }
   }
@@ -498,6 +522,47 @@ export function solveFromState(
     frontier: 0,
     elapsedMs: now() - startedAt,
   };
+}
+
+function seekNodeState(
+  state: GameState,
+  currentPath: AppliedPathEntry[],
+  target: SearchNode,
+): void {
+  const targetPath: SearchNode[] = [];
+  let cursor: SearchNode | null = target;
+  while (cursor?.parent) {
+    targetPath.push(cursor);
+    cursor = cursor.parent;
+  }
+  targetPath.reverse();
+
+  let commonLength = 0;
+  while (
+    commonLength < currentPath.length &&
+    commonLength < targetPath.length &&
+    currentPath[commonLength].node === targetPath[commonLength]
+  ) {
+    commonLength += 1;
+  }
+
+  for (let index = currentPath.length - 1; index >= commonLength; index -= 1) {
+    undoAppliedMoves(state, currentPath[index].applications);
+  }
+  currentPath.length = commonLength;
+
+  for (let index = commonLength; index < targetPath.length; index += 1) {
+    const node = targetPath[index];
+    const move = node.move as Move;
+    const applications: AppliedMove[] = [
+      {
+        move,
+        cards: applyKnownLegalMove(state, move),
+      },
+    ];
+    advanceFoundationsInPlace(state, undefined, applications);
+    currentPath.push({ node, applications });
+  }
 }
 
 function reconstructMoves(goal: SearchNode, initialState: GameState): Move[] {

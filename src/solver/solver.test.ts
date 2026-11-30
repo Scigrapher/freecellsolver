@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   BenchmarkAccumulator,
   type BenchmarkGameResult,
@@ -12,9 +12,13 @@ import {
 } from "./cards";
 import {
   advanceFoundations,
+  advanceFoundationsInPlace,
+  applyKnownLegalMove,
   applyMove,
   generateLegalMoves,
   isLegalMove,
+  undoAppliedMoves,
+  type AppliedMove,
 } from "./moves";
 import { deadlineForTimeLimit } from "./parallel";
 import { solveFromState } from "./search";
@@ -309,6 +313,37 @@ describe("FreeCell move rules", () => {
     expect(moves).toHaveLength(4);
     expect(state.isSolved()).toBe(true);
   });
+
+  it("undoes moves and automatic foundation moves exactly", () => {
+    for (const seed of [1, 11, 42]) {
+      for (const hashBits of [64, 128] as const) {
+        const state = GameState.fromDeal(seed, hashBits);
+        advanceFoundations(state);
+        const originalSnapshot = state.toSnapshot();
+        const originalHash = state.hash;
+        const originalFoundationCount = state.foundationCount;
+        const originalEmptyColumnCount = state.emptyColumnCount;
+        const originalOccupiedFreeCellCount = state.occupiedFreeCellCount;
+
+        for (const move of generateLegalMoves(state, { supermoves: true })) {
+          const applications: AppliedMove[] = [
+            {
+              move,
+              cards: applyKnownLegalMove(state, move),
+            },
+          ];
+          advanceFoundationsInPlace(state, undefined, applications);
+          undoAppliedMoves(state, applications);
+
+          expect(state.toSnapshot(), JSON.stringify(move)).toEqual(originalSnapshot);
+          expect(state.hash).toBe(originalHash);
+          expect(state.foundationCount).toBe(originalFoundationCount);
+          expect(state.emptyColumnCount).toBe(originalEmptyColumnCount);
+          expect(state.occupiedFreeCellCount).toBe(originalOccupiedFreeCellCount);
+        }
+      }
+    }
+  });
 });
 
 describe("search", () => {
@@ -354,6 +389,25 @@ describe("search", () => {
       applyMove(replay, move);
     }
     expect(replay.isSolved()).toBe(true);
+  });
+
+  it("uses one scratch state instead of cloning each frontier child", () => {
+    const cloneSpy = vi.spyOn(GameState.prototype, "clone");
+    try {
+      const state = GameState.fromDeal(1);
+      advanceFoundations(state);
+      const result = solveFromState(state, {
+        maxExpanded: 500_000,
+        deadline: Date.now() + 5_000,
+        supermoves: true,
+      });
+
+      expect(result.status).toBe("solved");
+      expect(result.generated).toBeGreaterThan(100);
+      expect(cloneSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      cloneSpy.mockRestore();
+    }
   });
 
   it("reports the number of visited states during search progress", () => {

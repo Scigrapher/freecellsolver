@@ -119,6 +119,7 @@ Benchmark definitions:
 - Choose a 64-bit position hash for speed or a 128-bit hash for lower collision risk.
 - Treat legal multi-card alternating-color runs as one supermove and prioritize longer stack moves during move generation.
 - Use a weighted A* search with a compact custom transposition table, automatic safe foundation moves, and symmetry reductions for interchangeable empty columns and free cells.
+- Use reversible in-place moves with one scratch board, so frontier nodes store parent links and hashes instead of complete board copies.
 - Optionally use unweighted A* with an admissible lower bound to prove minimum-move solutions across every root branch.
 - Split root moves across up to eight Web Workers. A worker is only started when it has a branch to search.
 - Distinguish an exhaustively proved impossible position from a search that reached its node/time limit.
@@ -133,7 +134,7 @@ The solver has no DOM dependencies:
 - `src/solver/state.ts` - board state, position validation, and incremental hash bookkeeping
 - `src/solver/moves.ts` - legal move generation, supermove capacity, foundation auto-moves
 - `src/solver/zobrist.ts` - deterministic 64-bit key tables and hash operations
-- `src/solver/search.ts` - weighted best-first search and compact transposition table
+- `src/solver/search.ts` - weighted best-first search with one mutable scratch board and a compact transposition table
 - `src/solver/benchmark.ts` - headless random-game runner and accumulated statistics
 - `src/solver/search.worker.ts` - worker-side branch search
 - `src/solver/parallel.ts` - worker pool and branch partitioning API

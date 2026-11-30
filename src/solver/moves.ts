@@ -25,6 +25,11 @@ export interface MoveGenerationOptions {
   supermoves?: boolean;
 }
 
+export interface AppliedMove {
+  move: Move;
+  cards: Card[];
+}
+
 const sourceHashDelta: MutableHash128 = { lo: 0, hi: 0, lo2: 0, hi2: 0 };
 const destinationHashDelta: MutableHash128 = { lo: 0, hi: 0, lo2: 0, hi2: 0 };
 
@@ -254,6 +259,144 @@ export function applyKnownLegalMove(state: GameState, move: Move): Card[] {
   }
 }
 
+export function undoAppliedMoves(
+  state: GameState,
+  applications: readonly AppliedMove[],
+): void {
+  for (let index = applications.length - 1; index >= 0; index -= 1) {
+    undoAppliedMove(state, applications[index]);
+  }
+}
+
+function undoAppliedMove(state: GameState, application: AppliedMove): void {
+  const { move, cards } = application;
+  const includeSecond = state.hashBits === 128;
+
+  switch (move.type) {
+    case "tableau-to-tableau": {
+      const source = state.columns[move.from];
+      const destination = state.columns[move.to];
+      const destinationStart = destination.length - cards.length;
+      const sourceWasEmpty = source.length === 0;
+      const destinationWillBeEmpty = destinationStart === 0;
+
+      stackRemovalDelta(
+        destination,
+        destinationStart,
+        sourceHashDelta,
+        includeSecond,
+      );
+      stackAppendDelta(
+        source,
+        cards,
+        destinationHashDelta,
+        includeSecond,
+      );
+      destination.splice(destinationStart, cards.length);
+      source.push(...cards);
+      state.applyColumnHashDelta(
+        move.to,
+        sourceHashDelta.lo,
+        sourceHashDelta.hi,
+        sourceHashDelta.lo2,
+        sourceHashDelta.hi2,
+      );
+      state.applyColumnHashDelta(
+        move.from,
+        destinationHashDelta.lo,
+        destinationHashDelta.hi,
+        destinationHashDelta.lo2,
+        destinationHashDelta.hi2,
+      );
+      if (destinationWillBeEmpty) {
+        state.adjustEmptyColumnCount(1);
+      }
+      if (sourceWasEmpty) {
+        state.adjustEmptyColumnCount(-1);
+      }
+      return;
+    }
+    case "tableau-to-freecell": {
+      const card = cards[0];
+      const source = state.columns[move.from];
+      const sourceWasEmpty = source.length === 0;
+      stackAppendDelta(source, [card], destinationHashDelta, includeSecond);
+      source.push(card);
+      state.freeCells[move.to] = null;
+      state.applyColumnHashDelta(
+        move.from,
+        destinationHashDelta.lo,
+        destinationHashDelta.hi,
+        destinationHashDelta.lo2,
+        destinationHashDelta.hi2,
+      );
+      state.toggleFreeCellHash(card);
+      if (sourceWasEmpty) {
+        state.adjustEmptyColumnCount(-1);
+      }
+      state.adjustOccupiedFreeCellCount(-1);
+      return;
+    }
+    case "freecell-to-tableau": {
+      const destination = state.columns[move.to];
+      const card = cards[0];
+      const destinationWillBeEmpty = destination.length === 1;
+      stackRemovalDelta(
+        destination,
+        destination.length - 1,
+        sourceHashDelta,
+        includeSecond,
+      );
+      destination.pop();
+      state.freeCells[move.from] = card;
+      state.applyColumnHashDelta(
+        move.to,
+        sourceHashDelta.lo,
+        sourceHashDelta.hi,
+        sourceHashDelta.lo2,
+        sourceHashDelta.hi2,
+      );
+      state.toggleFreeCellHash(card);
+      state.adjustOccupiedFreeCellCount(1);
+      if (destinationWillBeEmpty) {
+        state.adjustEmptyColumnCount(1);
+      }
+      return;
+    }
+    case "tableau-to-foundation": {
+      const card = cards[0];
+      const column = state.columns[move.from];
+      const columnWasEmpty = column.length === 0;
+      state.foundations[suitOf(card)] -= 1;
+      stackAppendDelta(column, [card], destinationHashDelta, includeSecond);
+      column.push(card);
+      state.applyColumnHashDelta(
+        move.from,
+        destinationHashDelta.lo,
+        destinationHashDelta.hi,
+        destinationHashDelta.lo2,
+        destinationHashDelta.hi2,
+      );
+      state.toggleFoundationHash(card);
+      state.adjustFoundationCount(-1);
+      if (columnWasEmpty) {
+        state.adjustEmptyColumnCount(-1);
+      }
+      return;
+    }
+    case "freecell-to-foundation": {
+      const card = cards[0];
+      state.foundations[suitOf(card)] -= 1;
+      state.freeCells[move.from] = card;
+      state.toggleFreeCellHash(card);
+      state.toggleFoundationHash(card);
+      state.adjustOccupiedFreeCellCount(1);
+      state.adjustFoundationCount(-1);
+      return;
+    }
+  }
+}
+
 function stackRemovalDelta(
   column: readonly Card[],
   start: number,
@@ -444,6 +587,7 @@ export function advanceFoundations(state: GameState): Move[] {
 export function advanceFoundationsInPlace(
   state: GameState,
   moves?: Move[],
+  applications?: AppliedMove[],
 ): number {
   let count = 0;
   let progressed = true;
@@ -458,8 +602,9 @@ export function advanceFoundationsInPlace(
         cardCanEnterFoundation(cards[cards.length - 1], state.foundations)
       ) {
         const move: Move = { type: "tableau-to-foundation", from: column };
-        applyKnownLegalMove(state, move);
+        const cards = applyKnownLegalMove(state, move);
         moves?.push(move);
+        applications?.push({ move, cards });
         count += 1;
         progressed = true;
       }
@@ -469,8 +614,9 @@ export function advanceFoundationsInPlace(
       const card = state.freeCells[freeCell];
       if (card !== null && cardCanEnterFoundation(card, state.foundations)) {
         const move: Move = { type: "freecell-to-foundation", from: freeCell };
-        applyKnownLegalMove(state, move);
+        const cards = applyKnownLegalMove(state, move);
         moves?.push(move);
+        applications?.push({ move, cards });
         count += 1;
         progressed = true;
       }
