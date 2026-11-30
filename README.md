@@ -78,6 +78,14 @@ npm run benchmark -- --microsoft-seeds --start-seed 1000 --stop-seed 2000
 range; `--games` caps the number of deals taken from that range. Random-deal
 benchmarks remain continuous by default and continue to use `--seed`.
 
+Each worker branch uses a transposition table capped at 2,097,152 entries by
+default to bound memory. Set `--max-table-entries 0` to remove that fixed cap;
+the table will then grow until the process runs out of memory. Using
+`--max-expanded 0` without an explicit table setting also removes the table cap.
+The cap exists because the table is backed by contiguous typed arrays that
+grow by power-of-two reallocations. At full capacity it uses roughly 24 MiB
+with 64-bit keys or 40 MiB with 128-bit keys, per active worker table.
+
 For a controlled single-thread comparison that alternates hash-width order:
 
 ```powershell
@@ -103,7 +111,7 @@ Benchmark definitions:
 
 - `Solvable` means the search found a complete move sequence.
 - `Unbeatable` means the search exhaustively ruled out every legal continuation.
-- `Unresolved` means `--max-expanded` or `--time-limit-ms` stopped the search before it could prove either `Solvable` or `Unbeatable`. Unresolved games are included in attempt-time averages but not solve-time averages.
+- `Unresolved` means `--max-expanded`, `--time-limit-ms`, or the per-branch transposition-table capacity stopped the search before it could prove either `Solvable` or `Unbeatable`. The table defaults to 2,097,152 entries per branch; `--max-table-entries 0` removes that fixed cap, subject to available process memory. Unresolved games are included in attempt-time averages but not solve-time averages.
 - Move counts are reported per solved game as minimum, average, and maximum for each selected move mode. Unbeatable and unresolved games do not contribute a move count.
 - `States seen` counts transposition-table entries across the worker searches. The same position can be counted in more than one worker.
 - By default each deal is solved once with supermoves and once with only single-card tableau moves. Set `--move-mode supermoves` or `--move-mode single-card` to run one model only.
@@ -286,7 +294,7 @@ tables. Evenly splitting across eight tables gives a 64-bit probability of
 about 0.00339%, or 1 in 29,500. Eight tables at 100 million positions each would
 instead be about 0.2166%, or 1 in 462.
 
-The current table hard cap is 2,097,152 entries per branch. Eight full branch
+The default table cap is 2,097,152 entries per branch. Eight full branch
 tables would therefore contain at most 16.78 million keys and have a combined
 64-bit collision probability of about 0.000095%, or 1 in 1.05 million.
 Expressing 100 million entries as an aggregate would require at least 48 full

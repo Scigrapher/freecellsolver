@@ -20,8 +20,16 @@ export interface SearchProgress {
 }
 
 export interface SearchOptions {
-  /** Maximum expanded search nodes. Set to 0 to disable the limit. */
+  /**
+   * Maximum expanded search nodes. Set to 0 to disable this limit.
+   * The transposition table's separate capacity ceiling still applies.
+   */
   maxExpanded?: number;
+  /**
+   * Maximum transposition-table entries per branch. Set to 0 to remove the
+   * fixed cap and grow until the process runs out of memory.
+   */
+  maxTableEntries?: number;
   weight?: number;
   /** Absolute deadline as epoch milliseconds from Date.now(). */
   deadline?: number;
@@ -31,8 +39,19 @@ export interface SearchOptions {
   onProgress?: (progress: SearchProgress) => void;
 }
 
+export const DEFAULT_MAX_TABLE_ENTRIES = 2_097_152;
+export const MIN_TABLE_ENTRIES = 65_536;
+const MAX_INDEXABLE_TABLE_CAPACITY = 2 ** 30;
+
+export type SearchLimitReason =
+  | "max-expanded"
+  | "time-limit"
+  | "table-capacity"
+  | "stopped";
+
 export interface SearchResult {
   status: "solved" | "exhausted" | "limit";
+  limitReason: SearchLimitReason | null;
   moves: Move[];
   expanded: number;
   generated: number;
@@ -139,10 +158,28 @@ class TranspositionTable {
   private count = 0;
   private collisionCount = 0;
 
-  constructor(maxExpanded: number, hashBits: HashBits) {
+  constructor(
+    maxExpanded: number,
+    hashBits: HashBits,
+    maxTableEntries: number,
+  ) {
     this.hashBits = hashBits;
-    let maxCapacity = 65_536;
-    while (maxCapacity < maxExpanded * 2 && maxCapacity < 2_097_152) {
+    let maxCapacity = MIN_TABLE_ENTRIES;
+    const configuredLimit = maxTableEntries === 0
+      ? MAX_INDEXABLE_TABLE_CAPACITY
+      : Math.min(maxTableEntries, MAX_INDEXABLE_TABLE_CAPACITY);
+    const expansionLimit = Number.isFinite(maxExpanded)
+      ? Math.min(maxExpanded * 2, MAX_INDEXABLE_TABLE_CAPACITY)
+      : MAX_INDEXABLE_TABLE_CAPACITY;
+    const targetCapacity = Math.min(configuredLimit, expansionLimit);
+    const tableConstrained =
+      maxTableEntries !== 0 && maxTableEntries < expansionLimit;
+    while (
+      (tableConstrained
+        ? maxCapacity * 2 <= targetCapacity
+        : maxCapacity < targetCapacity) &&
+      maxCapacity < MAX_INDEXABLE_TABLE_CAPACITY
+    ) {
       maxCapacity *= 2;
     }
     const capacity = Math.min(65_536, maxCapacity);
@@ -338,12 +375,19 @@ export function solveFromState(
     options.maxExpanded === 0
       ? Number.POSITIVE_INFINITY
       : options.maxExpanded ?? 500_000;
+  const maxTableEntries =
+    options.maxTableEntries ??
+    (options.maxExpanded === 0 ? 0 : DEFAULT_MAX_TABLE_ENTRIES);
   const optimal = options.optimal ?? false;
   const weight = optimal ? 1 : options.weight ?? 1.28;
   const heuristicForState = optimal ? remainingCardHeuristic : heuristic;
   const deadline = options.deadline ?? Number.POSITIVE_INFINITY;
   const hashBits = initialState.hashBits;
-  const table = new TranspositionTable(maxExpanded, hashBits);
+  const table = new TranspositionTable(
+    maxExpanded,
+    hashBits,
+    maxTableEntries,
+  );
   const frontier = new BinaryHeap();
   const searchState = initialState.clone();
   const currentPath: AppliedPathEntry[] = [];
@@ -371,6 +415,7 @@ export function solveFromState(
   if (initialState.isSolved()) {
     return {
       status: "solved",
+      limitReason: null,
       moves: [],
       expanded,
       generated,
@@ -382,14 +427,20 @@ export function solveFromState(
   }
 
   while (frontier.size > 0) {
-    if (
-      expanded >= maxExpanded ||
-      tableFull ||
-      Date.now() >= deadline ||
-      options.shouldStop?.()
-    ) {
+    const limitReason: SearchLimitReason | null =
+      expanded >= maxExpanded
+        ? "max-expanded"
+        : tableFull
+          ? "table-capacity"
+          : Date.now() >= deadline
+            ? "time-limit"
+            : options.shouldStop?.()
+              ? "stopped"
+              : null;
+    if (limitReason) {
       return {
         status: "limit",
+        limitReason,
         moves: [],
         expanded,
         generated,
@@ -426,6 +477,7 @@ export function solveFromState(
     if (searchState.isSolved()) {
       return {
         status: "solved",
+        limitReason: null,
         moves: reconstructMoves(node, initialState),
         expanded,
         generated,
@@ -487,6 +539,7 @@ export function solveFromState(
       if (searchState.isSolved() && !optimal) {
         return {
           status: "solved",
+          limitReason: null,
           moves: reconstructMoves(child, initialState),
           expanded,
           generated,
@@ -514,6 +567,7 @@ export function solveFromState(
 
   return {
     status: "exhausted",
+    limitReason: null,
     moves: [],
     expanded,
     generated,

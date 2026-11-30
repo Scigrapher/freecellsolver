@@ -4,7 +4,10 @@ import {
   applyMove,
   type Move,
 } from "../src/solver/moves";
-import { solveFromState } from "../src/solver/search";
+import {
+  solveFromState,
+  type SearchLimitReason,
+} from "../src/solver/search";
 import { GameState } from "../src/solver/state";
 import type {
   ThreadResponse,
@@ -29,6 +32,7 @@ function runSearch(job: ThreadSolveRequest): void {
   let generated = 0;
   let statesSeen = 0;
   let hitLimit = false;
+  let limitReason: SearchLimitReason | null = null;
   let bestMoves: Move[] | null = null;
   let bestMoveCount = Number.POSITIVE_INFINITY;
 
@@ -51,6 +55,7 @@ function runSearch(job: ThreadSolveRequest): void {
 
     const result = solveFromState(branchState, {
       maxExpanded: job.maxExpandedPerBranch,
+      maxTableEntries: job.maxTableEntriesPerBranch,
       weight: job.weight,
       optimal: job.optimal,
       supermoves: job.supermoves,
@@ -89,6 +94,7 @@ function runSearch(job: ThreadSolveRequest): void {
     }
     if (result.status === "limit") {
       hitLimit = true;
+      limitReason ??= result.limitReason;
       if (Date.now() >= job.deadline) {
         break;
       }
@@ -99,6 +105,7 @@ function runSearch(job: ThreadSolveRequest): void {
     post({
       type: "optimal-finished",
       status: hitLimit ? "limit" : bestMoves ? "solved" : "exhausted",
+      limitReason: hitLimit ? limitReason : null,
       moves: bestMoves,
       moveCount: bestMoves ? bestMoveCount : null,
       stats: stats(),
@@ -109,6 +116,7 @@ function runSearch(job: ThreadSolveRequest): void {
   post({
     type: "finished",
     status: hitLimit ? "limit" : "exhausted",
+    limitReason: hitLimit ? limitReason : null,
     stats: stats(),
   });
 }

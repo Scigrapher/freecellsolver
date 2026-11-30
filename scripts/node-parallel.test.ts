@@ -53,6 +53,7 @@ describe("Node worker-thread search", () => {
     });
 
     expect(result.status).toBe("limit");
+    expect(result.limitReason).toBe("max-expanded");
     expect(progressSamples.length).toBeGreaterThan(0);
     expect(progressSamples.every((progress) => progress.expanded > 0)).toBe(true);
     expect(progressSamples.every((progress) => progress.generated > 0)).toBe(true);

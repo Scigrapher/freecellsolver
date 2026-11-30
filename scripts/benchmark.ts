@@ -9,6 +9,10 @@ import {
   type MoveMode,
   type MoveSelectionMode,
 } from "../src/solver/benchmark";
+import {
+  DEFAULT_MAX_TABLE_ENTRIES,
+  MIN_TABLE_ENTRIES,
+} from "../src/solver/search";
 import type { HashBits } from "../src/solver/zobrist";
 import { defaultThreadCount, type NodeParallelProgress } from "./node-parallel";
 import { solveRandomGameThreaded } from "./threaded-benchmark";
@@ -19,6 +23,7 @@ const DEFAULT_MICROSOFT_STOP_SEED = 1_000_000;
 interface CliOptions {
   games: number;
   maxExpanded: number;
+  maxTableEntries: number;
   timeLimitMs: number;
   weight: number;
   optimal: boolean;
@@ -68,6 +73,7 @@ console.log(
   `Games: ${formatGameCount(plannedGames)} | ` +
     `threads/game: ${formatInteger(options.threads)} | ` +
     `max expansions/branch: ${formatExpansionLimit(options.maxExpanded)} | ` +
+    `table entries/branch: ${formatTableLimit(options.maxTableEntries)} | ` +
     `time limit/mode: ${formatDuration(options.timeLimitMs)} | ` +
     `search: ${options.optimal ? "optimal" : "weighted"} | ` +
     `hash: ${options.hashBits}-bit | ` +
@@ -88,6 +94,7 @@ while (!skipping && gameIndex < plannedGames) {
   const result = await solveRandomGameThreaded(seed, {
     threads: options.threads,
     maxExpanded: options.maxExpanded,
+    maxTableEntries: options.maxTableEntries,
     weight: options.weight,
     optimal: options.optimal,
     dealSource: options.dealSource,
@@ -141,7 +148,10 @@ function renderLive(
     `Games completed: ${formatInteger(summary.games)} | ` +
       `solvable: ${formatInteger(summary.solvable)} (${summary.solvablePercent.toFixed(2)}%)`,
     `Unbeatable: ${formatInteger(summary.unbeatable)} (${summary.unbeatablePercent.toFixed(2)}%) | ` +
-      `unresolved/limit: ${formatInteger(summary.unresolved)}`,
+      `unresolved/limit: ${formatInteger(summary.unresolved)} | ` +
+      `table capacity: ${formatInteger(summary.unresolvedByTableCapacity)} | ` +
+      `max expansions: ${formatInteger(summary.unresolvedByMaxExpanded)} | ` +
+      `time limit: ${formatInteger(summary.unresolvedByTimeLimit)}`,
     options.moveMode === "both"
       ? `Avg states seen (with/without): ` +
         `${formatNumber(summary.averageStatesSeenWithSupermoves)} / ` +
@@ -278,9 +288,16 @@ function printSummary(summary: BenchmarkSummary, elapsedMs: number): void {
       `${formatInteger(summary.games)} (${summary.unbeatablePercent.toFixed(2)}%)`,
   );
   console.log(
-    `Unresolved (hit --max-expanded or --time-limit-ms before proving ` +
+    `Unresolved (hit a search limit before proving ` +
       `solvable/unbeatable): ${formatInteger(summary.unresolved)} / ` +
       `${formatInteger(summary.games)} (${summary.unresolvedPercent.toFixed(2)}%)`,
+  );
+  console.log(
+    `Unresolved reasons: transposition table capacity ` +
+      `${formatInteger(summary.unresolvedByTableCapacity)} | ` +
+      `--max-expanded ${formatInteger(summary.unresolvedByMaxExpanded)} | ` +
+      `--time-limit-ms ${formatInteger(summary.unresolvedByTimeLimit)} | ` +
+      `stopped ${formatInteger(summary.unresolvedByStopped)}`,
   );
   console.log(
     options.moveMode === "both"
@@ -371,6 +388,7 @@ function parseArgs(args: string[]): CliOptions {
   const parsed: CliOptions = {
     games: 0,
     maxExpanded: 500_000,
+    maxTableEntries: DEFAULT_MAX_TABLE_ENTRIES,
     timeLimitMs: 180_000,
     weight: 1.28,
     optimal: false,
@@ -385,6 +403,7 @@ function parseArgs(args: string[]): CliOptions {
     help: false,
   };
   let randomSeedSpecified = false;
+  let maxTableEntriesSpecified = false;
 
   for (let index = 0; index < args.length; index += 1) {
     const argument = args[index];
@@ -397,6 +416,22 @@ function parseArgs(args: string[]): CliOptions {
         break;
       case "--max-expanded":
         parsed.maxExpanded = parseNonNegativeInteger("--max-expanded", value);
+        index += 1;
+        break;
+      case "--max-table-entries":
+        parsed.maxTableEntries = parseNonNegativeInteger(
+          "--max-table-entries",
+          value,
+        );
+        if (
+          parsed.maxTableEntries !== 0 &&
+          parsed.maxTableEntries < MIN_TABLE_ENTRIES
+        ) {
+          throw new Error(
+            `--max-table-entries must be 0 or at least ${MIN_TABLE_ENTRIES}.`,
+          );
+        }
+        maxTableEntriesSpecified = true;
         index += 1;
         break;
       case "--time-limit-ms":
@@ -461,6 +496,9 @@ function parseArgs(args: string[]): CliOptions {
   }
   if (parsed.dealSource === "microsoft" && parsed.startSeed > parsed.stopSeed) {
     throw new Error("--start-seed must be less than or equal to --stop-seed.");
+  }
+  if (!maxTableEntriesSpecified && parsed.maxExpanded === 0) {
+    parsed.maxTableEntries = 0;
   }
 
   return parsed;
@@ -568,6 +606,8 @@ Options:
   --seed <uint32>          Base random deal seed (default: random)
   --threads <count>        Worker threads per solution (default: CPU count)
   --max-expanded <count>   Expansion cap per branch; 0 disables it (default: 500000)
+  --max-table-entries <n>  Table entries per branch; 0 removes the cap
+                           (min: 65536; default: 2097152, or 0 with --max-expanded 0)
   --time-limit-ms <ms>     Time limit per search mode; 0 disables it (default: 180000)
   --optimal                Prove a minimum-move solution (slower; ignores --weight)
   --move-mode <mode>       both, supermoves, or single-card (default: both)
@@ -580,8 +620,11 @@ Examples:
   npm run benchmark -- --microsoft-seeds
   npm run benchmark -- --microsoft-seeds --start-seed 1000 --stop-seed 2000
 
-Unresolved games hit either search limit before they could be proved solvable
-or unbeatable. Attempt-time averages include them; solve-time averages do not.
+Unresolved games hit --max-expanded, --time-limit-ms, or the per-branch
+transposition-table capacity before they could be proved solvable or
+unbeatable. A table limit of 0 removes the fixed cap, but allocation is still
+limited by available process memory.
+Attempt-time averages include unresolved games; solve-time averages do not.
 `.trim());
 }
 
@@ -626,6 +669,10 @@ function formatDuration(milliseconds: number): string {
 
 function formatExpansionLimit(limit: number): string {
   return limit === 0 ? "disabled" : formatInteger(limit);
+}
+
+function formatTableLimit(limit: number): string {
+  return limit === 0 ? "unlimited (memory-bound)" : formatInteger(limit);
 }
 
 function formatSeconds(milliseconds: number): string {

@@ -1,4 +1,5 @@
 import type { Move } from "../src/solver/moves";
+import type { SearchLimitReason } from "../src/solver/search";
 import type { PositionSnapshot } from "../src/solver/state";
 import type { HashBits } from "../src/solver/zobrist";
 
@@ -7,6 +8,7 @@ export interface ThreadSolveRequest {
   rootMoves: Move[];
   branchIndexes: number[];
   maxExpandedPerBranch: number;
+  maxTableEntriesPerBranch: number;
   weight: number;
   optimal: boolean;
   deadline: number;
@@ -38,12 +40,14 @@ export interface ThreadSolvedMessage {
 export interface ThreadFinishedMessage {
   type: "finished";
   status: "exhausted" | "limit";
+  limitReason: SearchLimitReason | null;
   stats: ThreadSearchStats;
 }
 
 export interface ThreadOptimalFinishedMessage {
   type: "optimal-finished";
   status: "solved" | "exhausted" | "limit";
+  limitReason: SearchLimitReason | null;
   moves: Move[] | null;
   moveCount: number | null;
   stats: ThreadSearchStats;

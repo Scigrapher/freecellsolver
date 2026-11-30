@@ -5,7 +5,11 @@ import {
   generateLegalMoves,
   type Move,
 } from "../src/solver/moves";
-import type { SearchProgress } from "../src/solver/search";
+import {
+  DEFAULT_MAX_TABLE_ENTRIES,
+  type SearchLimitReason,
+  type SearchProgress,
+} from "../src/solver/search";
 import { GameState, type PositionSnapshot } from "../src/solver/state";
 import type { HashBits } from "../src/solver/zobrist";
 import type {
@@ -17,6 +21,7 @@ import type {
 export interface NodeParallelOptions {
   threads?: number;
   maxExpandedPerBranch?: number;
+  maxTableEntriesPerBranch?: number;
   weight?: number;
   optimal?: boolean;
   deadline?: number;
@@ -36,6 +41,7 @@ export interface NodeParallelProgress extends SearchProgress {
 
 export interface NodeParallelResult {
   status: "solved" | "exhausted" | "limit" | "cancelled";
+  limitReason: SearchLimitReason | null;
   moves: Move[];
   prefixMoves: Move[];
   expanded: number;
@@ -68,17 +74,42 @@ export async function solveWithThreads(
   const prefixMoves = advanceFoundations(prepared);
   const deadline = options.deadline ?? Number.POSITIVE_INFINITY;
   const maxExpandedPerBranch = options.maxExpandedPerBranch ?? 500_000;
+  const maxTableEntriesPerBranch =
+    options.maxTableEntriesPerBranch ??
+    (options.maxExpandedPerBranch === 0 ? 0 : DEFAULT_MAX_TABLE_ENTRIES);
   const optimal = options.optimal ?? false;
   const weight = optimal ? 1 : options.weight ?? 1.28;
   const supermoves = options.supermoves ?? true;
 
   if (prepared.isSolved()) {
-    return result("solved", [], prefixMoves, 0, 0, 0, 0, 0, startedAt);
+    return result(
+      "solved",
+      null,
+      [],
+      prefixMoves,
+      0,
+      0,
+      0,
+      0,
+      0,
+      startedAt,
+    );
   }
 
   const rootMoves = generateLegalMoves(prepared, { supermoves });
   if (rootMoves.length === 0) {
-    return result("exhausted", [], prefixMoves, 0, 0, 0, 0, 0, startedAt);
+    return result(
+      "exhausted",
+      null,
+      [],
+      prefixMoves,
+      0,
+      0,
+      0,
+      0,
+      0,
+      startedAt,
+    );
   }
 
   const requestedThreads = Math.max(1, options.threads ?? defaultThreadCount());
@@ -93,12 +124,13 @@ export async function solveWithThreads(
     let completedWorkers = 0;
     let settled = false;
     let limitSeen = false;
+    let limitReason: SearchLimitReason | null = null;
     let bestMoves: Move[] | null = null;
     let bestMoveCount = Number.POSITIVE_INFINITY;
 
     const poll = setInterval(() => {
       if (options.shouldStop?.()) {
-        finish("cancelled", []);
+        finish("cancelled", [], "stopped");
       }
     }, 50);
 
@@ -124,6 +156,7 @@ export async function solveWithThreads(
     const finish = (
       status: NodeParallelResult["status"],
       moves: Move[],
+      reason: SearchLimitReason | null = null,
     ): void => {
       if (settled) {
         return;
@@ -137,6 +170,7 @@ export async function solveWithThreads(
       resolve(
         result(
           status,
+          reason,
           moves,
           prefixMoves,
           current.expanded,
@@ -163,7 +197,7 @@ export async function solveWithThreads(
 
     const finishAllBranches = (): void => {
       if (limitSeen) {
-        finish("limit", []);
+        finish("limit", [], limitReason);
       } else if (bestMoves) {
         finish("solved", bestMoves);
       } else {
@@ -177,6 +211,7 @@ export async function solveWithThreads(
         rootMoves,
         branchIndexes,
         maxExpandedPerBranch,
+        maxTableEntriesPerBranch,
         weight,
         optimal,
         deadline,
@@ -233,6 +268,7 @@ export async function solveWithThreads(
           slot.done = true;
           if (message.status === "limit") {
             limitSeen = true;
+            limitReason ??= message.limitReason;
           }
           if (
             message.moves &&
@@ -252,10 +288,11 @@ export async function solveWithThreads(
           slot.done = true;
           if (message.status === "limit") {
             limitSeen = true;
+            limitReason ??= message.limitReason;
           }
           completedWorkers += 1;
           if (completedWorkers === workers.length) {
-            finish(limitSeen ? "limit" : "exhausted", []);
+            finish(limitSeen ? "limit" : "exhausted", [], limitReason);
           }
           return;
         }
@@ -279,6 +316,7 @@ export async function solveWithThreads(
 
 function result(
   status: NodeParallelResult["status"],
+  limitReason: SearchLimitReason | null,
   moves: Move[],
   prefixMoves: Move[],
   expanded: number,
@@ -290,6 +328,7 @@ function result(
 ): NodeParallelResult {
   return {
     status,
+    limitReason,
     moves,
     prefixMoves,
     expanded,

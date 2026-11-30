@@ -355,6 +355,7 @@ describe("search", () => {
     });
 
     expect(result.status).toBe("limit");
+    expect(result.limitReason).toBe("time-limit");
     expect(result.expanded).toBe(0);
   });
 
@@ -373,6 +374,21 @@ describe("search", () => {
   it("treats a zero per-mode time limit as unlimited", () => {
     expect(deadlineForTimeLimit(1_000, 0)).toBe(Number.POSITIVE_INFINITY);
     expect(deadlineForTimeLimit(1_000, 250)).toBe(1_250);
+  });
+
+  it("reports transposition-table exhaustion separately from other limits", () => {
+    const state = GameState.fromDeal(1);
+    advanceFoundations(state);
+    const result = solveFromState(state, {
+      maxExpanded: 0,
+      maxTableEntries: 65_536,
+      deadline: Date.now() + 5_000,
+      optimal: true,
+      supermoves: true,
+    });
+
+    expect(result.status).toBe("limit");
+    expect(result.limitReason).toBe("table-capacity");
   });
 
   it("solves a complete generated deal and returns a legal replay", () => {
@@ -581,12 +597,14 @@ describe("headless benchmark statistics", () => {
         outcome: "unresolved",
         withSupermoves: {
           searchStatus: "limit",
+          limitReason: "table-capacity",
           moves: null,
           statesSeen: 4_000,
           timeTakenMs: 70,
         },
         withoutSupermoves: {
           searchStatus: "limit",
+          limitReason: "table-capacity",
           moves: null,
           statesSeen: 4_500,
           timeTakenMs: 80,
@@ -600,6 +618,9 @@ describe("headless benchmark statistics", () => {
     expect(summary.solvable).toBe(2);
     expect(summary.unbeatable).toBe(1);
     expect(summary.unresolved).toBe(1);
+    expect(summary.unresolvedByTableCapacity).toBe(1);
+    expect(summary.unresolvedByMaxExpanded).toBe(0);
+    expect(summary.unresolvedByTimeLimit).toBe(0);
     expect(summary.solvablePercent).toBe(50);
     expect(summary.unbeatablePercent).toBe(25);
     expect(summary.unresolvedPercent).toBe(25);

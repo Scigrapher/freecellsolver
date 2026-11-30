@@ -17,6 +17,7 @@ import {
 export interface ThreadedBenchmarkOptions {
   threads?: number;
   maxExpanded: number;
+  maxTableEntries: number;
   weight: number;
   optimal?: boolean;
   dealSource?: DealSource;
@@ -66,6 +67,7 @@ async function runDeal(
   const result = await solveWithThreads(state.toSnapshot(), {
     threads: options.threads,
     maxExpandedPerBranch: options.maxExpanded,
+    maxTableEntriesPerBranch: options.maxTableEntries,
     weight: options.weight,
     optimal: options.optimal,
     deadline,
@@ -85,6 +87,7 @@ function toBenchmarkRunResult(
 ): BenchmarkRunResult {
   return {
     searchStatus: result.status === "cancelled" ? "limit" : result.status,
+    limitReason: result.limitReason,
     moves: result.status === "solved"
       ? result.prefixMoves.length + result.moves.length
       : null,

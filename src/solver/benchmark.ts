@@ -1,6 +1,7 @@
 import { advanceFoundations } from "./moves";
 import {
   solveFromState,
+  type SearchLimitReason,
   type SearchOptions,
   type SearchProgress,
 } from "./search";
@@ -14,6 +15,7 @@ export type MoveSelectionMode = "both" | "supermoves" | "single-card";
 
 export interface BenchmarkRunResult {
   searchStatus: "solved" | "exhausted" | "limit";
+  limitReason?: SearchLimitReason | null;
   moves: number | null;
   statesSeen: number;
   timeTakenMs: number;
@@ -31,6 +33,10 @@ export interface BenchmarkSummary {
   solvable: number;
   unbeatable: number;
   unresolved: number;
+  unresolvedByTableCapacity: number;
+  unresolvedByMaxExpanded: number;
+  unresolvedByTimeLimit: number;
+  unresolvedByStopped: number;
   solvablePercent: number;
   unbeatablePercent: number;
   unresolvedPercent: number;
@@ -73,6 +79,10 @@ export class BenchmarkAccumulator {
   private solvable = 0;
   private unbeatable = 0;
   private unresolved = 0;
+  private unresolvedByTableCapacity = 0;
+  private unresolvedByMaxExpanded = 0;
+  private unresolvedByTimeLimit = 0;
+  private unresolvedByStopped = 0;
   private solvedWithSupermoves = 0;
   private solvedWithoutSupermoves = 0;
   private totalStatesSeenWithSupermoves = 0;
@@ -134,6 +144,26 @@ export class BenchmarkAccumulator {
       this.unbeatable += 1;
     } else {
       this.unresolved += 1;
+      const reasons = new Set(
+        [result.withSupermoves, result.withoutSupermoves]
+          .filter(
+            (run): run is BenchmarkRunResult =>
+              run?.searchStatus === "limit" && run.limitReason != null,
+          )
+          .map((run) => run.limitReason as SearchLimitReason),
+      );
+      if (reasons.has("table-capacity")) {
+        this.unresolvedByTableCapacity += 1;
+      }
+      if (reasons.has("max-expanded")) {
+        this.unresolvedByMaxExpanded += 1;
+      }
+      if (reasons.has("time-limit")) {
+        this.unresolvedByTimeLimit += 1;
+      }
+      if (reasons.has("stopped")) {
+        this.unresolvedByStopped += 1;
+      }
     }
   }
 
@@ -143,6 +173,10 @@ export class BenchmarkAccumulator {
       solvable: this.solvable,
       unbeatable: this.unbeatable,
       unresolved: this.unresolved,
+      unresolvedByTableCapacity: this.unresolvedByTableCapacity,
+      unresolvedByMaxExpanded: this.unresolvedByMaxExpanded,
+      unresolvedByTimeLimit: this.unresolvedByTimeLimit,
+      unresolvedByStopped: this.unresolvedByStopped,
       solvablePercent: percent(this.solvable, this.games),
       unbeatablePercent: percent(this.unbeatable, this.games),
       unresolvedPercent: percent(this.unresolved, this.games),
@@ -242,6 +276,7 @@ function runDeal(
     : "without-supermoves";
   const result = solveFromState(state, {
     maxExpanded: options.maxExpanded,
+    maxTableEntries: options.maxTableEntries,
     weight: options.weight,
     deadline: options.deadline,
     shouldStop: options.shouldStop,
@@ -253,6 +288,7 @@ function runDeal(
 
   return {
     searchStatus: result.status,
+    limitReason: result.limitReason,
     moves: result.status === "solved"
       ? prefixMoves.length + result.moves.length
       : null,
