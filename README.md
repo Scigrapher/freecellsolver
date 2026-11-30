@@ -35,6 +35,19 @@ prints the accumulated statistics. Use `--games` for a finite run:
 npm run benchmark -- --games 100 --seed 12345 --threads 8
 ```
 
+Choose which move model to solve:
+
+```powershell
+# Default: run and compare both models
+npm run benchmark -- --move-mode both
+
+# Only supermoves
+npm run benchmark -- --move-mode supermoves
+
+# Only single-card tableau moves
+npm run benchmark -- --move-mode single-card
+```
+
 To prove minimum-move solutions in the benchmark:
 
 ```powershell
@@ -49,6 +62,10 @@ every root branch to be solved or exhausted before reporting the shortest
 solution found. If any branch reaches a search limit, the game is reported as
 unresolved rather than claiming optimality.
 
+The UI's **Move modes** selector defaults to **Both · compare**. In both mode
+it runs each selected search model and uses the shorter solution; the other
+options run only supermoves or only single-card tableau moves.
+
 The benchmark splits each solution's root moves across the requested Node
 worker threads. `--threads` defaults to the number of CPUs reported by the
 operating system. Increasing it can reduce wall-clock solve time, but the
@@ -60,7 +77,7 @@ Benchmark definitions:
 - `Unbeatable` means the search exhaustively ruled out every legal continuation.
 - `Unresolved` means `--max-expanded` or `--time-limit-ms` stopped the search before it could prove either `Solvable` or `Unbeatable`. Unresolved games are included in attempt-time averages but not solve-time averages.
 - `States seen` counts transposition-table entries across the worker searches. The same position can be counted in more than one worker.
-- Each deal is solved once with supermoves and once with only single-card tableau moves, so both move averages come from actual solver runs.
+- By default each deal is solved once with supermoves and once with only single-card tableau moves. Set `--move-mode supermoves` or `--move-mode single-card` to run one model only.
 - Solve times are monotonic wall-clock times from starting a mode's search until it finds a solution. `--time-limit-ms` applies separately to each move mode.
 
 ## Features

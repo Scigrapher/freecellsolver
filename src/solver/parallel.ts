@@ -19,6 +19,7 @@ export interface ParallelSolveResult {
   prefixMoves: Move[];
   stats: ParallelSolveStats;
   optimal?: boolean;
+  moveMode?: "with-supermoves" | "without-supermoves";
   message?: string;
 }
 
@@ -29,6 +30,7 @@ export interface ParallelProgress {
   frontier: number;
   workers: number;
   elapsedMs: number;
+  supermoves: boolean;
 }
 
 export interface ParallelSolveOptions {
@@ -79,6 +81,7 @@ export class ParallelSolver {
         moves: [],
         prefixMoves,
         optimal,
+        moveMode: supermoves ? "with-supermoves" : "without-supermoves",
         stats: {
           expanded: 0,
           generated: 0,
@@ -96,6 +99,7 @@ export class ParallelSolver {
         moves: [],
         prefixMoves,
         optimal,
+        moveMode: supermoves ? "with-supermoves" : "without-supermoves",
         stats: {
           expanded: 0,
           generated: 0,
@@ -155,6 +159,7 @@ export class ParallelSolver {
           moves: status === "solved" ? bestMoves ?? [] : [],
           prefixMoves,
           optimal,
+          moveMode: supermoves ? "with-supermoves" : "without-supermoves",
           stats: {
             expanded: current.expanded,
             generated: current.generated,
@@ -201,6 +206,7 @@ export class ParallelSolver {
               ...current,
               workers: this.workers.length,
               elapsedMs: Date.now() - startedAt,
+              supermoves,
             });
             return;
           }
@@ -215,6 +221,7 @@ export class ParallelSolver {
               moves: message.moves,
               prefixMoves,
               optimal,
+              moveMode: supermoves ? "with-supermoves" : "without-supermoves",
               stats: {
                 expanded: current.expanded,
                 generated: current.generated,

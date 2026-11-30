@@ -3,6 +3,7 @@ import type {
   BenchmarkRunResult,
   GameOutcome,
   MoveMode,
+  MoveSelectionMode,
 } from "../src/solver/benchmark";
 import { GameState } from "../src/solver/state";
 import {
@@ -16,6 +17,7 @@ export interface ThreadedBenchmarkOptions {
   maxExpanded: number;
   weight: number;
   optimal?: boolean;
+  moveMode?: MoveSelectionMode;
   timeLimitMs: number;
   shouldStop?: () => boolean;
   onProgress?: (
@@ -28,8 +30,13 @@ export async function solveRandomGameThreaded(
   seed: number,
   options: ThreadedBenchmarkOptions,
 ): Promise<BenchmarkGameResult> {
-  const withSupermoves = await runDeal(seed, true, options);
-  const withoutSupermoves = await runDeal(seed, false, options);
+  const moveMode = options.moveMode ?? "both";
+  const withSupermoves = moveMode === "single-card"
+    ? null
+    : await runDeal(seed, true, options);
+  const withoutSupermoves = moveMode === "supermoves"
+    ? null
+    : await runDeal(seed, false, options);
   return {
     seed,
     outcome: classifyOutcome(withSupermoves, withoutSupermoves),
@@ -79,19 +86,16 @@ function toBenchmarkRunResult(
 }
 
 function classifyOutcome(
-  withSupermoves: BenchmarkRunResult,
-  withoutSupermoves: BenchmarkRunResult,
+  withSupermoves: BenchmarkRunResult | null,
+  withoutSupermoves: BenchmarkRunResult | null,
 ): GameOutcome {
-  if (
-    withSupermoves.searchStatus === "solved" ||
-    withoutSupermoves.searchStatus === "solved"
-  ) {
+  const runs = [withSupermoves, withoutSupermoves].filter(
+    (run): run is BenchmarkRunResult => run !== null,
+  );
+  if (runs.some((run) => run.searchStatus === "solved")) {
     return "solvable";
   }
-  if (
-    withSupermoves.searchStatus === "exhausted" &&
-    withoutSupermoves.searchStatus === "exhausted"
-  ) {
+  if (runs.every((run) => run.searchStatus === "exhausted")) {
     return "unbeatable";
   }
   return "unresolved";

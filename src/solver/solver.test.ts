@@ -389,4 +389,28 @@ describe("headless benchmark statistics", () => {
     expect(summary.averageAttemptTimeWithSupermovesMs).toBe(40);
     expect(summary.averageAttemptTimeWithoutSupermovesMs).toBe(50);
   });
+
+  it("accumulates only the selected move mode", () => {
+    const accumulator = new BenchmarkAccumulator();
+    accumulator.add({
+      seed: 5,
+      outcome: "solvable",
+      withSupermoves: null,
+      withoutSupermoves: {
+        searchStatus: "solved",
+        moves: 104,
+        statesSeen: 12_000,
+        timeTakenMs: 25,
+      },
+    });
+
+    const summary = accumulator.summary;
+    expect(summary.games).toBe(1);
+    expect(summary.solvedWithSupermoves).toBe(0);
+    expect(summary.solvedWithoutSupermoves).toBe(1);
+    expect(summary.averageStatesSeenWithSupermoves).toBe(0);
+    expect(summary.averageStatesSeenWithoutSupermoves).toBe(12_000);
+    expect(summary.averageSupermoveMoveCount).toBe(0);
+    expect(summary.averageSingleCardMoveCount).toBe(104);
+  });
 });

@@ -7,6 +7,7 @@ import {
   SUIT_NAMES,
   type Card,
 } from "../solver/cards";
+import type { MoveSelectionMode } from "../solver/benchmark";
 import { applyMove } from "../solver/moves";
 import {
   ParallelSolver,
@@ -51,6 +52,7 @@ export class FreeCellApp {
   private readonly resetButton!: HTMLButtonElement;
   private readonly speedSelect!: HTMLSelectElement;
   private readonly threadSelect!: HTMLSelectElement;
+  private readonly moveModeSelect!: HTMLSelectElement;
   private readonly optimalCheckbox!: HTMLInputElement;
   private readonly hashValue!: HTMLElement;
   private readonly foundationValue!: HTMLElement;
@@ -152,6 +154,15 @@ export class FreeCellApp {
               <label class="select-label" for="thread-count">
                 <span>Solver workers</span>
                 <select id="thread-count">${threadOptions}</select>
+              </label>
+
+              <label class="select-label" for="move-mode">
+                <span>Move modes</span>
+                <select id="move-mode">
+                  <option value="both" selected>Both · compare</option>
+                  <option value="supermoves">Supermoves only</option>
+                  <option value="single-card">Single-card only</option>
+                </select>
               </label>
 
               <label class="optimal-toggle" for="optimal-solution">
@@ -295,6 +306,7 @@ export class FreeCellApp {
       resetButton: get<HTMLButtonElement>("#reset-playback"),
       speedSelect: get<HTMLSelectElement>("#playback-speed"),
       threadSelect: get<HTMLSelectElement>("#thread-count"),
+      moveModeSelect: get<HTMLSelectElement>("#move-mode"),
       optimalCheckbox: get<HTMLInputElement>("#optimal-solution"),
       hashValue: get<HTMLElement>("#hash-value"),
       foundationValue: get<HTMLElement>("#foundation-value"),
@@ -364,6 +376,10 @@ export class FreeCellApp {
 
     this.isSolving = true;
     const optimal = this.optimalCheckbox.checked;
+    const moveMode = this.moveModeSelect.value as MoveSelectionMode;
+    const modes = moveMode === "both"
+      ? [true, false]
+      : [moveMode === "supermoves"];
     const generation = ++this.solveGeneration;
     this.searchStats.hidden = false;
     this.searchStats.querySelectorAll<HTMLElement>("[data-stat]").forEach((element) => {
@@ -376,15 +392,24 @@ export class FreeCellApp {
     this.updateControls();
 
     try {
-      const result = await this.solver.solve(this.initialState.toSnapshot(), {
-        threads: Number(this.threadSelect.value),
-        optimal,
-        onProgress: (progress) => this.queueProgress(progress),
-      });
-      if (generation !== this.solveGeneration) {
-        return;
+      const runs: ModeSolveRun[] = [];
+      for (const supermoves of modes) {
+        const result = await this.solver.solve(this.initialState.toSnapshot(), {
+          threads: Number(this.threadSelect.value),
+          optimal,
+          supermoves,
+          onProgress: (progress) => this.queueProgress(progress),
+        });
+        if (generation !== this.solveGeneration) {
+          return;
+        }
+        if (result.status === "cancelled") {
+          this.handleSolveResult(result);
+          return;
+        }
+        runs.push({ result, supermoves });
       }
-      this.handleSolveResult(result);
+      this.handleSolveResult(combineSolveRuns(runs));
     } catch (error) {
       if (generation !== this.solveGeneration) {
         return;
@@ -424,7 +449,8 @@ export class FreeCellApp {
       this.renderSolutionHeader(result);
       this.setStatus(
         "success",
-        `${result.optimal ? "Optimal solution" : "Solution"} found: ` +
+        `${result.optimal ? "Optimal solution" : "Solution"} found` +
+          `${formatMoveModeSuffix(result.moveMode)}: ` +
           `${moves.length} moves in ${formatDuration(result.stats.elapsedMs)}`,
       );
       this.updateControls();
@@ -470,7 +496,8 @@ export class FreeCellApp {
         "working",
         `${this.optimalCheckbox.checked ? "Optimal search" : "Searching"} ` +
           `${current.workers} worker${current.workers === 1 ? "" : "s"} · ` +
-          `${formatNumber(current.expanded)} states`,
+          `${formatNumber(current.expanded)} states · ` +
+          `${current.supermoves ? "with supermoves" : "single-card moves"}`,
       );
     });
   }
@@ -499,7 +526,8 @@ export class FreeCellApp {
     if (time) {
       time.textContent =
         `${result.optimal ? "optimal · " : ""}` +
-        `${result.stats.workers} worker${result.stats.workers === 1 ? "" : "s"}`;
+        `${result.stats.workers} worker${result.stats.workers === 1 ? "" : "s"}` +
+        `${formatMoveModeSuffix(result.moveMode)}`;
     }
   }
 
@@ -876,6 +904,7 @@ export class FreeCellApp {
     this.newDealButton.disabled = this.isSolving;
     this.editorButton.disabled = this.isSolving;
     this.threadSelect.disabled = this.isSolving;
+    this.moveModeSelect.disabled = this.isSolving;
     this.optimalCheckbox.disabled = this.isSolving;
     this.stepsSection.hidden = this.steps.length === 0;
     this.playbackBar.hidden = !playingControls;
@@ -1029,6 +1058,85 @@ export class FreeCellApp {
     this.editorDialog.close();
     this.updateControls();
   }
+}
+
+interface ModeSolveRun {
+  result: ParallelSolveResult;
+  supermoves: boolean;
+}
+
+function combineSolveRuns(runs: ModeSolveRun[]): ParallelSolveResult {
+  if (runs.length === 0) {
+    return {
+      status: "cancelled",
+      moves: [],
+      prefixMoves: [],
+      optimal: false,
+      stats: {
+        expanded: 0,
+        generated: 0,
+        workers: 0,
+        branches: 0,
+        elapsedMs: 0,
+      },
+    };
+  }
+
+  const stats = {
+    expanded: runs.reduce((total, run) => total + run.result.stats.expanded, 0),
+    generated: runs.reduce((total, run) => total + run.result.stats.generated, 0),
+    workers: Math.max(...runs.map((run) => run.result.stats.workers)),
+    branches: runs.reduce((total, run) => total + run.result.stats.branches, 0),
+    elapsedMs: runs.reduce((total, run) => total + run.result.stats.elapsedMs, 0),
+  };
+  const solved = runs.filter((run) => run.result.status === "solved");
+
+  if (solved.length > 0) {
+    const chosen = [...solved].sort((a, b) => {
+      const aMoves = a.result.prefixMoves.length + a.result.moves.length;
+      const bMoves = b.result.prefixMoves.length + b.result.moves.length;
+      return aMoves - bMoves || a.result.stats.elapsedMs - b.result.stats.elapsedMs;
+    })[0];
+    return {
+      ...chosen.result,
+      stats,
+      message: runs.length > 1
+        ? `Compared both move modes and selected ${formatMoveModeName(chosen.supermoves)}`
+        : chosen.result.message,
+    };
+  }
+
+  const limited = runs.find((run) => run.result.status === "limit");
+  const representative = limited ?? runs[0];
+  return {
+    ...representative.result,
+    status: limited ? "limit" : "proved-impossible",
+    moves: [],
+    prefixMoves: representative.result.prefixMoves,
+    stats,
+    optimal: runs.every((run) => run.result.optimal),
+    message: runs.length > 1
+      ? limited
+        ? "At least one move mode reached the search limits before proving a result."
+        : "Both move modes exhausted every legal continuation without a solution."
+      : representative.result.message,
+  };
+}
+
+function formatMoveModeName(supermoves: boolean): string {
+  return supermoves ? "supermoves" : "single-card moves";
+}
+
+function formatMoveModeSuffix(
+  moveMode: "with-supermoves" | "without-supermoves" | undefined,
+): string {
+  if (moveMode === "with-supermoves") {
+    return " (with supermoves)";
+  }
+  if (moveMode === "without-supermoves") {
+    return " (single-card moves)";
+  }
+  return "";
 }
 
 function randomDealSeed(): number {

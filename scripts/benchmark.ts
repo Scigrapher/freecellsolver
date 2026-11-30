@@ -3,6 +3,7 @@ import {
   BenchmarkAccumulator,
   type BenchmarkSummary,
   type MoveMode,
+  type MoveSelectionMode,
 } from "../src/solver/benchmark";
 import { defaultThreadCount, type NodeParallelProgress } from "./node-parallel";
 import { solveRandomGameThreaded } from "./threaded-benchmark";
@@ -13,6 +14,7 @@ interface CliOptions {
   timeLimitMs: number;
   weight: number;
   optimal: boolean;
+  moveMode: MoveSelectionMode;
   seed: number;
   threads: number;
   refreshMs: number;
@@ -52,6 +54,7 @@ console.log(
     `max expansions/branch: ${formatInteger(options.maxExpanded)} | ` +
     `time limit/mode: ${formatDuration(options.timeLimitMs)} | ` +
     `search: ${options.optimal ? "optimal" : "weighted"} | ` +
+    `move modes: ${formatMoveMode(options.moveMode)} | ` +
     `base seed: ${options.seed}`,
 );
 console.log("Press Ctrl+C to stop and print final statistics.");
@@ -66,6 +69,7 @@ while (!skipping && (options.games === 0 || gameIndex < options.games)) {
     maxExpanded: options.maxExpanded,
     weight: options.weight,
     optimal: options.optimal,
+    moveMode: options.moveMode,
     timeLimitMs: options.timeLimitMs,
     shouldStop: () => skipping,
     onProgress: (progress, mode) => {
@@ -97,6 +101,8 @@ function renderLive(
   progress?: NodeParallelProgress,
 ): void {
   const summary = accumulator.summary;
+  const hasSupermoves = options.moveMode !== "single-card";
+  const hasSingleCard = options.moveMode !== "supermoves";
   const current = seed === undefined
     ? ["Current: waiting for next deal", ""]
     : [
@@ -110,14 +116,39 @@ function renderLive(
       `solvable: ${formatInteger(summary.solvable)} (${summary.solvablePercent.toFixed(2)}%)`,
     `Unbeatable: ${formatInteger(summary.unbeatable)} (${summary.unbeatablePercent.toFixed(2)}%) | ` +
       `unresolved/limit: ${formatInteger(summary.unresolved)}`,
-    `Avg states seen (with/without): ` +
-      `${formatNumber(summary.averageStatesSeenWithSupermoves)} / ` +
-      `${formatNumber(summary.averageStatesSeenWithoutSupermoves)}`,
-    `Avg moves (with/without): ` +
-      `${formatSolvedAverage(summary.averageSupermoveMoveCount, summary.solvedWithSupermoves)} / ` +
-      `${formatSolvedAverage(summary.averageSingleCardMoveCount, summary.solvedWithoutSupermoves)} | ` +
-      `solve: ${formatSolvedSeconds(summary.averageSolveTimeWithSupermovesMs, summary.solvedWithSupermoves)} / ` +
-      `${formatSolvedSeconds(summary.averageSolveTimeWithoutSupermovesMs, summary.solvedWithoutSupermoves)}`,
+    options.moveMode === "both"
+      ? `Avg states seen (with/without): ` +
+        `${formatNumber(summary.averageStatesSeenWithSupermoves)} / ` +
+        `${formatNumber(summary.averageStatesSeenWithoutSupermoves)}`
+      : `Avg states seen (${options.moveMode}): ` +
+        `${formatNumber(
+          hasSupermoves
+            ? summary.averageStatesSeenWithSupermoves
+            : summary.averageStatesSeenWithoutSupermoves,
+        )}`,
+    options.moveMode === "both"
+      ? `Avg moves (with/without): ` +
+        `${formatSolvedAverage(summary.averageSupermoveMoveCount, summary.solvedWithSupermoves)} / ` +
+        `${formatSolvedAverage(summary.averageSingleCardMoveCount, summary.solvedWithoutSupermoves)} | ` +
+        `solve: ${formatSolvedSeconds(summary.averageSolveTimeWithSupermovesMs, summary.solvedWithSupermoves)} / ` +
+        `${formatSolvedSeconds(summary.averageSolveTimeWithoutSupermovesMs, summary.solvedWithoutSupermoves)}`
+      : `Avg moves (${options.moveMode}): ` +
+        `${formatSolvedAverage(
+          hasSupermoves
+            ? summary.averageSupermoveMoveCount
+            : summary.averageSingleCardMoveCount,
+          hasSupermoves
+            ? summary.solvedWithSupermoves
+            : summary.solvedWithoutSupermoves,
+        )} | solve: ` +
+        `${formatSolvedSeconds(
+          hasSupermoves
+            ? summary.averageSolveTimeWithSupermovesMs
+            : summary.averageSolveTimeWithoutSupermovesMs,
+          hasSupermoves
+            ? summary.solvedWithSupermoves
+            : summary.solvedWithoutSupermoves,
+        )}`,
     ...current,
   ];
 
@@ -140,12 +171,22 @@ function renderLive(
   console.log(
     `games=${summary.games} solvable=${summary.solvable} unbeatable=${summary.unbeatable} ` +
       `unresolved=${summary.unresolved} ` +
-      `avg_states_super=${summary.averageStatesSeenWithSupermoves.toFixed(2)} ` +
-      `avg_states_single=${summary.averageStatesSeenWithoutSupermoves.toFixed(2)} ` +
-      `avg_moves_super=${formatSolvedAverage(summary.averageSupermoveMoveCount, summary.solvedWithSupermoves)} ` +
-      `avg_moves_single=${formatSolvedAverage(summary.averageSingleCardMoveCount, summary.solvedWithoutSupermoves)} ` +
-      `avg_solve_s_super=${formatSolvedSeconds(summary.averageSolveTimeWithSupermovesMs, summary.solvedWithSupermoves)} ` +
-      `avg_solve_s_single=${formatSolvedSeconds(summary.averageSolveTimeWithoutSupermovesMs, summary.solvedWithoutSupermoves)}`,
+      [
+        ...(hasSupermoves
+          ? [
+              `avg_states_super=${summary.averageStatesSeenWithSupermoves.toFixed(2)}`,
+              `avg_moves_super=${formatSolvedAverage(summary.averageSupermoveMoveCount, summary.solvedWithSupermoves)}`,
+              `avg_solve_s_super=${formatSolvedSeconds(summary.averageSolveTimeWithSupermovesMs, summary.solvedWithSupermoves)}`,
+            ]
+          : []),
+        ...(hasSingleCard
+          ? [
+              `avg_states_single=${summary.averageStatesSeenWithoutSupermoves.toFixed(2)}`,
+              `avg_moves_single=${formatSolvedAverage(summary.averageSingleCardMoveCount, summary.solvedWithoutSupermoves)}`,
+              `avg_solve_s_single=${formatSolvedSeconds(summary.averageSolveTimeWithoutSupermovesMs, summary.solvedWithoutSupermoves)}`,
+            ]
+          : []),
+      ].join(" "),
   );
 }
 
@@ -158,6 +199,8 @@ function clearLive(): void {
 }
 
 function printSummary(summary: BenchmarkSummary, elapsedMs: number): void {
+  const hasSupermoves = options.moveMode !== "single-card";
+  const hasSingleCard = options.moveMode !== "supermoves";
   console.log("Final statistics");
   console.log(`Games completed: ${formatInteger(summary.games)}`);
   console.log(
@@ -174,29 +217,70 @@ function printSummary(summary: BenchmarkSummary, elapsedMs: number): void {
       `${formatInteger(summary.games)} (${summary.unresolvedPercent.toFixed(2)}%)`,
   );
   console.log(
-    `Average states seen per game (with / without supermoves): ` +
-      `${formatNumber(summary.averageStatesSeenWithSupermoves)} / ` +
-      `${formatNumber(summary.averageStatesSeenWithoutSupermoves)}`,
+    options.moveMode === "both"
+      ? `Average states seen per game (with / without supermoves): ` +
+        `${formatNumber(summary.averageStatesSeenWithSupermoves)} / ` +
+        `${formatNumber(summary.averageStatesSeenWithoutSupermoves)}`
+      : `Average states seen per game (${options.moveMode}): ` +
+        `${formatNumber(
+          hasSupermoves
+            ? summary.averageStatesSeenWithSupermoves
+            : summary.averageStatesSeenWithoutSupermoves,
+        )}`,
   );
   console.log(
-    `Average moves (with / without supermoves, solved games): ` +
-      `${formatSolvedAverage(summary.averageSupermoveMoveCount, summary.solvedWithSupermoves)} / ` +
-      `${formatSolvedAverage(summary.averageSingleCardMoveCount, summary.solvedWithoutSupermoves)}`,
+    options.moveMode === "both"
+      ? `Average moves (with / without supermoves, solved games): ` +
+        `${formatSolvedAverage(summary.averageSupermoveMoveCount, summary.solvedWithSupermoves)} / ` +
+        `${formatSolvedAverage(summary.averageSingleCardMoveCount, summary.solvedWithoutSupermoves)}`
+      : `Average moves (${options.moveMode}, solved games): ` +
+        `${formatSolvedAverage(
+          hasSupermoves
+            ? summary.averageSupermoveMoveCount
+            : summary.averageSingleCardMoveCount,
+          hasSupermoves
+            ? summary.solvedWithSupermoves
+            : summary.solvedWithoutSupermoves,
+        )}`,
   );
   console.log(
-    `Solved by mode (with / without supermoves): ` +
-      `${formatInteger(summary.solvedWithSupermoves)} / ` +
-      `${formatInteger(summary.solvedWithoutSupermoves)}`,
+    options.moveMode === "both"
+      ? `Solved by mode (with / without supermoves): ` +
+        `${formatInteger(summary.solvedWithSupermoves)} / ` +
+        `${formatInteger(summary.solvedWithoutSupermoves)}`
+      : `Solved games (${options.moveMode}): ` +
+        `${formatInteger(
+          hasSupermoves
+            ? summary.solvedWithSupermoves
+            : summary.solvedWithoutSupermoves,
+        )}`,
   );
   console.log(
-    `Average time taken to solve, solved games only (with / without supermoves): ` +
-      `${formatSolvedSeconds(summary.averageSolveTimeWithSupermovesMs, summary.solvedWithSupermoves)} / ` +
-      `${formatSolvedSeconds(summary.averageSolveTimeWithoutSupermovesMs, summary.solvedWithoutSupermoves)}`,
+    options.moveMode === "both"
+      ? `Average time taken to solve, solved games only (with / without supermoves): ` +
+        `${formatSolvedSeconds(summary.averageSolveTimeWithSupermovesMs, summary.solvedWithSupermoves)} / ` +
+        `${formatSolvedSeconds(summary.averageSolveTimeWithoutSupermovesMs, summary.solvedWithoutSupermoves)}`
+      : `Average time taken to solve, solved games only (${options.moveMode}): ` +
+        `${formatSolvedSeconds(
+          hasSupermoves
+            ? summary.averageSolveTimeWithSupermovesMs
+            : summary.averageSolveTimeWithoutSupermovesMs,
+          hasSupermoves
+            ? summary.solvedWithSupermoves
+            : summary.solvedWithoutSupermoves,
+        )}`,
   );
   console.log(
-    `Average attempt time per mode, including unresolved games (with / without): ` +
-      `${formatSeconds(summary.averageAttemptTimeWithSupermovesMs)} / ` +
-      `${formatSeconds(summary.averageAttemptTimeWithoutSupermovesMs)}`,
+    options.moveMode === "both"
+      ? `Average attempt time per mode, including unresolved games (with / without): ` +
+        `${formatSeconds(summary.averageAttemptTimeWithSupermovesMs)} / ` +
+        `${formatSeconds(summary.averageAttemptTimeWithoutSupermovesMs)}`
+      : `Average attempt time, including unresolved games (${options.moveMode}): ` +
+        `${formatSeconds(
+          hasSupermoves
+            ? summary.averageAttemptTimeWithSupermovesMs
+            : summary.averageAttemptTimeWithoutSupermovesMs,
+        )}`,
   );
   console.log(`Benchmark wall time: ${formatSeconds(elapsedMs)}`);
 }
@@ -208,6 +292,7 @@ function parseArgs(args: string[]): CliOptions {
     timeLimitMs: 180_000,
     weight: 1.28,
     optimal: false,
+    moveMode: "both",
     seed: randomSeed(),
     threads: defaultThreadCount(),
     refreshMs: 250,
@@ -237,6 +322,10 @@ function parseArgs(args: string[]): CliOptions {
         break;
       case "--optimal":
         parsed.optimal = true;
+        break;
+      case "--move-mode":
+        parsed.moveMode = parseMoveMode(value);
+        index += 1;
         break;
       case "--seed":
         parsed.seed = parseUint32("--seed", value);
@@ -297,6 +386,23 @@ function parseUint32(name: string, value: string | undefined): number {
   return parsed;
 }
 
+function parseMoveMode(value: string | undefined): MoveSelectionMode {
+  switch (value) {
+    case "both":
+      return "both";
+    case "supermoves":
+    case "with-supermoves":
+      return "supermoves";
+    case "single-card":
+    case "without-supermoves":
+      return "single-card";
+    default:
+      throw new Error(
+        "--move-mode requires one of: both, supermoves, single-card.",
+      );
+  }
+}
+
 function printHelp(): void {
   console.log(`
 Usage: npm run benchmark -- [options]
@@ -311,6 +417,7 @@ Options:
   --max-expanded <count>   Expansion cap per search branch (default: 500000)
   --time-limit-ms <ms>     Time limit per search mode; 0 disables it (default: 180000)
   --optimal                Prove a minimum-move solution (slower; ignores --weight)
+  --move-mode <mode>       both, supermoves, or single-card (default: both)
   --weight <number>        Weighted A* heuristic weight (default: 1.28)
   --refresh-ms <ms>        Live terminal refresh interval (default: 250)
   --help, -h               Show this help
@@ -322,6 +429,17 @@ or unbeatable. Attempt-time averages include them; solve-time averages do not.
 
 function formatInteger(value: number): string {
   return Math.round(value).toLocaleString("en-US");
+}
+
+function formatMoveMode(mode: MoveSelectionMode): string {
+  switch (mode) {
+    case "both":
+      return "both";
+    case "supermoves":
+      return "supermoves only";
+    case "single-card":
+      return "single-card only";
+  }
 }
 
 function formatNumber(value: number): string {

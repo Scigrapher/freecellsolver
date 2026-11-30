@@ -8,6 +8,7 @@ import { GameState } from "./state";
 
 export type GameOutcome = "solvable" | "unbeatable" | "unresolved";
 export type MoveMode = "with-supermoves" | "without-supermoves";
+export type MoveSelectionMode = "both" | "supermoves" | "single-card";
 
 export interface BenchmarkRunResult {
   searchStatus: "solved" | "exhausted" | "limit";
@@ -19,8 +20,8 @@ export interface BenchmarkRunResult {
 export interface BenchmarkGameResult {
   seed: number;
   outcome: GameOutcome;
-  withSupermoves: BenchmarkRunResult;
-  withoutSupermoves: BenchmarkRunResult;
+  withSupermoves: BenchmarkRunResult | null;
+  withoutSupermoves: BenchmarkRunResult | null;
 }
 
 export interface BenchmarkSummary {
@@ -55,6 +56,7 @@ export interface BenchmarkGameOptions extends Omit<
   SearchOptions,
   "supermoves" | "onProgress"
 > {
+  moveMode?: MoveSelectionMode;
   onProgress?: (progress: SearchProgress, mode: MoveMode) => void;
 }
 
@@ -76,17 +78,21 @@ export class BenchmarkAccumulator {
 
   add(result: BenchmarkGameResult): void {
     this.games += 1;
-    this.totalStatesSeenWithSupermoves += result.withSupermoves.statesSeen;
-    this.totalStatesSeenWithoutSupermoves += result.withoutSupermoves.statesSeen;
-    this.totalAttemptTimeWithSupermovesMs += result.withSupermoves.timeTakenMs;
-    this.totalAttemptTimeWithoutSupermovesMs += result.withoutSupermoves.timeTakenMs;
+    if (result.withSupermoves) {
+      this.totalStatesSeenWithSupermoves += result.withSupermoves.statesSeen;
+      this.totalAttemptTimeWithSupermovesMs += result.withSupermoves.timeTakenMs;
+    }
+    if (result.withoutSupermoves) {
+      this.totalStatesSeenWithoutSupermoves += result.withoutSupermoves.statesSeen;
+      this.totalAttemptTimeWithoutSupermovesMs += result.withoutSupermoves.timeTakenMs;
+    }
 
-    if (result.withSupermoves.searchStatus === "solved") {
+    if (result.withSupermoves?.searchStatus === "solved") {
       this.solvedWithSupermoves += 1;
       this.totalSupermoveMoves += result.withSupermoves.moves ?? 0;
       this.totalSolveTimeWithSupermovesMs += result.withSupermoves.timeTakenMs;
     }
-    if (result.withoutSupermoves.searchStatus === "solved") {
+    if (result.withoutSupermoves?.searchStatus === "solved") {
       this.solvedWithoutSupermoves += 1;
       this.totalSingleCardMoves += result.withoutSupermoves.moves ?? 0;
       this.totalSolveTimeWithoutSupermovesMs += result.withoutSupermoves.timeTakenMs;
@@ -160,8 +166,13 @@ export function solveRandomGame(
   seed: number,
   options: BenchmarkGameOptions = {},
 ): BenchmarkGameResult {
-  const withSupermoves = runDeal(seed, true, options);
-  const withoutSupermoves = runDeal(seed, false, options);
+  const moveMode = options.moveMode ?? "both";
+  const withSupermoves = moveMode === "single-card"
+    ? null
+    : runDeal(seed, true, options);
+  const withoutSupermoves = moveMode === "supermoves"
+    ? null
+    : runDeal(seed, false, options);
   return {
     seed,
     outcome: classifyOutcome(withSupermoves, withoutSupermoves),
@@ -203,19 +214,16 @@ function runDeal(
 }
 
 function classifyOutcome(
-  withSupermoves: BenchmarkRunResult,
-  withoutSupermoves: BenchmarkRunResult,
+  withSupermoves: BenchmarkRunResult | null,
+  withoutSupermoves: BenchmarkRunResult | null,
 ): GameOutcome {
-  if (
-    withSupermoves.searchStatus === "solved" ||
-    withoutSupermoves.searchStatus === "solved"
-  ) {
+  const runs = [withSupermoves, withoutSupermoves].filter(
+    (run): run is BenchmarkRunResult => run !== null,
+  );
+  if (runs.some((run) => run.searchStatus === "solved")) {
     return "solvable";
   }
-  if (
-    withSupermoves.searchStatus === "exhausted" &&
-    withoutSupermoves.searchStatus === "exhausted"
-  ) {
+  if (runs.every((run) => run.searchStatus === "exhausted")) {
     return "unbeatable";
   }
   return "unresolved";
