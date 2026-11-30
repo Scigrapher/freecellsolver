@@ -8,6 +8,7 @@ import { GameState } from "./state";
 import type { HashBits } from "./zobrist";
 
 export type GameOutcome = "solvable" | "unbeatable" | "unresolved";
+export type DealSource = "random" | "microsoft";
 export type MoveMode = "with-supermoves" | "without-supermoves";
 export type MoveSelectionMode = "both" | "supermoves" | "single-card";
 
@@ -37,8 +38,12 @@ export interface BenchmarkSummary {
   solvedWithoutSupermoves: number;
   averageStatesSeenWithSupermoves: number;
   averageStatesSeenWithoutSupermoves: number;
+  minimumSupermoveMoveCount: number;
   averageSupermoveMoveCount: number;
+  maximumSupermoveMoveCount: number;
+  minimumSingleCardMoveCount: number;
   averageSingleCardMoveCount: number;
+  maximumSingleCardMoveCount: number;
   averageSolveTimeWithSupermovesMs: number;
   averageSolveTimeWithoutSupermovesMs: number;
   averageAttemptTimeWithSupermovesMs: number;
@@ -57,6 +62,7 @@ export interface BenchmarkGameOptions extends Omit<
   SearchOptions,
   "supermoves" | "onProgress"
 > {
+  dealSource?: DealSource;
   moveMode?: MoveSelectionMode;
   hashBits?: HashBits;
   onProgress?: (progress: SearchProgress, mode: MoveMode) => void;
@@ -73,6 +79,10 @@ export class BenchmarkAccumulator {
   private totalStatesSeenWithoutSupermoves = 0;
   private totalSupermoveMoves = 0;
   private totalSingleCardMoves = 0;
+  private minimumSupermoveMoveCount = Number.POSITIVE_INFINITY;
+  private maximumSupermoveMoveCount = 0;
+  private minimumSingleCardMoveCount = Number.POSITIVE_INFINITY;
+  private maximumSingleCardMoveCount = 0;
   private totalSolveTimeWithSupermovesMs = 0;
   private totalSolveTimeWithoutSupermovesMs = 0;
   private totalAttemptTimeWithSupermovesMs = 0;
@@ -90,13 +100,31 @@ export class BenchmarkAccumulator {
     }
 
     if (result.withSupermoves?.searchStatus === "solved") {
+      const moves = result.withSupermoves.moves ?? 0;
       this.solvedWithSupermoves += 1;
-      this.totalSupermoveMoves += result.withSupermoves.moves ?? 0;
+      this.totalSupermoveMoves += moves;
+      this.minimumSupermoveMoveCount = Math.min(
+        this.minimumSupermoveMoveCount,
+        moves,
+      );
+      this.maximumSupermoveMoveCount = Math.max(
+        this.maximumSupermoveMoveCount,
+        moves,
+      );
       this.totalSolveTimeWithSupermovesMs += result.withSupermoves.timeTakenMs;
     }
     if (result.withoutSupermoves?.searchStatus === "solved") {
+      const moves = result.withoutSupermoves.moves ?? 0;
       this.solvedWithoutSupermoves += 1;
-      this.totalSingleCardMoves += result.withoutSupermoves.moves ?? 0;
+      this.totalSingleCardMoves += moves;
+      this.minimumSingleCardMoveCount = Math.min(
+        this.minimumSingleCardMoveCount,
+        moves,
+      );
+      this.maximumSingleCardMoveCount = Math.max(
+        this.maximumSingleCardMoveCount,
+        moves,
+      );
       this.totalSolveTimeWithoutSupermovesMs += result.withoutSupermoves.timeTakenMs;
     }
 
@@ -128,12 +156,28 @@ export class BenchmarkAccumulator {
         this.totalStatesSeenWithoutSupermoves,
         this.games,
       ),
+      minimumSupermoveMoveCount: minimum(
+        this.minimumSupermoveMoveCount,
+        this.solvedWithSupermoves,
+      ),
       averageSupermoveMoveCount: average(
         this.totalSupermoveMoves,
         this.solvedWithSupermoves,
       ),
+      maximumSupermoveMoveCount: maximum(
+        this.maximumSupermoveMoveCount,
+        this.solvedWithSupermoves,
+      ),
+      minimumSingleCardMoveCount: minimum(
+        this.minimumSingleCardMoveCount,
+        this.solvedWithoutSupermoves,
+      ),
       averageSingleCardMoveCount: average(
         this.totalSingleCardMoves,
+        this.solvedWithoutSupermoves,
+      ),
+      maximumSingleCardMoveCount: maximum(
+        this.maximumSingleCardMoveCount,
         this.solvedWithoutSupermoves,
       ),
       averageSolveTimeWithSupermovesMs: average(
@@ -189,7 +233,9 @@ function runDeal(
   options: BenchmarkGameOptions,
 ): BenchmarkRunResult {
   const startedAt = now();
-  const state = GameState.fromDeal(seed, options.hashBits);
+  const state = options.dealSource === "microsoft"
+    ? GameState.fromMicrosoftDeal(seed, options.hashBits)
+    : GameState.fromDeal(seed, options.hashBits);
   const prefixMoves = advanceFoundations(state);
   const mode: MoveMode = supermoves
     ? "with-supermoves"
@@ -237,6 +283,14 @@ function percent(value: number, total: number): number {
 
 function average(total: number, count: number): number {
   return count === 0 ? 0 : total / count;
+}
+
+function minimum(value: number, count: number): number {
+  return count === 0 ? 0 : value;
+}
+
+function maximum(value: number, count: number): number {
+  return count === 0 ? 0 : value;
 }
 
 function now(): number {

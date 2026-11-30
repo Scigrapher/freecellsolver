@@ -63,6 +63,21 @@ Use `npm run benchmark -- --help` for search-limit and output options.
 Set `--max-expanded 0` or `--time-limit-ms 0` to disable that limit.
 Use `--hash-bits 64` or `--hash-bits 128` to choose the position-key width.
 
+Benchmark numbered Microsoft FreeCell deals instead of random deals:
+
+```powershell
+# Iterate seeds 1 through 1,000,000, inclusive
+npm run benchmark -- --microsoft-seeds
+
+# Benchmark a custom inclusive seed range
+npm run benchmark -- --microsoft-seeds --start-seed 1000 --stop-seed 2000
+```
+
+`--start-seed` and `--stop-seed` accept Microsoft seeds from 1 through
+2,147,483,647. Without `--games`, Microsoft seed mode runs the full selected
+range; `--games` caps the number of deals taken from that range. Random-deal
+benchmarks remain continuous by default and continue to use `--seed`.
+
 For a controlled single-thread comparison that alternates hash-width order:
 
 ```powershell
@@ -89,6 +104,7 @@ Benchmark definitions:
 - `Solvable` means the search found a complete move sequence.
 - `Unbeatable` means the search exhaustively ruled out every legal continuation.
 - `Unresolved` means `--max-expanded` or `--time-limit-ms` stopped the search before it could prove either `Solvable` or `Unbeatable`. Unresolved games are included in attempt-time averages but not solve-time averages.
+- Move counts are reported per solved game as minimum, average, and maximum for each selected move mode. Unbeatable and unresolved games do not contribute a move count.
 - `States seen` counts transposition-table entries across the worker searches. The same position can be counted in more than one worker.
 - By default each deal is solved once with supermoves and once with only single-card tableau moves. Set `--move-mode supermoves` or `--move-mode single-card` to run one model only.
 - Solve times are monotonic wall-clock times from starting a mode's search until it finds a solution. `--time-limit-ms` applies separately to each move mode.
@@ -249,12 +265,39 @@ Zobrist lane. At the common one-million-slot transposition-table cap, key
 storage increases from 8 MB to 16 MB; including costs, the table increases
 from about 12 MB to 20 MB (67% more memory).
 
-For a typical 10,000-state search, a random 64-bit key has roughly a
-`2.8 x 10^-12` chance of any pair colliding. Across the 300 benchmark runs the
-combined chance was still below `10^-9`. A 128-bit key makes that probability
-negligible but did not improve any observed solve. The default therefore
-remains 64-bit for speed; 128-bit is available in the CLI and browser settings
-for large or collision-sensitive searches.
+The birthday-collision probability for `n` distinct positions is
+approximately:
+
+```text
+P(n) = 1 - exp(-n(n - 1) / (2 * 2^bits))
+```
+
+At 100 million distinct positions in one transposition table:
+
+| Hash width | Collision probability | Odds |
+| --- | ---: | ---: |
+| 64-bit | 0.0271% | 1 in 3,690 |
+| 128-bit | 1.47 x 10^-23 | 1 in 6.81 x 10^22 |
+
+If the 100 million positions are distributed evenly across multiple independent
+branch tables, the probability is reduced in proportion to the number of
+tables. Evenly splitting across eight tables gives a 64-bit probability of
+about 0.00339%, or 1 in 29,500. Eight tables at 100 million positions each would
+instead be about 0.2166%, or 1 in 462.
+
+The current table hard cap is 2,097,152 entries per branch. Eight full branch
+tables would therefore contain at most 16.78 million keys and have a combined
+64-bit collision probability of about 0.000095%, or 1 in 1.05 million.
+Expressing 100 million entries as an aggregate would require at least 48 full
+branch tables; if evenly distributed, that lowers the combined 64-bit collision
+probability to about 0.000565%, or 1 in 177,000. The 128-bit probability remains
+around `3.1 x 10^-25`.
+
+For a typical 10,000-state weighted search, 64-bit collision risk is only about
+`2.8 x 10^-12`. The default therefore remains 64-bit for weighted search and
+speed. For optimal-proof searches that may evaluate hundreds of millions of
+states, especially across thousands of attempts, 128-bit is the safer choice:
+the measured search overhead is much lower than the remaining collision risk.
 
 ## Position hash
 

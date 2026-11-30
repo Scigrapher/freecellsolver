@@ -1,6 +1,7 @@
 import type {
   BenchmarkGameResult,
   BenchmarkRunResult,
+  DealSource,
   GameOutcome,
   MoveMode,
   MoveSelectionMode,
@@ -18,6 +19,7 @@ export interface ThreadedBenchmarkOptions {
   maxExpanded: number;
   weight: number;
   optimal?: boolean;
+  dealSource?: DealSource;
   moveMode?: MoveSelectionMode;
   hashBits?: HashBits;
   timeLimitMs: number;
@@ -58,7 +60,10 @@ async function runDeal(
   const deadline = options.timeLimitMs === 0
     ? Number.POSITIVE_INFINITY
     : Date.now() + options.timeLimitMs;
-  const result = await solveWithThreads(GameState.fromDeal(seed).toSnapshot(), {
+  const state = options.dealSource === "microsoft"
+    ? GameState.fromMicrosoftDeal(seed, options.hashBits)
+    : GameState.fromDeal(seed, options.hashBits);
+  const result = await solveWithThreads(state.toSnapshot(), {
     threads: options.threads,
     maxExpandedPerBranch: options.maxExpanded,
     weight: options.weight,

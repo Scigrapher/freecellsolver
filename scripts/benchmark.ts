@@ -1,7 +1,11 @@
-import { randomSeed } from "../src/solver/cards";
+import {
+  MICROSOFT_FREECELL_MAX_SEED,
+  randomSeed,
+} from "../src/solver/cards";
 import {
   BenchmarkAccumulator,
   type BenchmarkSummary,
+  type DealSource,
   type MoveMode,
   type MoveSelectionMode,
 } from "../src/solver/benchmark";
@@ -9,15 +13,21 @@ import type { HashBits } from "../src/solver/zobrist";
 import { defaultThreadCount, type NodeParallelProgress } from "./node-parallel";
 import { solveRandomGameThreaded } from "./threaded-benchmark";
 
+const DEFAULT_MICROSOFT_START_SEED = 1;
+const DEFAULT_MICROSOFT_STOP_SEED = 1_000_000;
+
 interface CliOptions {
   games: number;
   maxExpanded: number;
   timeLimitMs: number;
   weight: number;
   optimal: boolean;
+  dealSource: DealSource;
   moveMode: MoveSelectionMode;
   hashBits: HashBits;
   seed: number;
+  startSeed: number;
+  stopSeed: number;
   threads: number;
   refreshMs: number;
   help: boolean;
@@ -49,29 +59,38 @@ process.on("SIGINT", () => {
   renderLive();
 });
 
-console.log("FreeCell random-game benchmark");
+const plannedGames = plannedGameCount(options);
+
 console.log(
-  `Games: ${options.games === 0 ? "continuous" : formatInteger(options.games)} | ` +
+  `FreeCell ${options.dealSource === "microsoft" ? "Microsoft-seed" : "random-game"} benchmark`,
+);
+console.log(
+  `Games: ${formatGameCount(plannedGames)} | ` +
     `threads/game: ${formatInteger(options.threads)} | ` +
     `max expansions/branch: ${formatExpansionLimit(options.maxExpanded)} | ` +
     `time limit/mode: ${formatDuration(options.timeLimitMs)} | ` +
     `search: ${options.optimal ? "optimal" : "weighted"} | ` +
     `hash: ${options.hashBits}-bit | ` +
     `move modes: ${formatMoveMode(options.moveMode)} | ` +
-    `base seed: ${options.seed}`,
+    (options.dealSource === "microsoft"
+      ? `seed range: ${formatInteger(options.startSeed)}-${formatInteger(options.stopSeed)}`
+      : `base seed: ${options.seed}`),
 );
 console.log("Press Ctrl+C to stop and print final statistics.");
 console.log("");
 
 let gameIndex = 0;
-while (!skipping && (options.games === 0 || gameIndex < options.games)) {
-  const seed = (options.seed + gameIndex) >>> 0;
+while (!skipping && gameIndex < plannedGames) {
+  const seed = options.dealSource === "microsoft"
+    ? options.startSeed + gameIndex
+    : (options.seed + gameIndex) >>> 0;
 
   const result = await solveRandomGameThreaded(seed, {
     threads: options.threads,
     maxExpanded: options.maxExpanded,
     weight: options.weight,
     optimal: options.optimal,
+    dealSource: options.dealSource,
     moveMode: options.moveMode,
     hashBits: options.hashBits,
     timeLimitMs: options.timeLimitMs,
@@ -107,10 +126,13 @@ function renderLive(
   const summary = accumulator.summary;
   const hasSupermoves = options.moveMode !== "single-card";
   const hasSingleCard = options.moveMode !== "supermoves";
+  const seedLabel = options.dealSource === "microsoft"
+    ? "Microsoft seed"
+    : "seed";
   const current = seed === undefined
     ? ["Current: waiting for next deal", ""]
     : [
-        `Current: seed ${seed} (${mode === "with-supermoves" ? "with" : "without"} supermoves)`,
+        `Current: ${seedLabel} ${seed} (${mode === "with-supermoves" ? "with" : "without"} supermoves)`,
         `Progress: ${formatNumber(progress?.expanded ?? 0)} expanded | ` +
           `${formatInteger(progress?.workers ?? options.threads)} workers | ` +
           `${formatSeconds(progress?.elapsedMs ?? 0)} elapsed`,
@@ -131,16 +153,32 @@ function renderLive(
             : summary.averageStatesSeenWithoutSupermoves,
         )}`,
     options.moveMode === "both"
-      ? `Avg moves (with/without): ` +
-        `${formatSolvedAverage(summary.averageSupermoveMoveCount, summary.solvedWithSupermoves)} / ` +
-        `${formatSolvedAverage(summary.averageSingleCardMoveCount, summary.solvedWithoutSupermoves)} | ` +
+      ? `Moves per game (min / avg / max), with supermoves: ` +
+        `${formatMoveStatistics(
+          summary.minimumSupermoveMoveCount,
+          summary.averageSupermoveMoveCount,
+          summary.maximumSupermoveMoveCount,
+          summary.solvedWithSupermoves,
+        )} | without supermoves: ` +
+        `${formatMoveStatistics(
+          summary.minimumSingleCardMoveCount,
+          summary.averageSingleCardMoveCount,
+          summary.maximumSingleCardMoveCount,
+          summary.solvedWithoutSupermoves,
+        )} | ` +
         `solve: ${formatSolvedSeconds(summary.averageSolveTimeWithSupermovesMs, summary.solvedWithSupermoves)} / ` +
         `${formatSolvedSeconds(summary.averageSolveTimeWithoutSupermovesMs, summary.solvedWithoutSupermoves)}`
-      : `Avg moves (${options.moveMode}): ` +
-        `${formatSolvedAverage(
+      : `Moves per game (min / avg / max, ${options.moveMode}): ` +
+        `${formatMoveStatistics(
+          hasSupermoves
+            ? summary.minimumSupermoveMoveCount
+            : summary.minimumSingleCardMoveCount,
           hasSupermoves
             ? summary.averageSupermoveMoveCount
             : summary.averageSingleCardMoveCount,
+          hasSupermoves
+            ? summary.maximumSupermoveMoveCount
+            : summary.maximumSingleCardMoveCount,
           hasSupermoves
             ? summary.solvedWithSupermoves
             : summary.solvedWithoutSupermoves,
@@ -179,14 +217,18 @@ function renderLive(
         ...(hasSupermoves
           ? [
               `avg_states_super=${summary.averageStatesSeenWithSupermoves.toFixed(2)}`,
+              `min_moves_super=${formatMoveExtreme(summary.minimumSupermoveMoveCount, summary.solvedWithSupermoves)}`,
               `avg_moves_super=${formatSolvedAverage(summary.averageSupermoveMoveCount, summary.solvedWithSupermoves)}`,
+              `max_moves_super=${formatMoveExtreme(summary.maximumSupermoveMoveCount, summary.solvedWithSupermoves)}`,
               `avg_solve_s_super=${formatSolvedSeconds(summary.averageSolveTimeWithSupermovesMs, summary.solvedWithSupermoves)}`,
             ]
           : []),
         ...(hasSingleCard
           ? [
               `avg_states_single=${summary.averageStatesSeenWithoutSupermoves.toFixed(2)}`,
+              `min_moves_single=${formatMoveExtreme(summary.minimumSingleCardMoveCount, summary.solvedWithoutSupermoves)}`,
               `avg_moves_single=${formatSolvedAverage(summary.averageSingleCardMoveCount, summary.solvedWithoutSupermoves)}`,
+              `max_moves_single=${formatMoveExtreme(summary.maximumSingleCardMoveCount, summary.solvedWithoutSupermoves)}`,
               `avg_solve_s_single=${formatSolvedSeconds(summary.averageSolveTimeWithoutSupermovesMs, summary.solvedWithoutSupermoves)}`,
             ]
           : []),
@@ -206,6 +248,26 @@ function printSummary(summary: BenchmarkSummary, elapsedMs: number): void {
   const hasSupermoves = options.moveMode !== "single-card";
   const hasSingleCard = options.moveMode !== "supermoves";
   console.log("Final statistics");
+  if (options.dealSource === "microsoft") {
+    console.log(
+      `Microsoft seed range: ${formatInteger(options.startSeed)}-` +
+        `${formatInteger(options.stopSeed)} (base seed: ${options.startSeed})`,
+    );
+    if (summary.games === 0) {
+      console.log("Microsoft seeds completed: none");
+    } else {
+      const lastCompletedSeed = options.startSeed + summary.games - 1;
+      console.log(
+        `Microsoft seeds completed: ${formatInteger(options.startSeed)}-` +
+          `${formatInteger(lastCompletedSeed)}`,
+      );
+      if (lastCompletedSeed < options.stopSeed) {
+        console.log(`Next Microsoft seed: ${formatInteger(lastCompletedSeed + 1)}`);
+      }
+    }
+  } else {
+    console.log(`Random base seed: ${options.seed}`);
+  }
   console.log(`Games completed: ${formatInteger(summary.games)}`);
   console.log(
     `Solvable: ${formatInteger(summary.solvable)} / ${formatInteger(summary.games)} ` +
@@ -234,14 +296,30 @@ function printSummary(summary: BenchmarkSummary, elapsedMs: number): void {
   );
   console.log(
     options.moveMode === "both"
-      ? `Average moves (with / without supermoves, solved games): ` +
-        `${formatSolvedAverage(summary.averageSupermoveMoveCount, summary.solvedWithSupermoves)} / ` +
-        `${formatSolvedAverage(summary.averageSingleCardMoveCount, summary.solvedWithoutSupermoves)}`
-      : `Average moves (${options.moveMode}, solved games): ` +
-        `${formatSolvedAverage(
+      ? `Moves per solved game (min / avg / max), with supermoves: ` +
+        `${formatMoveStatistics(
+          summary.minimumSupermoveMoveCount,
+          summary.averageSupermoveMoveCount,
+          summary.maximumSupermoveMoveCount,
+          summary.solvedWithSupermoves,
+        )} | without supermoves: ` +
+        `${formatMoveStatistics(
+          summary.minimumSingleCardMoveCount,
+          summary.averageSingleCardMoveCount,
+          summary.maximumSingleCardMoveCount,
+          summary.solvedWithoutSupermoves,
+        )}`
+      : `Moves per game (min / avg / max, ${options.moveMode}, solved games): ` +
+        `${formatMoveStatistics(
+          hasSupermoves
+            ? summary.minimumSupermoveMoveCount
+            : summary.minimumSingleCardMoveCount,
           hasSupermoves
             ? summary.averageSupermoveMoveCount
             : summary.averageSingleCardMoveCount,
+          hasSupermoves
+            ? summary.maximumSupermoveMoveCount
+            : summary.maximumSingleCardMoveCount,
           hasSupermoves
             ? summary.solvedWithSupermoves
             : summary.solvedWithoutSupermoves,
@@ -296,13 +374,17 @@ function parseArgs(args: string[]): CliOptions {
     timeLimitMs: 180_000,
     weight: 1.28,
     optimal: false,
+    dealSource: "random",
     moveMode: "both",
     hashBits: 64,
     seed: randomSeed(),
+    startSeed: DEFAULT_MICROSOFT_START_SEED,
+    stopSeed: DEFAULT_MICROSOFT_STOP_SEED,
     threads: defaultThreadCount(),
     refreshMs: 250,
     help: false,
   };
+  let randomSeedSpecified = false;
 
   for (let index = 0; index < args.length; index += 1) {
     const argument = args[index];
@@ -328,6 +410,10 @@ function parseArgs(args: string[]): CliOptions {
       case "--optimal":
         parsed.optimal = true;
         break;
+      case "--microsoft":
+      case "--microsoft-seeds":
+        parsed.dealSource = "microsoft";
+        break;
       case "--move-mode":
         parsed.moveMode = parseMoveMode(value);
         index += 1;
@@ -338,6 +424,17 @@ function parseArgs(args: string[]): CliOptions {
         break;
       case "--seed":
         parsed.seed = parseUint32("--seed", value);
+        randomSeedSpecified = true;
+        index += 1;
+        break;
+      case "--start-seed":
+        parsed.startSeed = parseMicrosoftSeed("--start-seed", value);
+        parsed.dealSource = "microsoft";
+        index += 1;
+        break;
+      case "--stop-seed":
+        parsed.stopSeed = parseMicrosoftSeed("--stop-seed", value);
+        parsed.dealSource = "microsoft";
         index += 1;
         break;
       case "--threads":
@@ -355,6 +452,15 @@ function parseArgs(args: string[]): CliOptions {
       default:
         throw new Error(`Unknown argument "${argument}". Use --help for options.`);
     }
+  }
+
+  if (parsed.dealSource === "microsoft" && randomSeedSpecified) {
+    throw new Error(
+      "--seed is for random deals; use --start-seed with Microsoft seeds.",
+    );
+  }
+  if (parsed.dealSource === "microsoft" && parsed.startSeed > parsed.stopSeed) {
+    throw new Error("--start-seed must be less than or equal to --stop-seed.");
   }
 
   return parsed;
@@ -395,6 +501,29 @@ function parseUint32(name: string, value: string | undefined): number {
   return parsed;
 }
 
+function parseMicrosoftSeed(
+  name: string,
+  value: string | undefined,
+): number {
+  const parsed = parsePositiveInteger(name, value);
+  if (parsed > MICROSOFT_FREECELL_MAX_SEED) {
+    throw new Error(
+      `${name} must be between 1 and ${MICROSOFT_FREECELL_MAX_SEED}.`,
+    );
+  }
+  return parsed;
+}
+
+function plannedGameCount(options: CliOptions): number {
+  if (options.dealSource !== "microsoft") {
+    return options.games === 0 ? Number.POSITIVE_INFINITY : options.games;
+  }
+  const availableGames = options.stopSeed - options.startSeed + 1;
+  return options.games === 0
+    ? availableGames
+    : Math.min(options.games, availableGames);
+}
+
 function parseMoveMode(value: string | undefined): MoveSelectionMode {
   switch (value) {
     case "both":
@@ -427,12 +556,16 @@ function printHelp(): void {
   console.log(`
 Usage: npm run benchmark -- [options]
 
-Runs random full FreeCell deals without the browser UI. The default is
-continuous operation; stop with Ctrl+C to print the accumulated statistics.
+Runs full FreeCell deals without the browser UI. By default it uses random
+deals and runs continuously; stop with Ctrl+C to print the accumulated
+statistics. Microsoft seed mode runs the selected range and then exits.
 
 Options:
-  --games <count>          Stop after this many games (default: continuous)
-  --seed <uint32>          Base deal seed (default: random)
+  --microsoft-seeds        Iterate numbered Microsoft FreeCell deals
+  --start-seed <uint32>    First Microsoft seed, inclusive (default: 1)
+  --stop-seed <uint32>     Last Microsoft seed, inclusive (default: 1000000)
+  --games <count>          Cap games; random deals are continuous by default
+  --seed <uint32>          Base random deal seed (default: random)
   --threads <count>        Worker threads per solution (default: CPU count)
   --max-expanded <count>   Expansion cap per branch; 0 disables it (default: 500000)
   --time-limit-ms <ms>     Time limit per search mode; 0 disables it (default: 180000)
@@ -443,6 +576,10 @@ Options:
   --refresh-ms <ms>        Live terminal refresh interval (default: 250)
   --help, -h               Show this help
 
+Examples:
+  npm run benchmark -- --microsoft-seeds
+  npm run benchmark -- --microsoft-seeds --start-seed 1000 --stop-seed 2000
+
 Unresolved games hit either search limit before they could be proved solvable
 or unbeatable. Attempt-time averages include them; solve-time averages do not.
 `.trim());
@@ -450,6 +587,10 @@ or unbeatable. Attempt-time averages include them; solve-time averages do not.
 
 function formatInteger(value: number): string {
   return Math.round(value).toLocaleString("en-US");
+}
+
+function formatGameCount(value: number): string {
+  return Number.isFinite(value) ? formatInteger(value) : "continuous";
 }
 
 function formatMoveMode(mode: MoveSelectionMode): string {
@@ -496,6 +637,22 @@ function formatSeconds(milliseconds: number): string {
 
 function formatSolvedAverage(value: number, solvedCount: number): string {
   return solvedCount === 0 ? "n/a" : value.toFixed(2);
+}
+
+function formatMoveExtreme(value: number, solvedCount: number): string {
+  return solvedCount === 0 ? "n/a" : formatInteger(value);
+}
+
+function formatMoveStatistics(
+  minimum: number,
+  averageValue: number,
+  maximum: number,
+  solvedCount: number,
+): string {
+  if (solvedCount === 0) {
+    return "n/a";
+  }
+  return `${formatInteger(minimum)} / ${averageValue.toFixed(2)} / ${formatInteger(maximum)}`;
 }
 
 function formatSolvedSeconds(

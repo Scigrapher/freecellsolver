@@ -35,6 +35,7 @@ export interface SearchResult {
   expanded: number;
   generated: number;
   statesSeen: number;
+  hashCollisions: number;
   frontier: number;
   elapsedMs: number;
 }
@@ -130,6 +131,7 @@ class TranspositionTable {
   private costs: Uint32Array;
   private readonly maxCapacity: number;
   private count = 0;
+  private collisionCount = 0;
 
   constructor(maxExpanded: number, hashBits: HashBits) {
     this.hashBits = hashBits;
@@ -149,6 +151,10 @@ class TranspositionTable {
 
   get size(): number {
     return this.count;
+  }
+
+  get collisions(): number {
+    return this.collisionCount;
   }
 
   tryInsert(
@@ -182,15 +188,20 @@ class TranspositionTable {
       }
       if (
         this.keysLo[slot] === hashLo &&
-        this.keysHi[slot] === hashHi &&
-        (this.hashBits === 64 ||
-          (this.keysLo2[slot] === hashLo2 && this.keysHi2[slot] === hashHi2))
+        this.keysHi[slot] === hashHi
       ) {
-        if (cost + 1 < storedCost) {
-          this.costs[slot] = cost + 1;
-          return "stored";
+        if (
+          this.hashBits === 128 &&
+          (this.keysLo2[slot] !== hashLo2 || this.keysHi2[slot] !== hashHi2)
+        ) {
+          this.collisionCount += 1;
+        } else {
+          if (cost + 1 < storedCost) {
+            this.costs[slot] = cost + 1;
+            return "stored";
+          }
+          return "worse";
         }
-        return "worse";
       }
       slot = (slot + 1) & this.mask;
     }
@@ -357,6 +368,7 @@ export function solveFromState(
       expanded,
       generated,
       statesSeen: table.size,
+      hashCollisions: table.collisions,
       frontier: 0,
       elapsedMs: now() - startedAt,
     };
@@ -375,6 +387,7 @@ export function solveFromState(
         expanded,
         generated,
         statesSeen: table.size,
+        hashCollisions: table.collisions,
         frontier: frontier.size,
         elapsedMs: now() - startedAt,
       };
@@ -401,6 +414,7 @@ export function solveFromState(
         expanded,
         generated,
         statesSeen: table.size,
+        hashCollisions: table.collisions,
         frontier: frontier.size,
         elapsedMs: now() - startedAt,
       };
@@ -454,6 +468,7 @@ export function solveFromState(
           expanded,
           generated,
           statesSeen: table.size,
+          hashCollisions: table.collisions,
           frontier: frontier.size,
           elapsedMs: now() - startedAt,
         };
@@ -479,6 +494,7 @@ export function solveFromState(
     expanded,
     generated,
     statesSeen: table.size,
+    hashCollisions: table.collisions,
     frontier: 0,
     elapsedMs: now() - startedAt,
   };

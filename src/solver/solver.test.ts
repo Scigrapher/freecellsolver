@@ -551,8 +551,12 @@ describe("headless benchmark statistics", () => {
     expect(summary.unresolvedPercent).toBe(25);
     expect(summary.averageStatesSeenWithSupermoves).toBe(2_500);
     expect(summary.averageStatesSeenWithoutSupermoves).toBe(3_000);
+    expect(summary.minimumSupermoveMoveCount).toBe(73);
     expect(summary.averageSupermoveMoveCount).toBe(81);
+    expect(summary.maximumSupermoveMoveCount).toBe(89);
+    expect(summary.minimumSingleCardMoveCount).toBe(91);
     expect(summary.averageSingleCardMoveCount).toBe(96);
+    expect(summary.maximumSingleCardMoveCount).toBe(101);
     expect(summary.averageSolveTimeWithSupermovesMs).toBe(20);
     expect(summary.averageSolveTimeWithoutSupermovesMs).toBe(30);
     expect(summary.averageAttemptTimeWithSupermovesMs).toBe(40);
@@ -579,7 +583,11 @@ describe("headless benchmark statistics", () => {
     expect(summary.solvedWithoutSupermoves).toBe(1);
     expect(summary.averageStatesSeenWithSupermoves).toBe(0);
     expect(summary.averageStatesSeenWithoutSupermoves).toBe(12_000);
+    expect(summary.minimumSupermoveMoveCount).toBe(0);
     expect(summary.averageSupermoveMoveCount).toBe(0);
+    expect(summary.maximumSupermoveMoveCount).toBe(0);
+    expect(summary.minimumSingleCardMoveCount).toBe(104);
     expect(summary.averageSingleCardMoveCount).toBe(104);
+    expect(summary.maximumSingleCardMoveCount).toBe(104);
   });
 });
