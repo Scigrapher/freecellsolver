@@ -51,6 +51,7 @@ export class FreeCellApp {
   private readonly resetButton!: HTMLButtonElement;
   private readonly speedSelect!: HTMLSelectElement;
   private readonly threadSelect!: HTMLSelectElement;
+  private readonly optimalCheckbox!: HTMLInputElement;
   private readonly hashValue!: HTMLElement;
   private readonly foundationValue!: HTMLElement;
   private readonly cardValue!: HTMLElement;
@@ -151,6 +152,14 @@ export class FreeCellApp {
               <label class="select-label" for="thread-count">
                 <span>Solver workers</span>
                 <select id="thread-count">${threadOptions}</select>
+              </label>
+
+              <label class="optimal-toggle" for="optimal-solution">
+                <span>
+                  <strong>Optimal solution</strong>
+                  <small>Proves minimum moves; slower</small>
+                </span>
+                <input id="optimal-solution" type="checkbox" />
               </label>
 
               <div class="solve-actions">
@@ -286,6 +295,7 @@ export class FreeCellApp {
       resetButton: get<HTMLButtonElement>("#reset-playback"),
       speedSelect: get<HTMLSelectElement>("#playback-speed"),
       threadSelect: get<HTMLSelectElement>("#thread-count"),
+      optimalCheckbox: get<HTMLInputElement>("#optimal-solution"),
       hashValue: get<HTMLElement>("#hash-value"),
       foundationValue: get<HTMLElement>("#foundation-value"),
       cardValue: get<HTMLElement>("#card-value"),
@@ -353,17 +363,22 @@ export class FreeCellApp {
     }
 
     this.isSolving = true;
+    const optimal = this.optimalCheckbox.checked;
     const generation = ++this.solveGeneration;
     this.searchStats.hidden = false;
     this.searchStats.querySelectorAll<HTMLElement>("[data-stat]").forEach((element) => {
       element.textContent = "0";
     });
-    this.setStatus("working", "Preparing parallel search…");
+    this.setStatus(
+      "working",
+      optimal ? "Preparing optimal search…" : "Preparing parallel search…",
+    );
     this.updateControls();
 
     try {
       const result = await this.solver.solve(this.initialState.toSnapshot(), {
         threads: Number(this.threadSelect.value),
+        optimal,
         onProgress: (progress) => this.queueProgress(progress),
       });
       if (generation !== this.solveGeneration) {
@@ -409,7 +424,8 @@ export class FreeCellApp {
       this.renderSolutionHeader(result);
       this.setStatus(
         "success",
-        `Solution found: ${moves.length} moves in ${formatDuration(result.stats.elapsedMs)}`,
+        `${result.optimal ? "Optimal solution" : "Solution"} found: ` +
+          `${moves.length} moves in ${formatDuration(result.stats.elapsedMs)}`,
       );
       this.updateControls();
 
@@ -428,7 +444,12 @@ export class FreeCellApp {
 
     this.setStatus(
       result.status === "proved-impossible" ? "warning" : "error",
-      result.message ?? (result.status === "limit" ? "Search limit reached" : "No solution found"),
+      result.message ??
+        (result.status === "limit"
+          ? result.optimal
+            ? "Could not prove optimality within the search limits"
+            : "Search limit reached"
+          : "No solution found"),
     );
   }
 
@@ -447,7 +468,9 @@ export class FreeCellApp {
       this.renderSearchStats(current.expanded, current.generated, current.workers);
       this.setStatus(
         "working",
-        `Searching ${current.workers} worker${current.workers === 1 ? "" : "s"} · ${formatNumber(current.expanded)} states`,
+        `${this.optimalCheckbox.checked ? "Optimal search" : "Searching"} ` +
+          `${current.workers} worker${current.workers === 1 ? "" : "s"} · ` +
+          `${formatNumber(current.expanded)} states`,
       );
     });
   }
@@ -474,7 +497,9 @@ export class FreeCellApp {
       count.textContent = String(this.steps.length);
     }
     if (time) {
-      time.textContent = `${result.stats.workers} worker${result.stats.workers === 1 ? "" : "s"}`;
+      time.textContent =
+        `${result.optimal ? "optimal · " : ""}` +
+        `${result.stats.workers} worker${result.stats.workers === 1 ? "" : "s"}`;
     }
   }
 
@@ -850,6 +875,8 @@ export class FreeCellApp {
     this.stopButton.disabled = !this.isSolving;
     this.newDealButton.disabled = this.isSolving;
     this.editorButton.disabled = this.isSolving;
+    this.threadSelect.disabled = this.isSolving;
+    this.optimalCheckbox.disabled = this.isSolving;
     this.stepsSection.hidden = this.steps.length === 0;
     this.playbackBar.hidden = !playingControls;
     this.previousButton.disabled = !playingControls || this.stepIndex === 0;

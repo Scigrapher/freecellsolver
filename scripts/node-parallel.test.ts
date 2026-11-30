@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { cardsFromText } from "../src/solver/cards";
 import { applyMove } from "../src/solver/moves";
-import { GameState } from "../src/solver/state";
+import { solveFromState } from "../src/solver/search";
+import { GameState, type PositionSnapshot } from "../src/solver/state";
 import { solveWithThreads } from "./node-parallel";
 
 describe("Node worker-thread search", () => {
@@ -22,4 +24,42 @@ describe("Node worker-thread search", () => {
     }
     expect(replay.isSolved()).toBe(true);
   });
+
+  it("matches a single global optimal search across threaded root branches", async () => {
+    const state = GameState.fromSnapshot(endgameSnapshot());
+    const global = solveFromState(state.clone(), {
+      optimal: true,
+      maxExpanded: 20_000,
+      deadline: Date.now() + 5_000,
+    });
+    const threaded = await solveWithThreads(state.toSnapshot(), {
+      threads: 2,
+      optimal: true,
+      maxExpandedPerBranch: 20_000,
+      deadline: Date.now() + 5_000,
+    });
+
+    expect(global.status).toBe("solved");
+    expect(threaded.status).toBe("solved");
+    expect(threaded.prefixMoves.length + threaded.moves.length).toBe(
+      global.moves.length,
+    );
+  });
 });
+
+function endgameSnapshot(): PositionSnapshot {
+  return {
+    columns: [
+      cardsFromText("QH KS"),
+      cardsFromText("QS KC"),
+      cardsFromText("QD KH"),
+      cardsFromText("QC KD"),
+      [],
+      [],
+      [],
+      [],
+    ],
+    freeCells: [null, null, null, null],
+    foundations: [11, 11, 11, 11],
+  };
+}

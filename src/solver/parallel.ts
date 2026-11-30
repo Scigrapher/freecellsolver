@@ -18,6 +18,7 @@ export interface ParallelSolveResult {
   moves: Move[];
   prefixMoves: Move[];
   stats: ParallelSolveStats;
+  optimal?: boolean;
   message?: string;
 }
 
@@ -34,6 +35,7 @@ export interface ParallelSolveOptions {
   threads?: number;
   maxExpandedPerBranch?: number;
   weight?: number;
+  optimal?: boolean;
   supermoves?: boolean;
   timeLimitMs?: number;
   onProgress?: (progress: ParallelProgress) => void;
@@ -63,7 +65,8 @@ export class ParallelSolver {
 
     const startedAt = Date.now();
     const maxExpanded = options.maxExpandedPerBranch ?? 400_000;
-    const weight = options.weight ?? 1.28;
+    const optimal = options.optimal ?? false;
+    const weight = optimal ? 1 : options.weight ?? 1.28;
     const supermoves = options.supermoves ?? true;
     const timeLimit = options.timeLimitMs ?? 180_000;
     const deadline = startedAt + timeLimit;
@@ -75,6 +78,7 @@ export class ParallelSolver {
         status: "solved",
         moves: [],
         prefixMoves,
+        optimal,
         stats: {
           expanded: 0,
           generated: 0,
@@ -91,6 +95,7 @@ export class ParallelSolver {
         status: "proved-impossible",
         moves: [],
         prefixMoves,
+        optimal,
         stats: {
           expanded: 0,
           generated: 0,
@@ -118,6 +123,8 @@ export class ParallelSolver {
 
       let completedWorkers = 0;
       let limitSeen = false;
+      let bestMoves: Move[] | null = null;
+      let bestMoveCount = Number.POSITIVE_INFINITY;
       const activeWorkerCount = workerCount;
 
       const overall = () => {
@@ -138,10 +145,16 @@ export class ParallelSolver {
         }
         const current = overall();
         this.disposeWorkers();
+        const status = limitSeen
+          ? "limit"
+          : bestMoves
+            ? "solved"
+            : "proved-impossible";
         resolve({
-          status: limitSeen ? "limit" : "proved-impossible",
-          moves: [],
+          status,
+          moves: status === "solved" ? bestMoves ?? [] : [],
           prefixMoves,
+          optimal,
           stats: {
             expanded: current.expanded,
             generated: current.generated,
@@ -149,9 +162,11 @@ export class ParallelSolver {
             branches: rootMoves.length,
             elapsedMs: Date.now() - startedAt,
           },
-          message: limitSeen
+          message: status === "limit"
             ? "The search limits were reached before every branch could be exhausted."
-            : "Every legal continuation was exhausted without reaching a solution.",
+            : status === "proved-impossible"
+              ? "Every legal continuation was exhausted without reaching a solution."
+              : undefined,
         });
       };
 
@@ -199,6 +214,7 @@ export class ParallelSolver {
               status: "solved",
               moves: message.moves,
               prefixMoves,
+              optimal,
               stats: {
                 expanded: current.expanded,
                 generated: current.generated,
@@ -207,6 +223,22 @@ export class ParallelSolver {
                 elapsedMs: Date.now() - startedAt,
               },
             });
+            return;
+          }
+
+          if (message.type === "optimal-finished") {
+            slot.expanded = message.stats.expanded;
+            slot.generated = message.stats.generated;
+            slot.done = true;
+            if (message.status === "limit") {
+              limitSeen = true;
+            }
+            if (message.moves && (message.moveCount ?? Number.POSITIVE_INFINITY) < bestMoveCount) {
+              bestMoves = message.moves;
+              bestMoveCount = message.moveCount ?? message.moves.length;
+            }
+            completedWorkers += 1;
+            finishIfComplete();
             return;
           }
 
@@ -241,6 +273,7 @@ export class ParallelSolver {
           branchIndexes,
           maxExpandedPerBranch: maxExpanded,
           weight,
+          optimal,
           supermoves,
           deadline,
         };
@@ -262,6 +295,7 @@ export class ParallelSolver {
       status: "cancelled",
       moves: [],
       prefixMoves: [],
+      optimal: false,
       stats: {
         expanded: 0,
         generated: 0,

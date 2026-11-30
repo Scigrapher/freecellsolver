@@ -17,6 +17,7 @@ export interface NodeParallelOptions {
   threads?: number;
   maxExpandedPerBranch?: number;
   weight?: number;
+  optimal?: boolean;
   deadline?: number;
   supermoves?: boolean;
   shouldStop?: () => boolean;
@@ -64,7 +65,8 @@ export async function solveWithThreads(
   const prefixMoves = advanceFoundations(prepared);
   const deadline = options.deadline ?? Number.POSITIVE_INFINITY;
   const maxExpandedPerBranch = options.maxExpandedPerBranch ?? 500_000;
-  const weight = options.weight ?? 1.28;
+  const optimal = options.optimal ?? false;
+  const weight = optimal ? 1 : options.weight ?? 1.28;
   const supermoves = options.supermoves ?? true;
 
   if (prepared.isSolved()) {
@@ -88,6 +90,8 @@ export async function solveWithThreads(
     let completedWorkers = 0;
     let settled = false;
     let limitSeen = false;
+    let bestMoves: Move[] | null = null;
+    let bestMoveCount = Number.POSITIVE_INFINITY;
 
     const poll = setInterval(() => {
       if (options.shouldStop?.()) {
@@ -154,6 +158,16 @@ export async function solveWithThreads(
       reject(error);
     };
 
+    const finishAllBranches = (): void => {
+      if (limitSeen) {
+        finish("limit", []);
+      } else if (bestMoves) {
+        finish("solved", bestMoves);
+      } else {
+        finish("exhausted", []);
+      }
+    };
+
     buckets.forEach((branchIndexes) => {
       const request: ThreadSolveRequest = {
         start: prepared.toSnapshot(),
@@ -161,6 +175,7 @@ export async function solveWithThreads(
         branchIndexes,
         maxExpandedPerBranch,
         weight,
+        optimal,
         deadline,
         supermoves,
       };
@@ -207,6 +222,25 @@ export async function solveWithThreads(
         if (message.type === "solved") {
           slot.stats = message.stats;
           finish("solved", message.moves);
+          return;
+        }
+        if (message.type === "optimal-finished") {
+          slot.stats = message.stats;
+          slot.done = true;
+          if (message.status === "limit") {
+            limitSeen = true;
+          }
+          if (
+            message.moves &&
+            (message.moveCount ?? Number.POSITIVE_INFINITY) < bestMoveCount
+          ) {
+            bestMoves = message.moves;
+            bestMoveCount = message.moveCount ?? message.moves.length;
+          }
+          completedWorkers += 1;
+          if (completedWorkers === workers.length) {
+            finishAllBranches();
+          }
           return;
         }
         if (message.type === "finished") {

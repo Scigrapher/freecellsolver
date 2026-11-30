@@ -35,7 +35,19 @@ prints the accumulated statistics. Use `--games` for a finite run:
 npm run benchmark -- --games 100 --seed 12345 --threads 8
 ```
 
+To prove minimum-move solutions in the benchmark:
+
+```powershell
+npm run benchmark -- --games 10 --threads 8 --optimal
+```
+
 Use `npm run benchmark -- --help` for search-limit and output options.
+
+The browser UI exposes the same mode with the **Optimal solution** checkbox.
+Optimal mode uses unweighted A* with an admissible lower bound and waits for
+every root branch to be solved or exhausted before reporting the shortest
+solution found. If any branch reaches a search limit, the game is reported as
+unresolved rather than claiming optimality.
 
 The benchmark splits each solution's root moves across the requested Node
 worker threads. `--threads` defaults to the number of CPUs reported by the
@@ -57,6 +69,7 @@ Benchmark definitions:
 - Generate and solve normal 8-column FreeCell deals.
 - Treat legal multi-card alternating-color runs as one supermove and prioritize longer stack moves during move generation.
 - Use a weighted A* search with a compact custom transposition table, automatic safe foundation moves, and symmetry reductions for interchangeable empty columns and free cells.
+- Optionally use unweighted A* with an admissible lower bound to prove minimum-move solutions across every root branch.
 - Split root moves across up to eight Web Workers. A worker is only started when it has a branch to search.
 - Distinguish an exhaustively proved impossible position from a search that reached its node/time limit.
 - Run the solver continuously on random deals without a UI, using a configurable Node worker-thread pool and live solved/unbeatable counts, state counts, move counts, and timing averages.
@@ -94,5 +107,10 @@ During a move, only the affected columns, free cells, and foundation entries are
 ## Search notes
 
 The search is weighted best-first rather than an exact minimum-move proof. Solutions are intended to be short, but are not guaranteed to be globally optimal. Automatic foundation moves are always replayed as explicit instructions. Legal-card validation is applied again immediately before any move mutates a state.
+
+With optimal mode enabled, the search switches to unweighted A* with
+`remaining cards` as its admissible lower bound. It compares all root branches
+before choosing a solution, so it is usually much slower than the default
+weighted search.
 
 The current move set follows standard FreeCell restrictions: foundation cards are permanent, a move from an empty tableau column or an empty column reshuffle is considered a transposition, and supermove capacity is based on available free cells and empty columns.

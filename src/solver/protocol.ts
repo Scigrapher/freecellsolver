@@ -15,6 +15,7 @@ export interface SolveWorkerRequest {
   branchIndexes: number[];
   maxExpandedPerBranch: number;
   weight: number;
+  optimal: boolean;
   supermoves: boolean;
   deadline: number;
 }
@@ -40,6 +41,14 @@ export interface WorkerFinishedMessage {
   stats: WorkerSearchStats;
 }
 
+export interface WorkerOptimalFinishedMessage {
+  type: "optimal-finished";
+  status: "solved" | "exhausted" | "limit";
+  moves: Move[] | null;
+  moveCount: number | null;
+  stats: WorkerSearchStats;
+}
+
 export interface WorkerErrorMessage {
   type: "error";
   message: string;
@@ -49,4 +58,5 @@ export type WorkerResponse =
   | WorkerProgressMessage
   | WorkerSolvedMessage
   | WorkerFinishedMessage
+  | WorkerOptimalFinishedMessage
   | WorkerErrorMessage;

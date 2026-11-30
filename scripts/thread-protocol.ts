@@ -7,6 +7,7 @@ export interface ThreadSolveRequest {
   branchIndexes: number[];
   maxExpandedPerBranch: number;
   weight: number;
+  optimal: boolean;
   deadline: number;
   supermoves: boolean;
 }
@@ -38,6 +39,14 @@ export interface ThreadFinishedMessage {
   stats: ThreadSearchStats;
 }
 
+export interface ThreadOptimalFinishedMessage {
+  type: "optimal-finished";
+  status: "solved" | "exhausted" | "limit";
+  moves: Move[] | null;
+  moveCount: number | null;
+  stats: ThreadSearchStats;
+}
+
 export interface ThreadErrorMessage {
   type: "error";
   message: string;
@@ -47,4 +56,5 @@ export type ThreadResponse =
   | ThreadProgressMessage
   | ThreadSolvedMessage
   | ThreadFinishedMessage
+  | ThreadOptimalFinishedMessage
   | ThreadErrorMessage;

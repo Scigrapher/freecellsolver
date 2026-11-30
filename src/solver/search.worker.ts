@@ -1,4 +1,4 @@
-import { advanceFoundations, applyMove } from "./moves";
+import { advanceFoundations, applyMove, type Move } from "./moves";
 import type {
   SolveWorkerRequest,
   WorkerResponse,
@@ -30,6 +30,8 @@ function runSearch(request: SolveWorkerRequest): void {
   let generated = 0;
   let branchesCompleted = 0;
   let hitLimit = false;
+  let bestMoves: Move[] | null = null;
+  let bestMoveCount = Number.POSITIVE_INFINITY;
   const startedAt = Date.now();
 
   const emitProgress = (frontier: number, foundationCount: number) => {
@@ -56,6 +58,7 @@ function runSearch(request: SolveWorkerRequest): void {
     const result = solveFromState(branchState, {
       maxExpanded: request.maxExpandedPerBranch,
       weight: request.weight,
+      optimal: request.optimal,
       supermoves: request.supermoves,
       deadline: request.deadline,
       shouldStop: () => cancelled,
@@ -69,9 +72,17 @@ function runSearch(request: SolveWorkerRequest): void {
     branchesCompleted += 1;
 
     if (result.status === "solved") {
+      const moves = [rootMove, ...rootFoundationMoves, ...result.moves];
+      if (request.optimal) {
+        if (moves.length < bestMoveCount) {
+          bestMoves = moves;
+          bestMoveCount = moves.length;
+        }
+        continue;
+      }
       post({
         type: "solved",
-        moves: [rootMove, ...rootFoundationMoves, ...result.moves],
+        moves,
         stats: {
           expanded,
           generated,
@@ -87,6 +98,22 @@ function runSearch(request: SolveWorkerRequest): void {
         break;
       }
     }
+  }
+
+  if (request.optimal) {
+    post({
+      type: "optimal-finished",
+      status: hitLimit ? "limit" : bestMoves ? "solved" : "exhausted",
+      moves: bestMoves,
+      moveCount: bestMoves ? bestMoveCount : null,
+      stats: {
+        expanded,
+        generated,
+        frontier: 0,
+        elapsedMs: Date.now() - startedAt,
+      },
+    });
+    return;
   }
 
   post({

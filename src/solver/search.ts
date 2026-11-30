@@ -18,6 +18,7 @@ export interface SearchOptions {
   weight?: number;
   /** Absolute deadline as epoch milliseconds from Date.now(). */
   deadline?: number;
+  optimal?: boolean;
   supermoves?: boolean;
   shouldStop?: () => boolean;
   onProgress?: (progress: SearchProgress) => void;
@@ -216,13 +217,19 @@ export function heuristic(state: GameState): number {
   );
 }
 
+export function remainingCardHeuristic(state: GameState): number {
+  return 52 - state.foundationCount;
+}
+
 export function solveFromState(
   initialState: GameState,
   options: SearchOptions = {},
 ): SearchResult {
   const startedAt = now();
   const maxExpanded = options.maxExpanded ?? 500_000;
-  const weight = options.weight ?? 1.28;
+  const optimal = options.optimal ?? false;
+  const weight = optimal ? 1 : options.weight ?? 1.28;
+  const heuristicForState = optimal ? remainingCardHeuristic : heuristic;
   const deadline = options.deadline ?? Number.POSITIVE_INFINITY;
   const table = new TranspositionTable(maxExpanded);
   const frontier = new BinaryHeap();
@@ -231,7 +238,7 @@ export function solveFromState(
   let sequence = 0;
   let tableFull = false;
 
-  const initialH = heuristic(initialState);
+  const initialH = heuristicForState(initialState);
   const root: SearchNode = {
     state: initialState.clone(),
     parent: null,
@@ -322,7 +329,7 @@ export function solveFromState(
         continue;
       }
 
-      const h = heuristic(childState);
+      const h = heuristicForState(childState);
       const child: SearchNode = {
         state: childState,
         parent: node,
@@ -335,7 +342,7 @@ export function solveFromState(
         sequence: sequence++,
       };
 
-      if (childState.isSolved()) {
+      if (childState.isSolved() && !optimal) {
         return {
           status: "solved",
           moves: reconstructMoves(child),

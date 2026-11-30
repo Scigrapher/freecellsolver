@@ -275,6 +275,30 @@ describe("search", () => {
     }
     expect(replay.isSolved()).toBe(true);
   });
+
+  it("finds the same short solution with optimal A*", () => {
+    const state = GameState.fromSnapshot(
+      snapshot(
+        [
+          cardsFromText("QH KS"),
+          cardsFromText("QS KC"),
+          cardsFromText("QD KH"),
+          cardsFromText("QC KD"),
+        ],
+        [null, null, null, null],
+        [11, 11, 11, 11],
+      ),
+    );
+
+    const result = solveFromState(state.clone(), {
+      optimal: true,
+      maxExpanded: 20_000,
+      deadline: Date.now() + 5_000,
+    });
+
+    expect(result.status).toBe("solved");
+    expect(result.moves).toHaveLength(9);
+  });
 });
 
 describe("headless benchmark statistics", () => {

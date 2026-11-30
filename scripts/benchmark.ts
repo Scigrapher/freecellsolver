@@ -12,6 +12,7 @@ interface CliOptions {
   maxExpanded: number;
   timeLimitMs: number;
   weight: number;
+  optimal: boolean;
   seed: number;
   threads: number;
   refreshMs: number;
@@ -50,6 +51,7 @@ console.log(
     `threads/game: ${formatInteger(options.threads)} | ` +
     `max expansions/branch: ${formatInteger(options.maxExpanded)} | ` +
     `time limit/mode: ${formatDuration(options.timeLimitMs)} | ` +
+    `search: ${options.optimal ? "optimal" : "weighted"} | ` +
     `base seed: ${options.seed}`,
 );
 console.log("Press Ctrl+C to stop and print final statistics.");
@@ -63,6 +65,7 @@ while (!skipping && (options.games === 0 || gameIndex < options.games)) {
     threads: options.threads,
     maxExpanded: options.maxExpanded,
     weight: options.weight,
+    optimal: options.optimal,
     timeLimitMs: options.timeLimitMs,
     shouldStop: () => skipping,
     onProgress: (progress, mode) => {
@@ -204,6 +207,7 @@ function parseArgs(args: string[]): CliOptions {
     maxExpanded: 500_000,
     timeLimitMs: 180_000,
     weight: 1.28,
+    optimal: false,
     seed: randomSeed(),
     threads: defaultThreadCount(),
     refreshMs: 250,
@@ -230,6 +234,9 @@ function parseArgs(args: string[]): CliOptions {
       case "--weight":
         parsed.weight = parsePositiveNumber("--weight", value);
         index += 1;
+        break;
+      case "--optimal":
+        parsed.optimal = true;
         break;
       case "--seed":
         parsed.seed = parseUint32("--seed", value);
@@ -303,6 +310,7 @@ Options:
   --threads <count>        Worker threads per solution (default: CPU count)
   --max-expanded <count>   Expansion cap per search branch (default: 500000)
   --time-limit-ms <ms>     Time limit per search mode; 0 disables it (default: 180000)
+  --optimal                Prove a minimum-move solution (slower; ignores --weight)
   --weight <number>        Weighted A* heuristic weight (default: 1.28)
   --refresh-ms <ms>        Live terminal refresh interval (default: 250)
   --help, -h               Show this help

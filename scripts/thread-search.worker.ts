@@ -1,5 +1,9 @@
 import { parentPort, workerData } from "node:worker_threads";
-import { advanceFoundations, applyMove } from "../src/solver/moves";
+import {
+  advanceFoundations,
+  applyMove,
+  type Move,
+} from "../src/solver/moves";
 import { solveFromState } from "../src/solver/search";
 import { GameState } from "../src/solver/state";
 import type {
@@ -25,6 +29,8 @@ function runSearch(job: ThreadSolveRequest): void {
   let generated = 0;
   let statesSeen = 0;
   let hitLimit = false;
+  let bestMoves: Move[] | null = null;
+  let bestMoveCount = Number.POSITIVE_INFINITY;
 
   const stats = (): ThreadSearchStats => ({
     expanded,
@@ -46,6 +52,7 @@ function runSearch(job: ThreadSolveRequest): void {
     const result = solveFromState(branchState, {
       maxExpanded: job.maxExpandedPerBranch,
       weight: job.weight,
+      optimal: job.optimal,
       supermoves: job.supermoves,
       deadline: job.deadline,
       onProgress: (progress) => {
@@ -65,9 +72,17 @@ function runSearch(job: ThreadSolveRequest): void {
     statesSeen += result.statesSeen;
 
     if (result.status === "solved") {
+      const moves = [rootMove, ...rootFoundationMoves, ...result.moves];
+      if (job.optimal) {
+        if (moves.length < bestMoveCount) {
+          bestMoves = moves;
+          bestMoveCount = moves.length;
+        }
+        continue;
+      }
       post({
         type: "solved",
-        moves: [rootMove, ...rootFoundationMoves, ...result.moves],
+        moves,
         stats: stats(),
       });
       return;
@@ -78,6 +93,17 @@ function runSearch(job: ThreadSolveRequest): void {
         break;
       }
     }
+  }
+
+  if (job.optimal) {
+    post({
+      type: "optimal-finished",
+      status: hitLimit ? "limit" : bestMoves ? "solved" : "exhausted",
+      moves: bestMoves,
+      moveCount: bestMoves ? bestMoveCount : null,
+      stats: stats(),
+    });
+    return;
   }
 
   post({

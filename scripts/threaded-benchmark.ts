@@ -15,6 +15,7 @@ export interface ThreadedBenchmarkOptions {
   threads?: number;
   maxExpanded: number;
   weight: number;
+  optimal?: boolean;
   timeLimitMs: number;
   shouldStop?: () => boolean;
   onProgress?: (
@@ -52,6 +53,7 @@ async function runDeal(
     threads: options.threads,
     maxExpandedPerBranch: options.maxExpanded,
     weight: options.weight,
+    optimal: options.optimal,
     deadline,
     supermoves,
     shouldStop: options.shouldStop,
