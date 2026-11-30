@@ -204,27 +204,6 @@ h1 span {
   font-style: italic;
 }
 
-.header-badges {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 8px;
-}
-
-.badge {
-  display: inline-flex;
-  align-items: center;
-  height: 32px;
-  padding: 0 13px;
-  border: 1px solid rgba(27, 77, 57, 0.14);
-  border-radius: 999px;
-  background: rgba(255, 253, 247, 0.54);
-  color: #526058;
-  font-family: "DM Mono", monospace;
-  font-size: 0.69rem;
-  letter-spacing: 0.03em;
-}
-
 .workspace {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 352px;
@@ -1877,10 +1856,6 @@ h1 span {
   .app-header {
     align-items: flex-start;
     padding-bottom: 15px;
-  }
-
-  .header-badges {
-    display: none;
   }
 
   .brand-mark {

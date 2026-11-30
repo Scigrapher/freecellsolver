@@ -125,11 +125,6 @@ export class FreeCellApp {
               <h1>FreeCell <span>Zobrist Solver</span></h1>
             </div>
           </div>
-          <div class="header-badges">
-            <span class="badge">64-bit IDs</span>
-            <span class="badge">Worker pool</span>
-            <span class="badge">Any midgame</span>
-          </div>
         </header>
 
         <main class="workspace">
