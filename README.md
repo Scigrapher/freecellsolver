@@ -4,6 +4,8 @@ A TypeScript FreeCell solver with a browser interface, transposition-aware 64-bi
 
 ## Run
 
+Requirements: Node.js 20.19+ (20.x) or 22.12+.
+
 ```powershell
 npm install
 npm run dev
@@ -15,6 +17,9 @@ Production build:
 npm run build
 npm run preview
 ```
+
+`npm run dev` does not register the offline service worker. Use the production
+build and preview commands when testing offline behavior.
 
 Tests:
 
@@ -62,7 +67,7 @@ every root branch to be solved or exhausted before reporting the shortest
 solution found. If any branch reaches a search limit, the game is reported as
 unresolved rather than claiming optimality.
 
-The UI's **Move modes** selector defaults to **Both · compare**. In both mode
+The UI's **Move modes** selector defaults to **Both - compare**. In both mode
 it runs each selected search model and uses the shorter solution; the other
 options run only supermoves or only single-card tableau moves.
 
@@ -86,6 +91,7 @@ Benchmark definitions:
 - Generate and solve normal 8-column FreeCell deals.
 - Enter a Microsoft Solitaire deal seed in the toolbar to reproduce numbered Microsoft FreeCell deals.
 - Solve the position currently shown on the board, including a partially replayed solution.
+- Work offline after the production app has been loaded once; the app shell, fonts, and search worker are cached locally.
 - Treat legal multi-card alternating-color runs as one supermove and prioritize longer stack moves during move generation.
 - Use a weighted A* search with a compact custom transposition table, automatic safe foundation moves, and symmetry reductions for interchangeable empty columns and free cells.
 - Optionally use unweighted A* with an admissible lower bound to prove minimum-move solutions across every root branch.
@@ -109,8 +115,107 @@ The solver has no DOM dependencies:
 - `scripts/node-parallel.ts` - Node worker-thread branch partitioning for the headless runner
 - `scripts/thread-search.worker.ts` - Node worker-side branch search
 - `src/ui/` - position editor, board renderer, timeline, and animation
+- `vite.config.ts` - production build and generated offline service worker
 
 The browser layer only calls the `ParallelSolver` API and consumes ordinary move objects. A future image recognizer can therefore produce a `PositionSnapshot` and feed the same solver without touching the search engine.
+
+## Offline use
+
+The production build is an installable progressive web app. On the first online
+visit, `service-worker.js` precaches:
+
+- the HTML, CSS, JavaScript, and local font files
+- the Web Worker used by the solver
+- the manifest and icon
+
+After that install completes, the app and solver can be reloaded and used with
+no network connection. A new build gets a new cache name; the next online visit
+installs the new app shell and removes the old cache.
+
+Service workers require a secure context. `localhost` and `127.0.0.1` are
+accepted for local testing; a deployed site should use HTTPS.
+
+To verify offline operation:
+
+```powershell
+npm run build
+npm run preview
+```
+
+Open the preview URL, wait for the initial page load to finish, select
+**Network > Offline** in the browser developer tools, and reload. Solving a deal
+should still start the cached search worker.
+
+## Deployment
+
+1. Install exactly the locked dependencies:
+
+   ```powershell
+   npm ci
+   ```
+
+2. Run the tests and production build:
+
+   ```powershell
+   npm test
+   npm run build
+   ```
+
+3. Publish the complete contents of `dist/`. Do not omit `service-worker.js`,
+   `manifest.webmanifest`, or any files under `dist/assets/`, because the
+   service worker precaches every generated asset by name.
+
+4. Serve the site over HTTPS (or localhost). Any static web server works. The
+   app is built with relative URLs, so it can be hosted at a domain root or in
+   a subdirectory as long as the whole `dist/` tree is deployed together.
+
+5. Configure caching headers:
+
+   - `index.html`, `service-worker.js`, and `manifest.webmanifest`:
+     `Cache-Control: no-cache`
+   - everything under `assets/`: `Cache-Control: public, max-age=31536000, immutable`
+
+6. Open the deployed site once while online, confirm the service worker is
+   active, then reload once with the network disabled to verify the deployment.
+
+The service worker only handles same-origin GET requests. All runtime resources
+are local; there are no Google Fonts, CDN scripts, or remote OCR/model requests.
+The bundled font license is at `public/fonts/OFL.txt`.
+
+## Performance
+
+The search hot path was profiled and benchmarked on a Windows machine with an
+Intel i7-1185G7 (4 cores / 8 logical processors) and Node.js 26.13. The fixed
+single-thread comparison below uses 20 games beginning at seed `12345`:
+
+```powershell
+npm run benchmark -- --games 20 --seed 12345 --threads 1 --move-mode supermoves
+```
+
+The optimization pass reduced the benchmark's average solve time from
+approximately 109 ms to a 92 ms median across three post-change runs (about
+16%). Measured benchmark wall time fell from 2.198 s to a 1.870 s median. A
+10-game, eight-thread run dropped from 219 ms to 183 ms average solve time.
+Single-thread runs produced the same 1,932 average states seen and 96.85
+average moves before and after the change.
+
+A broader single-thread validation solved all 100 deals beginning at seed
+`12345` with no unresolved or limit outcomes; those runs averaged 95.35 moves
+and 161 ms per deal over 16.1 seconds of benchmark wall time.
+
+The main improvements are:
+
+- State clones copy the already-maintained incremental hashes instead of rebuilding every Zobrist hash and then overwriting it.
+- Empty-column, free-cell, and foundation counts are cached and updated incrementally.
+- Move hashing uses reusable 64-bit delta storage rather than allocating temporary hash objects.
+- The transposition table starts small and grows geometrically instead of eagerly reserving up to 12 MB per search branch.
+- The search applies generator-produced moves through a known-legal fast path, avoiding a second full legality check.
+- Automatic foundation moves are reconstructed once when the goal is reached instead of being stored on every frontier node.
+- Card rank, suit, and color lookups use fixed lookup tables.
+
+These changes preserve move legality, hashing behavior, search limits, and the
+exact single-thread search path. They primarily reduce allocation, garbage
+collection, and transposition-table initialization overhead.
 
 ## Position hash
 
@@ -122,11 +227,11 @@ Each feature has a deterministic random 64-bit Zobrist key:
 
 A tableau column's hash is the XOR of its bottom-to-top pair keys. Column hashes are combined with modular 64-bit addition, then XORed with free-cell and foundation keys. This makes column transpositions produce the same ID while avoiding cancellation if two identical column hashes occur. Free cells are intentionally slot-independent because swapping two free cells does not change the game state.
 
-During a move, only the affected columns, free cells, and foundation entries are updated. The state hash is not rebuilt from all 52 cards.
+During a move, only the affected columns, free cells, and foundation entries are updated. The state hash is not rebuilt from all 52 cards, and a cloned search state copies the incremental hash values.
 
 ## Search notes
 
-The search is weighted best-first rather than an exact minimum-move proof. Solutions are intended to be short, but are not guaranteed to be globally optimal. Automatic foundation moves are always replayed as explicit instructions. Legal-card validation is applied again immediately before any move mutates a state.
+The search is weighted best-first rather than an exact minimum-move proof. Solutions are intended to be short, but are not guaranteed to be globally optimal. Automatic foundation moves are always replayed as explicit instructions. Public move application validates first; the search uses a known-legal fast path for moves just produced by the generator.
 
 With optimal mode enabled, the search switches to unweighted A* with
 `remaining cards` as its admissible lower bound. It compares all root branches

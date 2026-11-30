@@ -7,13 +7,9 @@ import {
   type Card,
 } from "./cards";
 import {
-  addHash,
   columnHash,
   hashKey,
-  subtractHash,
-  xorHash,
   ZOBRIST,
-  type Hash64,
 } from "./zobrist";
 
 export interface PositionSnapshot {
@@ -27,24 +23,44 @@ export class GameState {
   readonly freeCells: Array<Card | null>;
   readonly foundations: number[];
 
-  private columnHashes: Hash64[];
+  private readonly columnHashLo = new Uint32Array(8);
+  private readonly columnHashHi = new Uint32Array(8);
   private columnSumLo = 0;
   private columnSumHi = 0;
   private sideHashLo = 0;
   private sideHashHi = 0;
   private stateHashLo = 0;
   private stateHashHi = 0;
+  private foundationCountValue = 0;
+  private emptyColumnCountValue = 0;
+  private occupiedFreeCellCountValue = 0;
 
   private constructor(
     columns: Card[][],
     freeCells: Array<Card | null>,
     foundations: number[],
+    initializeHashes = true,
+    foundationCount?: number,
+    emptyColumnCount?: number,
+    occupiedFreeCellCount?: number,
   ) {
     this.columns = columns;
     this.freeCells = freeCells;
     this.foundations = foundations;
-    this.columnHashes = this.columns.map(columnHash);
-    this.rebuildHash();
+    if (
+      foundationCount !== undefined &&
+      emptyColumnCount !== undefined &&
+      occupiedFreeCellCount !== undefined
+    ) {
+      this.foundationCountValue = foundationCount;
+      this.emptyColumnCountValue = emptyColumnCount;
+      this.occupiedFreeCellCountValue = occupiedFreeCellCount;
+    } else {
+      this.rebuildCounters();
+    }
+    if (initializeHashes) {
+      this.rebuildHash();
+    }
   }
 
   static fromSnapshot(snapshot: PositionSnapshot): GameState {
@@ -87,15 +103,15 @@ export class GameState {
   }
 
   get foundationCount(): number {
-    return this.foundations.reduce((sum, count) => sum + count, 0);
+    return this.foundationCountValue;
   }
 
   get emptyColumnCount(): number {
-    return this.columns.reduce((count, column) => count + (column.length === 0 ? 1 : 0), 0);
+    return this.emptyColumnCountValue;
   }
 
   get occupiedFreeCellCount(): number {
-    return this.freeCells.reduce<number>((count, card) => count + (card === null ? 0 : 1), 0);
+    return this.occupiedFreeCellCountValue;
   }
 
   isSolved(): boolean {
@@ -107,8 +123,13 @@ export class GameState {
       this.columns.map((column) => [...column]),
       [...this.freeCells],
       [...this.foundations],
+      false,
+      this.foundationCountValue,
+      this.emptyColumnCountValue,
+      this.occupiedFreeCellCountValue,
     );
-    clone.columnHashes = this.columnHashes.map((hash) => ({ ...hash }));
+    clone.columnHashLo.set(this.columnHashLo);
+    clone.columnHashHi.set(this.columnHashHi);
     clone.columnSumLo = this.columnSumLo;
     clone.columnSumHi = this.columnSumHi;
     clone.sideHashLo = this.sideHashLo;
@@ -127,67 +148,104 @@ export class GameState {
   }
 
   updateColumnHash(columnIndex: number): void {
-    const previous = this.columnHashes[columnIndex];
     const next = columnHash(this.columns[columnIndex]);
-    this.replaceColumnHash(columnIndex, previous, next);
+    this.replaceColumnHash(columnIndex, next.lo, next.hi);
   }
 
   applyColumnHashDelta(columnIndex: number, deltaLo: number, deltaHi: number): void {
-    const previous = this.columnHashes[columnIndex];
-    const next = {
-      lo: (previous.lo ^ deltaLo) >>> 0,
-      hi: (previous.hi ^ deltaHi) >>> 0,
-    };
-    this.replaceColumnHash(columnIndex, previous, next);
+    this.replaceColumnHash(
+      columnIndex,
+      (this.columnHashLo[columnIndex] ^ deltaLo) >>> 0,
+      (this.columnHashHi[columnIndex] ^ deltaHi) >>> 0,
+    );
   }
 
-  private replaceColumnHash(columnIndex: number, previous: Hash64, next: Hash64): void {
-    const sum = { lo: this.columnSumLo, hi: this.columnSumHi };
-    subtractHash(sum, previous);
-    addHash(sum, next);
-    this.columnSumLo = sum.lo;
-    this.columnSumHi = sum.hi;
-    this.columnHashes[columnIndex] = next;
+  adjustEmptyColumnCount(delta: number): void {
+    this.emptyColumnCountValue += delta;
+  }
+
+  adjustOccupiedFreeCellCount(delta: number): void {
+    this.occupiedFreeCellCountValue += delta;
+  }
+
+  incrementFoundationCount(): void {
+    this.foundationCountValue += 1;
+  }
+
+  private replaceColumnHash(columnIndex: number, nextLo: number, nextHi: number): void {
+    const previousLo = this.columnHashLo[columnIndex];
+    const previousHi = this.columnHashHi[columnIndex];
+
+    const oldLo = this.columnSumLo;
+    this.columnSumLo = (oldLo - previousLo) >>> 0;
+    this.columnSumHi =
+      (this.columnSumHi - previousHi - (oldLo < previousLo ? 1 : 0)) >>> 0;
+
+    const lowSum = this.columnSumLo + nextLo;
+    this.columnSumLo = lowSum >>> 0;
+    this.columnSumHi =
+      (this.columnSumHi + nextHi + (lowSum > 0xffffffff ? 1 : 0)) >>> 0;
+
+    this.columnHashLo[columnIndex] = nextLo;
+    this.columnHashHi[columnIndex] = nextHi;
     this.recombineHash();
   }
 
   toggleFreeCellHash(card: Card): void {
-    const side = { lo: this.sideHashLo, hi: this.sideHashHi };
-    xorHash(side, ZOBRIST.freeCell(card));
-    this.sideHashLo = side.lo;
-    this.sideHashHi = side.hi;
+    this.sideHashLo = (this.sideHashLo ^ ZOBRIST.freeCellLo[card]) >>> 0;
+    this.sideHashHi = (this.sideHashHi ^ ZOBRIST.freeCellHi[card]) >>> 0;
     this.recombineHash();
   }
 
   toggleFoundationHash(card: Card): void {
-    const side = { lo: this.sideHashLo, hi: this.sideHashHi };
-    xorHash(side, ZOBRIST.foundation(card));
-    this.sideHashLo = side.lo;
-    this.sideHashHi = side.hi;
+    this.sideHashLo = (this.sideHashLo ^ ZOBRIST.foundationLo[card]) >>> 0;
+    this.sideHashHi = (this.sideHashHi ^ ZOBRIST.foundationHi[card]) >>> 0;
     this.recombineHash();
   }
 
-  private rebuildHash(): void {
-    const sum = { lo: 0, hi: 0 };
-    for (const column of this.columnHashes) {
-      addHash(sum, column);
-    }
-    this.columnSumLo = sum.lo;
-    this.columnSumHi = sum.hi;
+  private rebuildCounters(): void {
+    this.foundationCountValue = this.foundations.reduce(
+      (sum, count) => sum + count,
+      0,
+    );
+    this.emptyColumnCountValue = this.columns.reduce(
+      (count, column) => count + (column.length === 0 ? 1 : 0),
+      0,
+    );
+    this.occupiedFreeCellCountValue = this.freeCells.reduce<number>(
+      (count, card) => count + (card === null ? 0 : 1),
+      0,
+    );
+  }
 
-    const side = { lo: 0, hi: 0 };
+  private rebuildHash(): void {
+    this.columnSumLo = 0;
+    this.columnSumHi = 0;
+    for (let column = 0; column < this.columns.length; column += 1) {
+      const hash = columnHash(this.columns[column]);
+      this.columnHashLo[column] = hash.lo;
+      this.columnHashHi[column] = hash.hi;
+      const lowSum = this.columnSumLo + hash.lo;
+      this.columnSumLo = lowSum >>> 0;
+      this.columnSumHi =
+        (this.columnSumHi + hash.hi + (lowSum > 0xffffffff ? 1 : 0)) >>> 0;
+    }
+
+    this.sideHashLo = 0;
+    this.sideHashHi = 0;
     for (const card of this.freeCells) {
       if (card !== null) {
-        xorHash(side, ZOBRIST.freeCell(card));
+        this.sideHashLo = (this.sideHashLo ^ ZOBRIST.freeCellLo[card]) >>> 0;
+        this.sideHashHi = (this.sideHashHi ^ ZOBRIST.freeCellHi[card]) >>> 0;
       }
     }
     for (let suit = 0; suit < 4; suit += 1) {
       for (let rank = 0; rank < this.foundations[suit]; rank += 1) {
-        xorHash(side, ZOBRIST.foundation(suit * 13 + rank));
+        const card = suit * 13 + rank;
+        this.sideHashLo = (this.sideHashLo ^ ZOBRIST.foundationLo[card]) >>> 0;
+        this.sideHashHi = (this.sideHashHi ^ ZOBRIST.foundationHi[card]) >>> 0;
       }
     }
-    this.sideHashLo = side.lo;
-    this.sideHashHi = side.hi;
     this.recombineHash();
   }
 

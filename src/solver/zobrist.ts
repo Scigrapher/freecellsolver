@@ -68,6 +68,14 @@ class ZobristTables {
     return { lo: this.pairLo[index], hi: this.pairHi[index] };
   }
 
+  pairLoAt(card: Card, parent: Card | null): number {
+    return this.pairLo[card * PARENT_SLOTS + (parent ?? EMPTY_PARENT)];
+  }
+
+  pairHiAt(card: Card, parent: Card | null): number {
+    return this.pairHi[card * PARENT_SLOTS + (parent ?? EMPTY_PARENT)];
+  }
+
   freeCell(card: Card): Hash64 {
     return { lo: this.freeCellLo[card], hi: this.freeCellHi[card] };
   }
@@ -89,9 +97,8 @@ export function columnHash(cards: readonly Card[]): Hash64 {
   let parent: Card | null = null;
 
   for (const card of cards) {
-    const key = ZOBRIST.pair(card, parent);
-    lo = (lo ^ key.lo) >>> 0;
-    hi = (hi ^ key.hi) >>> 0;
+    lo = (lo ^ ZOBRIST.pairLoAt(card, parent)) >>> 0;
+    hi = (hi ^ ZOBRIST.pairHiAt(card, parent)) >>> 0;
     parent = card;
   }
 

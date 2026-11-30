@@ -160,6 +160,30 @@ describe("Zobrist position identity", () => {
       );
     }
   });
+
+  it("keeps cached pile counts synchronized through a sequence of moves", () => {
+    const state = GameState.fromDeal(2026);
+    advanceFoundations(state);
+
+    for (let index = 0; index < 50; index += 1) {
+      const moves = generateLegalMoves(state);
+      if (moves.length === 0 || state.isSolved()) {
+        break;
+      }
+      applyMove(state, moves[0]);
+      advanceFoundations(state);
+
+      expect(state.foundationCount).toBe(
+        state.foundations.reduce((sum, count) => sum + count, 0),
+      );
+      expect(state.emptyColumnCount).toBe(
+        state.columns.filter((column) => column.length === 0).length,
+      );
+      expect(state.occupiedFreeCellCount).toBe(
+        state.freeCells.filter((card) => card !== null).length,
+      );
+    }
+  });
 });
 
 describe("FreeCell move rules", () => {

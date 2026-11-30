@@ -7,3 +7,11 @@ if (!root) {
 }
 
 new FreeCellApp(root);
+
+if (import.meta.env.PROD && "serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("./service-worker.js").catch((error) => {
+      console.warn("FreeCell offline cache registration failed.", error);
+    });
+  });
+}

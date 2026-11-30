@@ -1,7 +1,8 @@
 import { isDescendingAlternating, rankOf } from "./cards";
 import {
   advanceFoundations,
-  applyMove,
+  advanceFoundationsInPlace,
+  applyKnownLegalMove,
   generateLegalMoves,
   type Move,
 } from "./moves";
@@ -37,7 +38,7 @@ export interface SearchResult {
 interface SearchNode {
   state: GameState | null;
   parent: SearchNode | null;
-  movesFromParent: Move[];
+  move: Move | null;
   g: number;
   h: number;
   f: number;
@@ -114,22 +115,24 @@ function isBetter(a: SearchNode, b: SearchNode): boolean {
 }
 
 class TranspositionTable {
-  private readonly mask: number;
-  private readonly keysLo: Uint32Array;
-  private readonly keysHi: Uint32Array;
-  private readonly costs: Uint32Array;
+  private mask: number;
+  private keysLo: Uint32Array;
+  private keysHi: Uint32Array;
+  private costs: Uint32Array;
+  private readonly maxCapacity: number;
   private count = 0;
 
   constructor(maxExpanded: number) {
-    let capacity = 65_536;
-    while (capacity < maxExpanded * 2 && capacity < 2_097_152) {
-      capacity *= 2;
+    let maxCapacity = 65_536;
+    while (maxCapacity < maxExpanded * 2 && maxCapacity < 2_097_152) {
+      maxCapacity *= 2;
     }
+    const capacity = Math.min(65_536, maxCapacity);
+    this.maxCapacity = maxCapacity;
     this.mask = capacity - 1;
     this.keysLo = new Uint32Array(capacity);
     this.keysHi = new Uint32Array(capacity);
     this.costs = new Uint32Array(capacity);
-    this.costs.fill(0xffffffff);
   }
 
   get size(): number {
@@ -142,16 +145,22 @@ class TranspositionTable {
 
     for (let probes = 0; probes <= 64; probes += 1) {
       const storedCost = this.costs[slot];
-      if (storedCost === 0xffffffff) {
+      if (storedCost === 0) {
+        if (
+          (this.count + 1) * 10 > this.keysLo.length * 7 &&
+          this.grow()
+        ) {
+          return this.tryInsert(hashLo, hashHi, cost);
+        }
         this.keysLo[slot] = hashLo;
         this.keysHi[slot] = hashHi;
-        this.costs[slot] = cost;
+        this.costs[slot] = cost + 1;
         this.count += 1;
         return "stored";
       }
       if (this.keysLo[slot] === hashLo && this.keysHi[slot] === hashHi) {
-        if (cost < storedCost) {
-          this.costs[slot] = cost;
+        if (cost + 1 < storedCost) {
+          this.costs[slot] = cost + 1;
           return "stored";
         }
         return "worse";
@@ -159,6 +168,9 @@ class TranspositionTable {
       slot = (slot + 1) & this.mask;
     }
 
+    if (this.grow()) {
+      return this.tryInsert(hashLo, hashHi, cost);
+    }
     return "full";
   }
 
@@ -168,15 +180,49 @@ class TranspositionTable {
 
     for (let probes = 0; probes <= 64; probes += 1) {
       const storedCost = this.costs[slot];
-      if (storedCost === 0xffffffff) {
+      if (storedCost === 0) {
         return undefined;
       }
       if (this.keysLo[slot] === hashLo && this.keysHi[slot] === hashHi) {
-        return storedCost;
+        return storedCost - 1;
       }
       slot = (slot + 1) & this.mask;
     }
     return undefined;
+  }
+
+  private grow(): boolean {
+    if (this.keysLo.length >= this.maxCapacity) {
+      return false;
+    }
+
+    const oldLo = this.keysLo;
+    const oldHi = this.keysHi;
+    const oldCosts = this.costs;
+    const capacity = Math.min(this.keysLo.length * 2, this.maxCapacity);
+    this.mask = capacity - 1;
+    this.keysLo = new Uint32Array(capacity);
+    this.keysHi = new Uint32Array(capacity);
+    this.costs = new Uint32Array(capacity);
+    this.count = 0;
+
+    for (let index = 0; index < oldCosts.length; index += 1) {
+      const cost = oldCosts[index];
+      if (cost === 0) {
+        continue;
+      }
+      let slot =
+        (oldLo[index] ^ Math.imul(oldHi[index], 0x9e3779b1) ^ (oldLo[index] >>> 16)) &
+        this.mask;
+      while (this.costs[slot] !== 0) {
+        slot = (slot + 1) & this.mask;
+      }
+      this.keysLo[slot] = oldLo[index];
+      this.keysHi[slot] = oldHi[index];
+      this.costs[slot] = cost;
+      this.count += 1;
+    }
+    return true;
   }
 }
 
@@ -242,7 +288,7 @@ export function solveFromState(
   const root: SearchNode = {
     state: initialState.clone(),
     parent: null,
-    movesFromParent: [],
+    move: null,
     g: 0,
     h: initialH,
     f: initialH * weight,
@@ -295,7 +341,7 @@ export function solveFromState(
     if (node.state.isSolved()) {
       return {
         status: "solved",
-        moves: reconstructMoves(node),
+        moves: reconstructMoves(node, initialState),
         expanded,
         generated,
         statesSeen: table.size,
@@ -313,10 +359,9 @@ export function solveFromState(
     })) {
       generated += 1;
       const childState = state.clone();
-      applyMove(childState, move);
-      const foundationMoves = advanceFoundations(childState);
-      const movesFromParent = [move, ...foundationMoves];
-      const g = node.g + movesFromParent.length;
+      applyKnownLegalMove(childState, move);
+      const foundationMoveCount = advanceFoundationsInPlace(childState);
+      const g = node.g + 1 + foundationMoveCount;
       const hashLo = childState.hashLo;
       const hashHi = childState.hashHi;
       const insertion = table.tryInsert(hashLo, hashHi, g);
@@ -333,7 +378,7 @@ export function solveFromState(
       const child: SearchNode = {
         state: childState,
         parent: node,
-        movesFromParent,
+        move,
         g,
         h,
         f: g + h * weight,
@@ -345,7 +390,7 @@ export function solveFromState(
       if (childState.isSolved() && !optimal) {
         return {
           status: "solved",
-          moves: reconstructMoves(child),
+          moves: reconstructMoves(child, initialState),
           expanded,
           generated,
           statesSeen: table.size,
@@ -377,18 +422,24 @@ export function solveFromState(
   };
 }
 
-function reconstructMoves(goal: SearchNode): Move[] {
-  const chunks: Move[][] = [];
+function reconstructMoves(goal: SearchNode, initialState: GameState): Move[] {
+  const directMoves: Move[] = [];
   let node: SearchNode | null = goal;
 
   while (node?.parent) {
-    chunks.push(node.movesFromParent);
+    if (node.move) {
+      directMoves.push(node.move);
+    }
     node = node.parent;
   }
 
+  const replay = initialState.clone();
   const moves: Move[] = [];
-  for (let index = chunks.length - 1; index >= 0; index -= 1) {
-    moves.push(...chunks[index]);
+  for (let index = directMoves.length - 1; index >= 0; index -= 1) {
+    const move = directMoves[index];
+    moves.push(move);
+    applyKnownLegalMove(replay, move);
+    moves.push(...advanceFoundations(replay));
   }
   return moves;
 }

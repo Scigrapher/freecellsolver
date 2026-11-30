@@ -20,17 +20,29 @@ export const RANK_LABELS = [
 export const CARD_COUNT = 52;
 export const MICROSOFT_FREECELL_MAX_SEED = 0x7fffffff;
 
+const CARD_SUIT = Uint8Array.from(
+  { length: CARD_COUNT },
+  (_, card) => Math.floor(card / 13),
+);
+const CARD_RANK = Uint8Array.from(
+  { length: CARD_COUNT },
+  (_, card) => card % 13,
+);
+const CARD_IS_RED = Uint8Array.from(
+  CARD_SUIT,
+  (suit) => (suit === 1 || suit === 2 ? 1 : 0),
+);
+
 export function suitOf(card: Card): number {
-  return Math.floor(card / 13);
+  return CARD_SUIT[card];
 }
 
 export function rankOf(card: Card): number {
-  return card % 13;
+  return CARD_RANK[card];
 }
 
 export function isRed(card: Card): boolean {
-  const suit = suitOf(card);
-  return suit === 1 || suit === 2;
+  return CARD_IS_RED[card] === 1;
 }
 
 export function isOppositeColor(a: Card, b: Card): boolean {
@@ -38,7 +50,10 @@ export function isOppositeColor(a: Card, b: Card): boolean {
 }
 
 export function isDescendingAlternating(upper: Card, lower: Card): boolean {
-  return rankOf(lower) === rankOf(upper) - 1 && isOppositeColor(upper, lower);
+  return (
+    CARD_RANK[lower] === CARD_RANK[upper] - 1 &&
+    CARD_IS_RED[upper] !== CARD_IS_RED[lower]
+  );
 }
 
 export function cardCode(card: Card): string {

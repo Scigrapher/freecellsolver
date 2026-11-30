@@ -14,9 +14,14 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
+    "@types/pngjs": "^6.0.5",
     "tsx": "^4.23.15",
     "typescript": "^5.9.3",
     "vite": "^7.2.2",
     "vitest": "^4.0.8"
+  },
+  "dependencies": {
+    "pngjs": "^7.0.0",
+    "tesseract.js": "^7.0.0"
   }
 }

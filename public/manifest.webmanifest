@@ -1,0 +1,18 @@
+{
+  "name": "FreeCell Zobrist Solver",
+  "short_name": "FreeCell Solver",
+  "description": "A transposition-aware FreeCell solver that runs fully in the browser.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#e8e6dc",
+  "theme_color": "#153226",
+  "icons": [
+    {
+      "src": "./favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

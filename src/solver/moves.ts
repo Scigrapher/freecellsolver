@@ -8,7 +8,7 @@ import {
   cardCanEnterFoundation,
   type GameState,
 } from "./state";
-import { ZOBRIST, type Hash64 } from "./zobrist";
+import { ZOBRIST, type MutableHash64 } from "./zobrist";
 
 export type Move =
   | { type: "tableau-to-tableau"; from: number; to: number; count: number }
@@ -20,6 +20,9 @@ export type Move =
 export interface MoveGenerationOptions {
   supermoves?: boolean;
 }
+
+const sourceHashDelta: MutableHash64 = { lo: 0, hi: 0 };
+const destinationHashDelta: MutableHash64 = { lo: 0, hi: 0 };
 
 export function maxMovableCards(state: GameState, destinationEmpty: boolean): number {
   const emptyColumns = Math.max(
@@ -116,46 +119,100 @@ export function applyMove(state: GameState, move: Move): Card[] {
   if (!isLegalMove(state, move)) {
     throw new Error(`Illegal move: ${describeMove(state, move)}`);
   }
+  return applyKnownLegalMove(state, move);
+}
 
+/**
+ * Applies a move that was just produced by the move generator for this state.
+ * Callers outside the search should prefer applyMove(), which validates first.
+ */
+export function applyKnownLegalMove(state: GameState, move: Move): Card[] {
   switch (move.type) {
     case "tableau-to-tableau": {
       const source = state.columns[move.from];
       const destination = state.columns[move.to];
+      const destinationWasEmpty = destination.length === 0;
+      const sourceWillBeEmpty = source.length === move.count;
       const start = source.length - move.count;
       const movedPreview = source.slice(start);
-      const sourceDelta = stackRemovalDelta(source, start);
-      const destinationDelta = stackAppendDelta(destination, movedPreview);
+      stackRemovalDelta(source, start, sourceHashDelta);
+      stackAppendDelta(destination, movedPreview, destinationHashDelta);
       const moved = source.splice(source.length - move.count, move.count);
       destination.push(...moved);
-      state.applyColumnHashDelta(move.from, sourceDelta.lo, sourceDelta.hi);
-      state.applyColumnHashDelta(move.to, destinationDelta.lo, destinationDelta.hi);
+      state.applyColumnHashDelta(
+        move.from,
+        sourceHashDelta.lo,
+        sourceHashDelta.hi,
+      );
+      state.applyColumnHashDelta(
+        move.to,
+        destinationHashDelta.lo,
+        destinationHashDelta.hi,
+      );
+      if (sourceWillBeEmpty) {
+        state.adjustEmptyColumnCount(1);
+      }
+      if (destinationWasEmpty) {
+        state.adjustEmptyColumnCount(-1);
+      }
       return moved;
     }
     case "tableau-to-freecell": {
       const column = state.columns[move.from];
-      const sourceDelta = stackRemovalDelta(column, column.length - 1);
+      const columnWillBeEmpty = column.length === 1;
+      stackRemovalDelta(column, column.length - 1, sourceHashDelta);
       const card = state.columns[move.from].pop() as Card;
       state.freeCells[move.to] = card;
-      state.applyColumnHashDelta(move.from, sourceDelta.lo, sourceDelta.hi);
+      state.applyColumnHashDelta(
+        move.from,
+        sourceHashDelta.lo,
+        sourceHashDelta.hi,
+      );
       state.toggleFreeCellHash(card);
+      if (columnWillBeEmpty) {
+        state.adjustEmptyColumnCount(1);
+      }
+      state.adjustOccupiedFreeCellCount(1);
       return [card];
     }
     case "freecell-to-tableau": {
       const card = state.freeCells[move.from] as Card;
-      const destinationDelta = stackAppendDelta(state.columns[move.to], [card]);
+      const destinationWasEmpty = state.columns[move.to].length === 0;
+      stackAppendDelta(
+        state.columns[move.to],
+        [card],
+        destinationHashDelta,
+      );
       state.freeCells[move.from] = null;
       state.columns[move.to].push(card);
       state.toggleFreeCellHash(card);
-      state.applyColumnHashDelta(move.to, destinationDelta.lo, destinationDelta.hi);
+      state.applyColumnHashDelta(
+        move.to,
+        destinationHashDelta.lo,
+        destinationHashDelta.hi,
+      );
+      state.adjustOccupiedFreeCellCount(-1);
+      if (destinationWasEmpty) {
+        state.adjustEmptyColumnCount(-1);
+      }
       return [card];
     }
     case "tableau-to-foundation": {
       const column = state.columns[move.from];
-      const sourceDelta = stackRemovalDelta(column, column.length - 1);
+      const columnWillBeEmpty = column.length === 1;
+      stackRemovalDelta(column, column.length - 1, sourceHashDelta);
       const card = state.columns[move.from].pop() as Card;
       state.foundations[suitOf(card)] += 1;
-      state.applyColumnHashDelta(move.from, sourceDelta.lo, sourceDelta.hi);
+      state.applyColumnHashDelta(
+        move.from,
+        sourceHashDelta.lo,
+        sourceHashDelta.hi,
+      );
       state.toggleFoundationHash(card);
+      if (columnWillBeEmpty) {
+        state.adjustEmptyColumnCount(1);
+      }
+      state.incrementFoundationCount();
       return [card];
     }
     case "freecell-to-foundation": {
@@ -164,34 +221,44 @@ export function applyMove(state: GameState, move: Move): Card[] {
       state.foundations[suitOf(card)] += 1;
       state.toggleFreeCellHash(card);
       state.toggleFoundationHash(card);
+      state.adjustOccupiedFreeCellCount(-1);
+      state.incrementFoundationCount();
       return [card];
     }
   }
 }
 
-function stackRemovalDelta(column: readonly Card[], start: number): Hash64 {
+function stackRemovalDelta(
+  column: readonly Card[],
+  start: number,
+  target: MutableHash64,
+): void {
   let lo = 0;
   let hi = 0;
   for (let index = start; index < column.length; index += 1) {
     const below = index > 0 ? column[index - 1] : null;
-    const key = ZOBRIST.pair(column[index], below);
-    lo = (lo ^ key.lo) >>> 0;
-    hi = (hi ^ key.hi) >>> 0;
+    lo = (lo ^ ZOBRIST.pairLoAt(column[index], below)) >>> 0;
+    hi = (hi ^ ZOBRIST.pairHiAt(column[index], below)) >>> 0;
   }
-  return { lo, hi };
+  target.lo = lo;
+  target.hi = hi;
 }
 
-function stackAppendDelta(column: readonly Card[], cards: readonly Card[]): Hash64 {
+function stackAppendDelta(
+  column: readonly Card[],
+  cards: readonly Card[],
+  target: MutableHash64,
+): void {
   let lo = 0;
   let hi = 0;
   let below = column.length > 0 ? column[column.length - 1] : null;
   for (const card of cards) {
-    const key = ZOBRIST.pair(card, below);
-    lo = (lo ^ key.lo) >>> 0;
-    hi = (hi ^ key.hi) >>> 0;
+    lo = (lo ^ ZOBRIST.pairLoAt(card, below)) >>> 0;
+    hi = (hi ^ ZOBRIST.pairHiAt(card, below)) >>> 0;
     below = card;
   }
-  return { lo, hi };
+  target.lo = lo;
+  target.hi = hi;
 }
 
 export function generateLegalMoves(
@@ -218,15 +285,36 @@ export function generateLegalMoves(
     }
   }
 
-  const emptyColumns = state.columns
-    .map((column, index) => (column.length === 0 ? index : -1))
-    .filter((index) => index >= 0);
-  const occupiedColumns = state.columns
-    .map((column, index) => (column.length > 0 ? index : -1))
-    .filter((index) => index >= 0);
+  const occupiedColumns: number[] = [];
+  let firstEmptyColumn = -1;
+  for (let column = 0; column < 8; column += 1) {
+    if (state.columns[column].length === 0) {
+      if (firstEmptyColumn < 0) {
+        firstEmptyColumn = column;
+      }
+    } else {
+      occupiedColumns.push(column);
+    }
+  }
+  const occupiedDestMax = supermoves
+    ? maxMovableCards(state, false)
+    : 1;
+  const emptyDestMax = supermoves
+    ? maxMovableCards(state, true)
+    : 1;
+  const firstEmptyFreeCell = state.freeCells.indexOf(null);
 
   for (const from of occupiedColumns) {
     const source = state.columns[from];
+    let runStart = source.length - 1;
+    if (supermoves) {
+      while (
+        runStart > 0 &&
+        isDescendingAlternating(source[runStart - 1], source[runStart])
+      ) {
+        runStart -= 1;
+      }
+    }
 
     for (const to of occupiedColumns) {
       if (from === to) {
@@ -235,45 +323,33 @@ export function generateLegalMoves(
       const destination = state.columns[to];
       const destinationTop = destination[destination.length - 1];
 
-      let runStart = source.length - 1;
-      if (supermoves) {
-        while (runStart > 0 && isDescendingAlternating(source[runStart - 1], source[runStart])) {
-          runStart -= 1;
-        }
-      }
-      const maxCount = supermoves ? maxMovableCards(state, false) : 1;
       for (let start = runStart; start < source.length; start += 1) {
         const count = source.length - start;
         if (
-          count <= maxCount &&
-          (destination.length === 0 ||
-            isDescendingAlternating(destinationTop, source[start]))
+          count <= occupiedDestMax &&
+          isDescendingAlternating(destinationTop, source[start])
         ) {
           moves.push({ type: "tableau-to-tableau", from, to, count });
         }
       }
     }
 
-    if (emptyColumns.length > 0) {
-      const to = emptyColumns[0];
-      let runStart = source.length - 1;
-      if (supermoves) {
-        while (runStart > 0 && isDescendingAlternating(source[runStart - 1], source[runStart])) {
-          runStart -= 1;
-        }
-      }
-      const maxCount = supermoves ? maxMovableCards(state, true) : 1;
+    if (firstEmptyColumn >= 0) {
+      const to = firstEmptyColumn;
       for (let start = runStart; start < source.length; start += 1) {
         const count = source.length - start;
-        if (count <= maxCount && count < source.length) {
+        if (count <= emptyDestMax && count < source.length) {
           moves.push({ type: "tableau-to-tableau", from, to, count });
         }
       }
     }
 
-    const freeCell = state.freeCells.indexOf(null);
-    if (freeCell >= 0) {
-      moves.push({ type: "tableau-to-freecell", from, to: freeCell });
+    if (firstEmptyFreeCell >= 0) {
+      moves.push({
+        type: "tableau-to-freecell",
+        from,
+        to: firstEmptyFreeCell,
+      });
     }
   }
 
@@ -288,8 +364,12 @@ export function generateLegalMoves(
         moves.push({ type: "freecell-to-tableau", from, to });
       }
     }
-    if (emptyColumns.length > 0) {
-      moves.push({ type: "freecell-to-tableau", from, to: emptyColumns[0] });
+    if (firstEmptyColumn >= 0) {
+      moves.push({
+        type: "freecell-to-tableau",
+        from,
+        to: firstEmptyColumn,
+      });
     }
   }
 
@@ -313,6 +393,15 @@ function movePriority(move: Move): number {
 
 export function advanceFoundations(state: GameState): Move[] {
   const moves: Move[] = [];
+  advanceFoundationsInPlace(state, moves);
+  return moves;
+}
+
+export function advanceFoundationsInPlace(
+  state: GameState,
+  moves?: Move[],
+): number {
+  let count = 0;
   let progressed = true;
 
   while (progressed) {
@@ -325,8 +414,9 @@ export function advanceFoundations(state: GameState): Move[] {
         cardCanEnterFoundation(cards[cards.length - 1], state.foundations)
       ) {
         const move: Move = { type: "tableau-to-foundation", from: column };
-        applyMove(state, move);
-        moves.push(move);
+        applyKnownLegalMove(state, move);
+        moves?.push(move);
+        count += 1;
         progressed = true;
       }
     }
@@ -335,14 +425,15 @@ export function advanceFoundations(state: GameState): Move[] {
       const card = state.freeCells[freeCell];
       if (card !== null && cardCanEnterFoundation(card, state.foundations)) {
         const move: Move = { type: "freecell-to-foundation", from: freeCell };
-        applyMove(state, move);
-        moves.push(move);
+        applyKnownLegalMove(state, move);
+        moves?.push(move);
+        count += 1;
         progressed = true;
       }
     }
   }
 
-  return moves;
+  return count;
 }
 
 export function describeMove(state: GameState, move: Move): string {
