@@ -51,7 +51,7 @@ console.log("FreeCell random-game benchmark");
 console.log(
   `Games: ${options.games === 0 ? "continuous" : formatInteger(options.games)} | ` +
     `threads/game: ${formatInteger(options.threads)} | ` +
-    `max expansions/branch: ${formatInteger(options.maxExpanded)} | ` +
+    `max expansions/branch: ${formatExpansionLimit(options.maxExpanded)} | ` +
     `time limit/mode: ${formatDuration(options.timeLimitMs)} | ` +
     `search: ${options.optimal ? "optimal" : "weighted"} | ` +
     `move modes: ${formatMoveMode(options.moveMode)} | ` +
@@ -309,7 +309,7 @@ function parseArgs(args: string[]): CliOptions {
         index += 1;
         break;
       case "--max-expanded":
-        parsed.maxExpanded = parsePositiveInteger("--max-expanded", value);
+        parsed.maxExpanded = parseNonNegativeInteger("--max-expanded", value);
         index += 1;
         break;
       case "--time-limit-ms":
@@ -414,7 +414,7 @@ Options:
   --games <count>          Stop after this many games (default: continuous)
   --seed <uint32>          Base deal seed (default: random)
   --threads <count>        Worker threads per solution (default: CPU count)
-  --max-expanded <count>   Expansion cap per search branch (default: 500000)
+  --max-expanded <count>   Expansion cap per branch; 0 disables it (default: 500000)
   --time-limit-ms <ms>     Time limit per search mode; 0 disables it (default: 180000)
   --optimal                Prove a minimum-move solution (slower; ignores --weight)
   --move-mode <mode>       both, supermoves, or single-card (default: both)
@@ -460,6 +460,10 @@ function formatDuration(milliseconds: number): string {
     return `${Math.round(milliseconds)} ms`;
   }
   return `${(milliseconds / 1_000).toFixed(1)} s`;
+}
+
+function formatExpansionLimit(limit: number): string {
+  return limit === 0 ? "disabled" : formatInteger(limit);
 }
 
 function formatSeconds(milliseconds: number): string {

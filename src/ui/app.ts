@@ -312,8 +312,8 @@ export class FreeCellApp {
 
             <label class="settings-field" for="max-expanded">
               <span>Max expansions per branch</span>
-              <input id="max-expanded" type="number" min="1" step="1" value="400000" />
-              <small>State cap for each root branch before the solve is unresolved.</small>
+              <input id="max-expanded" type="number" min="0" step="1" value="400000" />
+              <small>State cap for each root branch. Use 0 to disable the limit.</small>
             </label>
 
             <label class="settings-field" for="solver-time-limit">
@@ -519,13 +519,23 @@ export class FreeCellApp {
   }
 
   private readSolverSettings(): SolverSettings {
-    const maxExpandedPerBranch = Number(this.maxExpandedInput.value);
-    if (!Number.isSafeInteger(maxExpandedPerBranch) || maxExpandedPerBranch < 1) {
+    const maxExpandedValue = this.maxExpandedInput.value.trim();
+    const maxExpandedPerBranch = Number(maxExpandedValue);
+    if (
+      maxExpandedValue === "" ||
+      !Number.isSafeInteger(maxExpandedPerBranch) ||
+      maxExpandedPerBranch < 0
+    ) {
       this.maxExpandedInput.focus();
-      throw new Error("Max expansions must be a positive whole number.");
+      throw new Error("Max expansions must be zero or a positive whole number.");
     }
-    const timeLimitMs = Number(this.timeLimitInput.value);
-    if (!Number.isSafeInteger(timeLimitMs) || timeLimitMs < 0) {
+    const timeLimitValue = this.timeLimitInput.value.trim();
+    const timeLimitMs = Number(timeLimitValue);
+    if (
+      timeLimitValue === "" ||
+      !Number.isSafeInteger(timeLimitMs) ||
+      timeLimitMs < 0
+    ) {
       this.timeLimitInput.focus();
       throw new Error("Time limit must be zero or a positive whole number of milliseconds.");
     }

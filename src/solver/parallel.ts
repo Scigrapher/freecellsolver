@@ -35,10 +35,12 @@ export interface ParallelProgress {
 
 export interface ParallelSolveOptions {
   threads?: number;
+  /** Maximum expanded nodes per root branch. Set to 0 to disable the limit. */
   maxExpandedPerBranch?: number;
   weight?: number;
   optimal?: boolean;
   supermoves?: boolean;
+  /** Per-mode wall-clock limit. Set to 0 to disable the limit. */
   timeLimitMs?: number;
   onProgress?: (progress: ParallelProgress) => void;
 }
@@ -71,7 +73,7 @@ export class ParallelSolver {
     const weight = optimal ? 1 : options.weight ?? 1.28;
     const supermoves = options.supermoves ?? true;
     const timeLimit = options.timeLimitMs ?? 180_000;
-    const deadline = startedAt + timeLimit;
+    const deadline = deadlineForTimeLimit(startedAt, timeLimit);
 
     const prepared = GameState.fromSnapshot(snapshot);
     const prefixMoves = advanceFoundations(prepared);
@@ -320,4 +322,13 @@ export class ParallelSolver {
     this.workers = [];
     this.settle = null;
   }
+}
+
+export function deadlineForTimeLimit(
+  startedAt: number,
+  timeLimitMs: number,
+): number {
+  return timeLimitMs === 0
+    ? Number.POSITIVE_INFINITY
+    : startedAt + timeLimitMs;
 }

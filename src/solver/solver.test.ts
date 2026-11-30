@@ -16,6 +16,7 @@ import {
   generateLegalMoves,
   isLegalMove,
 } from "./moves";
+import { deadlineForTimeLimit } from "./parallel";
 import { solveFromState } from "./search";
 import { GameState, type PositionSnapshot } from "./state";
 
@@ -300,6 +301,23 @@ describe("search", () => {
 
     expect(result.status).toBe("limit");
     expect(result.expanded).toBe(0);
+  });
+
+  it("treats zero maxExpanded as unlimited", () => {
+    const state = GameState.fromDeal(1);
+    advanceFoundations(state);
+    const result = solveFromState(state, {
+      maxExpanded: 0,
+      deadline: Date.now() + 5_000,
+    });
+
+    expect(result.status).toBe("solved");
+    expect(result.expanded).toBeGreaterThan(0);
+  });
+
+  it("treats a zero per-mode time limit as unlimited", () => {
+    expect(deadlineForTimeLimit(1_000, 0)).toBe(Number.POSITIVE_INFINITY);
+    expect(deadlineForTimeLimit(1_000, 250)).toBe(1_250);
   });
 
   it("solves a complete generated deal and returns a legal replay", () => {

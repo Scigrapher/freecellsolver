@@ -60,6 +60,7 @@ npm run benchmark -- --games 10 --threads 8 --optimal
 ```
 
 Use `npm run benchmark -- --help` for search-limit and output options.
+Set `--max-expanded 0` or `--time-limit-ms 0` to disable that limit.
 
 The browser UI exposes the same mode with the **Optimal solution** checkbox.
 Optimal mode uses unweighted A* with an admissible lower bound and waits for

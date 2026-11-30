@@ -25,6 +25,19 @@ describe("Node worker-thread search", () => {
     expect(replay.isSolved()).toBe(true);
   });
 
+  it("treats zero max expansions as unlimited in worker threads", async () => {
+    const state = GameState.fromSnapshot(endgameSnapshot());
+    const result = await solveWithThreads(state.toSnapshot(), {
+      threads: 2,
+      optimal: true,
+      maxExpandedPerBranch: 0,
+      deadline: Number.POSITIVE_INFINITY,
+    });
+
+    expect(result.status).toBe("solved");
+    expect(result.moves.length).toBeGreaterThan(0);
+  });
+
   it("matches a single global optimal search across threaded root branches", async () => {
     const state = GameState.fromSnapshot(endgameSnapshot());
     const global = solveFromState(state.clone(), {

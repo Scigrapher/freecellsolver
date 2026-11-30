@@ -15,6 +15,7 @@ export interface SearchProgress {
 }
 
 export interface SearchOptions {
+  /** Maximum expanded search nodes. Set to 0 to disable the limit. */
   maxExpanded?: number;
   weight?: number;
   /** Absolute deadline as epoch milliseconds from Date.now(). */
@@ -272,7 +273,10 @@ export function solveFromState(
   options: SearchOptions = {},
 ): SearchResult {
   const startedAt = now();
-  const maxExpanded = options.maxExpanded ?? 500_000;
+  const maxExpanded =
+    options.maxExpanded === 0
+      ? Number.POSITIVE_INFINITY
+      : options.maxExpanded ?? 500_000;
   const optimal = options.optimal ?? false;
   const weight = optimal ? 1 : options.weight ?? 1.28;
   const heuristicForState = optimal ? remainingCardHeuristic : heuristic;
