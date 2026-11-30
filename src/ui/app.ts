@@ -27,6 +27,15 @@ interface EditorDragSource {
   cardIndex?: number;
 }
 
+interface SolverSettings {
+  threads: number;
+  modes: boolean[];
+  optimal: boolean;
+  maxExpandedPerBranch: number;
+  timeLimitMs: number;
+  weight: number;
+}
+
 const SUIT_GLYPHS = ["♣", "♦", "♥", "♠"] as const;
 
 export class FreeCellApp {
@@ -66,6 +75,12 @@ export class FreeCellApp {
   private readonly threadSelect!: HTMLSelectElement;
   private readonly moveModeSelect!: HTMLSelectElement;
   private readonly optimalCheckbox!: HTMLInputElement;
+  private readonly maxExpandedInput!: HTMLInputElement;
+  private readonly timeLimitInput!: HTMLInputElement;
+  private readonly weightInput!: HTMLInputElement;
+  private readonly settingsButton!: HTMLButtonElement;
+  private readonly settingsDialog!: HTMLDialogElement;
+  private readonly resetSettingsButton!: HTMLButtonElement;
   private readonly hashValue!: HTMLElement;
   private readonly foundationValue!: HTMLElement;
   private readonly cardValue!: HTMLElement;
@@ -157,7 +172,9 @@ export class FreeCellApp {
                   <p class="eyebrow">Search engine</p>
                   <h2>Solve this position</h2>
                 </div>
-                <span class="engine-light" aria-hidden="true"></span>
+                <button class="settings-button" id="open-solver-settings" type="button">
+                  Settings
+                </button>
               </div>
 
               <div class="position-meta">
@@ -170,28 +187,6 @@ export class FreeCellApp {
                   <div><span id="card-value">52</span><small>in play</small></div>
                 </div>
               </div>
-
-              <label class="select-label" for="thread-count">
-                <span>Solver workers</span>
-                <select id="thread-count">${threadOptions}</select>
-              </label>
-
-              <label class="select-label" for="move-mode">
-                <span>Move modes</span>
-                <select id="move-mode">
-                  <option value="both" selected>Both · compare</option>
-                  <option value="supermoves">Supermoves only</option>
-                  <option value="single-card">Single-card only</option>
-                </select>
-              </label>
-
-              <label class="optimal-toggle" for="optimal-solution">
-                <span>
-                  <strong>Optimal solution</strong>
-                  <small>Proves minimum moves; slower</small>
-                </span>
-                <input id="optimal-solution" type="checkbox" />
-              </label>
 
               <div class="solve-actions">
                 <button class="button button-primary" id="solve" type="button">
@@ -206,16 +201,6 @@ export class FreeCellApp {
                 <div><span data-stat="generated">0</span><small>branches tested</small></div>
                 <div><span data-stat="workers">0</span><small>worker threads</small></div>
               </div>
-
-              <details class="hash-details">
-                <summary>How the position ID works</summary>
-                <p>
-                  Each (card, card-below) pair, free-cell card, and foundation card has a
-                  deterministic 64-bit Zobrist key. A column XORs its pair keys; columns are
-                  combined commutatively, so column transpositions produce the same ID.
-                  Moves update the fingerprint incrementally.
-                </p>
-              </details>
             </section>
 
             <section class="panel-card solution-card" id="solution-card" hidden>
@@ -248,10 +233,6 @@ export class FreeCellApp {
           </aside>
         </main>
 
-        <footer class="app-footer">
-          <span>FreeCell rules enforced · Supermoves enabled</span>
-          <span>Built with TypeScript &amp; Web Workers</span>
-        </footer>
       </div>
 
       <dialog class="editor-dialog" id="position-editor">
@@ -296,6 +277,74 @@ export class FreeCellApp {
           </div>
         </form>
       </dialog>
+
+      <dialog class="settings-dialog" id="solver-settings">
+        <form method="dialog" class="settings-form">
+          <div class="settings-header">
+            <div>
+              <p class="eyebrow">Search configuration</p>
+              <h2>Solver settings</h2>
+            </div>
+            <button class="dialog-close" value="done" aria-label="Close settings">×</button>
+          </div>
+
+          <p class="settings-intro">
+            These settings apply to the next solve. Optimal mode waits for every root
+            branch and ignores the heuristic weight.
+          </p>
+
+          <div class="settings-grid">
+            <label class="settings-field" for="thread-count">
+              <span>Solver workers</span>
+              <select id="thread-count">${threadOptions}</select>
+              <small>Maximum worker threads used per solution.</small>
+            </label>
+
+            <label class="settings-field" for="move-mode">
+              <span>Move modes</span>
+              <select id="move-mode">
+                <option value="both" selected>Both · compare</option>
+                <option value="supermoves">Supermoves only</option>
+                <option value="single-card">Single-card only</option>
+              </select>
+              <small>Both runs each model and keeps the shorter solution.</small>
+            </label>
+
+            <label class="settings-field" for="max-expanded">
+              <span>Max expansions per branch</span>
+              <input id="max-expanded" type="number" min="1" step="1" value="400000" />
+              <small>State cap for each root branch before the solve is unresolved.</small>
+            </label>
+
+            <label class="settings-field" for="solver-time-limit">
+              <span>Time limit per mode</span>
+              <input id="solver-time-limit" type="number" min="0" step="1000" value="180000" />
+              <small>Milliseconds. Use 0 to disable the time limit.</small>
+            </label>
+
+            <label class="settings-field" for="heuristic-weight">
+              <span>Heuristic weight</span>
+              <input id="heuristic-weight" type="number" min="0.1" step="0.01" value="1.28" />
+              <small>Lower values search more broadly; 1.0 is unweighted A*.</small>
+            </label>
+
+            <label class="settings-optimal" for="optimal-solution">
+              <span>
+                <strong>Optimal solution</strong>
+                <small>Use unweighted A* and prove the minimum move count.</small>
+              </span>
+              <input id="optimal-solution" type="checkbox" />
+            </label>
+          </div>
+
+          <div class="settings-actions">
+            <button class="button button-quiet" id="reset-solver-settings" type="button">
+              Restore defaults
+            </button>
+            <button class="button button-primary" value="done">Done</button>
+          </div>
+        </form>
+      </dialog>
     `;
   }
 
@@ -329,6 +378,12 @@ export class FreeCellApp {
       threadSelect: get<HTMLSelectElement>("#thread-count"),
       moveModeSelect: get<HTMLSelectElement>("#move-mode"),
       optimalCheckbox: get<HTMLInputElement>("#optimal-solution"),
+      maxExpandedInput: get<HTMLInputElement>("#max-expanded"),
+      timeLimitInput: get<HTMLInputElement>("#solver-time-limit"),
+      weightInput: get<HTMLInputElement>("#heuristic-weight"),
+      settingsButton: get<HTMLButtonElement>("#open-solver-settings"),
+      settingsDialog: get<HTMLDialogElement>("#solver-settings"),
+      resetSettingsButton: get<HTMLButtonElement>("#reset-solver-settings"),
       hashValue: get<HTMLElement>("#hash-value"),
       foundationValue: get<HTMLElement>("#foundation-value"),
       cardValue: get<HTMLElement>("#card-value"),
@@ -357,6 +412,14 @@ export class FreeCellApp {
       }
     });
     this.editorButton.addEventListener("click", () => this.openEditor());
+    this.settingsButton.addEventListener("click", () => {
+      if (!this.isSolving) {
+        this.settingsDialog.showModal();
+      }
+    });
+    this.resetSettingsButton.addEventListener("click", () =>
+      this.restoreSolverDefaults(),
+    );
     this.solveButton.addEventListener("click", () => void this.solve());
     this.stopButton.addEventListener("click", () => this.solver.cancel());
     this.playButton.addEventListener("click", () => this.togglePlayback());
@@ -442,6 +505,48 @@ export class FreeCellApp {
     }
   }
 
+  private restoreSolverDefaults(): void {
+    const hardwareThreads =
+      typeof navigator !== "undefined" && navigator.hardwareConcurrency
+        ? navigator.hardwareConcurrency
+        : 4;
+    this.threadSelect.value = String(Math.max(1, Math.min(4, hardwareThreads)));
+    this.moveModeSelect.value = "both";
+    this.optimalCheckbox.checked = false;
+    this.maxExpandedInput.value = "400000";
+    this.timeLimitInput.value = "180000";
+    this.weightInput.value = "1.28";
+  }
+
+  private readSolverSettings(): SolverSettings {
+    const maxExpandedPerBranch = Number(this.maxExpandedInput.value);
+    if (!Number.isSafeInteger(maxExpandedPerBranch) || maxExpandedPerBranch < 1) {
+      this.maxExpandedInput.focus();
+      throw new Error("Max expansions must be a positive whole number.");
+    }
+    const timeLimitMs = Number(this.timeLimitInput.value);
+    if (!Number.isSafeInteger(timeLimitMs) || timeLimitMs < 0) {
+      this.timeLimitInput.focus();
+      throw new Error("Time limit must be zero or a positive whole number of milliseconds.");
+    }
+    const weight = Number(this.weightInput.value);
+    if (!Number.isFinite(weight) || weight <= 0) {
+      this.weightInput.focus();
+      throw new Error("Heuristic weight must be greater than zero.");
+    }
+    const moveMode = this.moveModeSelect.value as MoveSelectionMode;
+    return {
+      threads: Math.max(1, Number(this.threadSelect.value)),
+      modes: moveMode === "both"
+        ? [true, false]
+        : [moveMode === "supermoves"],
+      optimal: this.optimalCheckbox.checked,
+      maxExpandedPerBranch,
+      timeLimitMs,
+      weight,
+    };
+  }
+
   private async solve(): Promise<void> {
     if (this.isSolving) {
       return;
@@ -454,14 +559,22 @@ export class FreeCellApp {
       return;
     }
 
+    let settings: SolverSettings;
+    try {
+      settings = this.readSolverSettings();
+    } catch (error) {
+      this.setStatus(
+        "error",
+        error instanceof Error ? error.message : "Invalid solver settings.",
+      );
+      this.settingsDialog.showModal();
+      return;
+    }
+
     this.initialState = solveStartState.clone();
     this.clearSolution();
     this.isSolving = true;
-    const optimal = this.optimalCheckbox.checked;
-    const moveMode = this.moveModeSelect.value as MoveSelectionMode;
-    const modes = moveMode === "both"
-      ? [true, false]
-      : [moveMode === "supermoves"];
+    const { optimal, modes } = settings;
     const generation = ++this.solveGeneration;
     this.searchStats.hidden = false;
     this.searchStats.querySelectorAll<HTMLElement>("[data-stat]").forEach((element) => {
@@ -477,7 +590,10 @@ export class FreeCellApp {
       const runs: ModeSolveRun[] = [];
       for (const supermoves of modes) {
         const result = await this.solver.solve(solveStartState.toSnapshot(), {
-          threads: Number(this.threadSelect.value),
+          threads: settings.threads,
+          maxExpandedPerBranch: settings.maxExpandedPerBranch,
+          timeLimitMs: settings.timeLimitMs,
+          weight: settings.weight,
           optimal,
           supermoves,
           onProgress: (progress) => this.queueProgress(progress),
@@ -1004,6 +1120,11 @@ export class FreeCellApp {
     this.threadSelect.disabled = this.isSolving;
     this.moveModeSelect.disabled = this.isSolving;
     this.optimalCheckbox.disabled = this.isSolving;
+    this.maxExpandedInput.disabled = this.isSolving;
+    this.timeLimitInput.disabled = this.isSolving;
+    this.weightInput.disabled = this.isSolving;
+    this.settingsButton.disabled = this.isSolving;
+    this.resetSettingsButton.disabled = this.isSolving;
     this.stepsSection.hidden = this.steps.length === 0;
     this.playbackBar.hidden = !playingControls;
     this.previousButton.disabled = !playingControls || this.stepIndex === 0;
