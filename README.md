@@ -84,6 +84,7 @@ Benchmark definitions:
 
 - Load any valid midgame position with the drag-and-drop editor. Move tableau stacks, free-cell cards, and the top foundation card between drop zones.
 - Generate and solve normal 8-column FreeCell deals.
+- Enter a Microsoft Solitaire deal seed in the toolbar to reproduce numbered Microsoft FreeCell deals.
 - Solve the position currently shown on the board, including a partially replayed solution.
 - Treat legal multi-card alternating-color runs as one supermove and prioritize longer stack moves during move generation.
 - Use a weighted A* search with a compact custom transposition table, automatic safe foundation moves, and symmetry reductions for interchangeable empty columns and free cells.

@@ -18,6 +18,7 @@ export const RANK_LABELS = [
   "K",
 ] as const;
 export const CARD_COUNT = 52;
+export const MICROSOFT_FREECELL_MAX_SEED = 0x7fffffff;
 
 export function suitOf(card: Card): number {
   return Math.floor(card / 13);
@@ -98,6 +99,37 @@ export function shuffledDeck(seed?: number): Card[] {
   }
 
   return deck;
+}
+
+export function microsoftFreeCellDeck(seed: number): Card[] {
+  if (
+    !Number.isInteger(seed) ||
+    seed < 1 ||
+    seed > MICROSOFT_FREECELL_MAX_SEED
+  ) {
+    throw new Error(
+      `Microsoft FreeCell seed must be an integer from 1 through ${MICROSOFT_FREECELL_MAX_SEED}.`,
+    );
+  }
+
+  // Microsoft's deck order is rank * 4 + suit with suits C, D, H, S.
+  const deck = Array.from({ length: CARD_COUNT }, (_, index) => index);
+  const dealt: Card[] = [];
+  let state = seed;
+
+  for (let remaining = CARD_COUNT; remaining > 0; remaining -= 1) {
+    state = (Math.imul(state, 214013) + 2531011) & 0x7fffffff;
+    const randomIndex = (state >>> 16) % remaining;
+    const microsoftCard = deck[randomIndex];
+    deck[randomIndex] = deck[remaining - 1];
+    deck.pop();
+
+    const rank = Math.floor(microsoftCard / 4);
+    const suit = microsoftCard % 4;
+    dealt.push(suit * 13 + rank);
+  }
+
+  return dealt;
 }
 
 export function randomSeed(): number {

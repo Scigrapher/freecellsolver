@@ -227,7 +227,50 @@ h1 span {
 
 .toolbar-actions {
   display: flex;
+  align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
+}
+
+.seed-deal {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-left: 3px;
+  padding-left: 11px;
+  border-left: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.seed-deal label {
+  color: rgba(255, 253, 247, 0.62);
+  font-size: 0.68rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.seed-deal input {
+  width: 88px;
+  height: 42px;
+  padding: 0 9px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 253, 247, 0.94);
+  font-family: "DM Mono", monospace;
+  font-size: 0.74rem;
+}
+
+.seed-deal input::placeholder {
+  color: rgba(255, 253, 247, 0.38);
+}
+
+.seed-deal input:focus {
+  border-color: rgba(217, 173, 97, 0.55);
+  outline: none;
+}
+
+.seed-deal-button {
+  min-width: 58px;
 }
 
 .button {
@@ -1581,6 +1624,22 @@ h1 span {
     align-items: flex-start;
     flex-direction: column;
     padding: 12px;
+  }
+
+  .toolbar-actions {
+    width: 100%;
+  }
+
+  .seed-deal {
+    flex: 1 1 100%;
+    margin-left: 0;
+    padding-left: 0;
+    border-left: 0;
+  }
+
+  .seed-deal input {
+    flex: 1;
+    width: auto;
   }
 
   .status-pill {

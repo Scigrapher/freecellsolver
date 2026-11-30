@@ -2,6 +2,7 @@ import {
   cardCode,
   isDescendingAlternating,
   isRed,
+  MICROSOFT_FREECELL_MAX_SEED,
   RANK_LABELS,
   SUIT_NAMES,
   type Card,
@@ -52,6 +53,8 @@ export class FreeCellApp {
   private readonly stopButton!: HTMLButtonElement;
   private readonly editorButton!: HTMLButtonElement;
   private readonly newDealButton!: HTMLButtonElement;
+  private readonly seedInput!: HTMLInputElement;
+  private readonly seedButton!: HTMLButtonElement;
   private readonly stepsSection!: HTMLElement;
   private readonly stepsList!: HTMLElement;
   private readonly playbackBar!: HTMLElement;
@@ -121,6 +124,14 @@ export class FreeCellApp {
                 <button class="button button-quiet" id="edit-position" type="button">
                   <span class="button-icon">✎</span> Edit position
                 </button>
+                <div class="seed-deal">
+                  <label for="deal-seed">Microsoft deal #</label>
+                  <input id="deal-seed" type="number" min="1"
+                    max="${MICROSOFT_FREECELL_MAX_SEED}" step="1" inputmode="numeric"
+                    placeholder="e.g. 617" />
+                  <button class="button button-quiet seed-deal-button" id="deal-seed-button"
+                    type="button">Deal</button>
+                </div>
               </div>
               <div class="status-pill" id="game-status" data-tone="idle">
                 <span class="status-dot"></span>
@@ -305,6 +316,8 @@ export class FreeCellApp {
       stopButton: get<HTMLButtonElement>("#stop"),
       editorButton: get<HTMLButtonElement>("#edit-position"),
       newDealButton: get<HTMLButtonElement>("#new-deal"),
+      seedInput: get<HTMLInputElement>("#deal-seed"),
+      seedButton: get<HTMLButtonElement>("#deal-seed-button"),
       stepsSection: get<HTMLElement>("#solution-card"),
       stepsList: get<HTMLElement>("#steps-list"),
       playbackBar: get<HTMLElement>("#playback-bar"),
@@ -336,6 +349,13 @@ export class FreeCellApp {
 
   private bindEvents(): void {
     this.newDealButton.addEventListener("click", () => this.newDeal());
+    this.seedButton.addEventListener("click", () => this.dealMicrosoftSeed());
+    this.seedInput.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        this.dealMicrosoftSeed();
+      }
+    });
     this.editorButton.addEventListener("click", () => this.openEditor());
     this.solveButton.addEventListener("click", () => void this.solve());
     this.stopButton.addEventListener("click", () => this.solver.cancel());
@@ -384,6 +404,42 @@ export class FreeCellApp {
     this.updatePositionMeta();
     this.setStatus("idle", "Fresh deal ready");
     this.updateControls();
+  }
+
+  private dealMicrosoftSeed(): void {
+    const raw = this.seedInput.value.trim();
+    if (!/^\d+$/.test(raw)) {
+      this.setStatus("error", "Enter a whole-number Microsoft deal seed");
+      this.seedInput.focus();
+      return;
+    }
+    const seed = Number(raw);
+    if (seed < 1 || seed > MICROSOFT_FREECELL_MAX_SEED) {
+      this.setStatus(
+        "error",
+        `Microsoft deal seed must be from 1 to ${MICROSOFT_FREECELL_MAX_SEED}`,
+      );
+      this.seedInput.focus();
+      return;
+    }
+
+    try {
+      const state = GameState.fromMicrosoftDeal(seed);
+      this.stopEverything();
+      this.initialState = state;
+      this.currentState = state.clone();
+      this.clearSolution();
+      this.renderBoard();
+      this.updatePositionMeta();
+      this.setStatus("idle", `Microsoft deal #${seed} ready`);
+      this.updateControls();
+    } catch (error) {
+      this.setStatus(
+        "error",
+        error instanceof Error ? error.message : "Could not generate that deal.",
+      );
+      this.seedInput.focus();
+    }
   }
 
   private async solve(): Promise<void> {
@@ -942,6 +998,8 @@ export class FreeCellApp {
     this.solveButton.disabled = this.isSolving;
     this.stopButton.disabled = !this.isSolving;
     this.newDealButton.disabled = this.isSolving;
+    this.seedInput.disabled = this.isSolving;
+    this.seedButton.disabled = this.isSolving;
     this.editorButton.disabled = this.isSolving;
     this.threadSelect.disabled = this.isSolving;
     this.moveModeSelect.disabled = this.isSolving;

@@ -1,5 +1,6 @@
 import {
   CARD_COUNT,
+  microsoftFreeCellDeck,
   rankOf,
   shuffledDeck,
   suitOf,
@@ -57,6 +58,15 @@ export class GameState {
 
   static fromDeal(seed?: number): GameState {
     const deck = shuffledDeck(seed);
+    const columns = Array.from({ length: 8 }, () => [] as Card[]);
+    deck.forEach((card, index) => {
+      columns[index % 8].push(card);
+    });
+    return new GameState(columns, Array<Card | null>(4).fill(null), [0, 0, 0, 0]);
+  }
+
+  static fromMicrosoftDeal(seed: number): GameState {
+    const deck = microsoftFreeCellDeck(seed);
     const columns = Array.from({ length: 8 }, () => [] as Card[]);
     deck.forEach((card, index) => {
       columns[index % 8].push(card);

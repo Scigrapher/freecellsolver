@@ -3,7 +3,13 @@ import {
   BenchmarkAccumulator,
   type BenchmarkGameResult,
 } from "./benchmark";
-import { cardsFromText, parseCard, shuffledDeck } from "./cards";
+import {
+  cardsFromText,
+  cardCode,
+  microsoftFreeCellDeck,
+  parseCard,
+  shuffledDeck,
+} from "./cards";
 import {
   advanceFoundations,
   applyMove,
@@ -34,6 +40,47 @@ describe("card notation", () => {
     expect(parseCard("SA")).toBe(39);
     expect(parseCard("10D")).toBe(22);
     expect(cardsFromText("KC 3H\n10S")).toEqual([12, 28, 48]);
+  });
+});
+
+describe("Microsoft FreeCell deals", () => {
+  const deal1 = [
+    "JD 2D 9H JC 5D 7H 7C 5H",
+    "KD KC 9S 5S AD QC KH 3H",
+    "2S KS 9D QD JS AS AH 3C",
+    "4C 5C 10S QH 4H AC 4D 7S",
+    "3S 10D 4S 10H 8H 2C JH 7D",
+    "6D 8S 8D QS 6C 3D 8C 10C",
+    "6S 9C 2H 6H",
+  ];
+  const deal617 = [
+    "7D AD 5C 3S 5S 8C 2D AH",
+    "10D 7S QD AC 6D 8H AS KH",
+    "10H QC 3H 9D 6S 8D 3D 10C",
+    "KD 5H 9S 3C 8S 7H 4D JS",
+    "4C QS 9C 9H 7C 6H 2C 2S",
+    "4S 10S 2H 5D JC 6C JH QH",
+    "JD KS KC 4H",
+  ];
+
+  it.each([
+    [1, deal1],
+    [617, deal617],
+  ])("matches the published deal #%i", (seed, rows) => {
+    const rowCards = rows.map((row) => cardsFromText(row));
+    const expectedDeck = rowCards.flat().map(cardCode);
+    const expectedColumns = Array.from({ length: 8 }, (_, column) =>
+      rowCards
+        .map((cards) => cards[column])
+        .filter((card) => card !== undefined)
+        .map(cardCode),
+    );
+    const state = GameState.fromMicrosoftDeal(seed);
+
+    expect(microsoftFreeCellDeck(seed).map(cardCode)).toEqual(expectedDeck);
+    expect(state.columns.map((column) => column.map(cardCode))).toEqual(
+      expectedColumns,
+    );
   });
 });
 
