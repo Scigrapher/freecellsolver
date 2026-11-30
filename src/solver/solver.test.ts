@@ -360,15 +360,26 @@ describe("search", () => {
     const state = GameState.fromDeal(2);
     advanceFoundations(state);
     const progressStatesSeen: number[] = [];
+    const progressExpanded: number[] = [];
+    const progressGenerated: number[] = [];
     const result = solveFromState(state, {
       maxExpanded: 50_000,
       deadline: Date.now() + 5_000,
-      onProgress: (progress) => progressStatesSeen.push(progress.statesSeen),
+      onProgress: (progress) => {
+        progressExpanded.push(progress.expanded);
+        progressGenerated.push(progress.generated);
+        progressStatesSeen.push(progress.statesSeen);
+      },
     });
 
     expect(result.status).toBe("solved");
     expect(progressStatesSeen.length).toBeGreaterThan(0);
     expect(progressStatesSeen.every((count) => count > 0)).toBe(true);
+    expect(progressExpanded.every((count) => count > 0)).toBe(true);
+    expect(progressGenerated.every((count) => count > 0)).toBe(true);
+    expect(progressExpanded.at(-1)).toBeLessThanOrEqual(result.expanded);
+    expect(progressGenerated.at(-1)).toBeLessThanOrEqual(result.generated);
+    expect(progressExpanded.at(-1)).toBeGreaterThanOrEqual(256);
     expect(
       progressStatesSeen.every(
         (count, index) => index === 0 || count >= progressStatesSeen[index - 1],

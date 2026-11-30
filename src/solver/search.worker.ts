@@ -56,8 +56,8 @@ function runSearch(request: SolveWorkerRequest): void {
       onProgress: (progress) => {
         post({
           type: "progress",
-          expanded,
-          generated,
+          expanded: expanded + progress.expanded,
+          generated: generated + progress.generated,
           statesSeen: statesSeen + progress.statesSeen,
           frontier: progress.frontier,
           foundationCount: progress.foundationCount,

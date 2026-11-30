@@ -11,6 +11,7 @@ import type { HashBits } from "./zobrist";
 
 export interface SearchProgress {
   expanded: number;
+  generated: number;
   statesSeen: number;
   frontier: number;
   foundationCount: number;
@@ -464,6 +465,7 @@ export function solveFromState(
     if (expanded % 256 === 0) {
       options.onProgress?.({
         expanded,
+        generated,
         statesSeen: table.size,
         frontier: frontier.size,
         foundationCount: state.foundationCount,

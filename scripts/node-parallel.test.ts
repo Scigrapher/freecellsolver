@@ -3,7 +3,10 @@ import { cardsFromText } from "../src/solver/cards";
 import { applyMove } from "../src/solver/moves";
 import { solveFromState } from "../src/solver/search";
 import { GameState, type PositionSnapshot } from "../src/solver/state";
-import { solveWithThreads } from "./node-parallel";
+import {
+  solveWithThreads,
+  type NodeParallelProgress,
+} from "./node-parallel";
 
 describe("Node worker-thread search", () => {
   it("splits a deal across workers and returns a legal replay", async () => {
@@ -36,6 +39,25 @@ describe("Node worker-thread search", () => {
 
     expect(result.status).toBe("solved");
     expect(result.moves.length).toBeGreaterThan(0);
+  });
+
+  it("reports expansions while a worker branch is still running", async () => {
+    const state = GameState.fromDeal(1);
+    const progressSamples: NodeParallelProgress[] = [];
+    const result = await solveWithThreads(state.toSnapshot(), {
+      threads: 2,
+      optimal: true,
+      maxExpandedPerBranch: 1_000,
+      deadline: Date.now() + 5_000,
+      onProgress: (progress) => progressSamples.push(progress),
+    });
+
+    expect(result.status).toBe("limit");
+    expect(progressSamples.length).toBeGreaterThan(0);
+    expect(progressSamples.every((progress) => progress.expanded > 0)).toBe(true);
+    expect(progressSamples.every((progress) => progress.generated > 0)).toBe(true);
+    expect(progressSamples.at(-1)?.expanded).toBeLessThanOrEqual(result.expanded);
+    expect(progressSamples.at(-1)?.generated).toBeLessThanOrEqual(result.generated);
   });
 
   it("solves with a 128-bit hash across worker threads", async () => {
