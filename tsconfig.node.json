@@ -1,6 +1,8 @@
 {
   "compilerOptions": {
     "composite": true,
+    "target": "ES2022",
+    "lib": ["ES2022"],
     "skipLibCheck": true,
     "module": "ESNext",
     "moduleResolution": "Bundler",
@@ -9,5 +11,14 @@
     "noEmit": true,
     "types": ["node"]
   },
-  "include": ["vite.config.ts"]
+  "include": [
+    "vite.config.ts",
+    "scripts/**/*.ts",
+    "src/solver/benchmark.ts",
+    "src/solver/cards.ts",
+    "src/solver/moves.ts",
+    "src/solver/search.ts",
+    "src/solver/state.ts",
+    "src/solver/zobrist.ts"
+  ]
 }

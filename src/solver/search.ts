@@ -17,6 +17,7 @@ export interface SearchOptions {
   maxExpanded?: number;
   weight?: number;
   deadline?: number;
+  supermoves?: boolean;
   shouldStop?: () => boolean;
   onProgress?: (progress: SearchProgress) => void;
 }
@@ -26,6 +27,7 @@ export interface SearchResult {
   moves: Move[];
   expanded: number;
   generated: number;
+  statesSeen: number;
   frontier: number;
   elapsedMs: number;
 }
@@ -114,6 +116,7 @@ class TranspositionTable {
   private readonly keysLo: Uint32Array;
   private readonly keysHi: Uint32Array;
   private readonly costs: Uint32Array;
+  private count = 0;
 
   constructor(maxExpanded: number) {
     let capacity = 65_536;
@@ -127,6 +130,10 @@ class TranspositionTable {
     this.costs.fill(0xffffffff);
   }
 
+  get size(): number {
+    return this.count;
+  }
+
   tryInsert(hashLo: number, hashHi: number, cost: number): "stored" | "worse" | "full" {
     let slot =
       (hashLo ^ Math.imul(hashHi, 0x9e3779b1) ^ (hashLo >>> 16)) & this.mask;
@@ -137,6 +144,7 @@ class TranspositionTable {
         this.keysLo[slot] = hashLo;
         this.keysHi[slot] = hashHi;
         this.costs[slot] = cost;
+        this.count += 1;
         return "stored";
       }
       if (this.keysLo[slot] === hashLo && this.keysHi[slot] === hashHi) {
@@ -243,6 +251,7 @@ export function solveFromState(
       moves: [],
       expanded,
       generated,
+      statesSeen: table.size,
       frontier: 0,
       elapsedMs: now() - startedAt,
     };
@@ -260,6 +269,7 @@ export function solveFromState(
         moves: [],
         expanded,
         generated,
+        statesSeen: table.size,
         frontier: frontier.size,
         elapsedMs: now() - startedAt,
       };
@@ -280,6 +290,7 @@ export function solveFromState(
         moves: reconstructMoves(node),
         expanded,
         generated,
+        statesSeen: table.size,
         frontier: frontier.size,
         elapsedMs: now() - startedAt,
       };
@@ -289,7 +300,9 @@ export function solveFromState(
     node.state = null;
     expanded += 1;
 
-    for (const move of generateLegalMoves(state)) {
+    for (const move of generateLegalMoves(state, {
+      supermoves: options.supermoves,
+    })) {
       generated += 1;
       const childState = state.clone();
       applyMove(childState, move);
@@ -327,6 +340,7 @@ export function solveFromState(
           moves: reconstructMoves(child),
           expanded,
           generated,
+          statesSeen: table.size,
           frontier: frontier.size,
           elapsedMs: now() - startedAt,
         };
@@ -349,6 +363,7 @@ export function solveFromState(
     moves: [],
     expanded,
     generated,
+    statesSeen: table.size,
     frontier: 0,
     elapsedMs: now() - startedAt,
   };

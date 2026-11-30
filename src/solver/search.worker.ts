@@ -56,6 +56,7 @@ function runSearch(request: SolveWorkerRequest): void {
     const result = solveFromState(branchState, {
       maxExpanded: request.maxExpandedPerBranch,
       weight: request.weight,
+      supermoves: request.supermoves,
       deadline: request.deadline,
       shouldStop: () => cancelled,
       onProgress: (progress) => {

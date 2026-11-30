@@ -15,6 +15,7 @@ export interface SolveWorkerRequest {
   branchIndexes: number[];
   maxExpandedPerBranch: number;
   weight: number;
+  supermoves: boolean;
   deadline: number;
 }
 

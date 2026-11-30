@@ -1,4 +1,8 @@
 import { describe, expect, it } from "vitest";
+import {
+  BenchmarkAccumulator,
+  type BenchmarkGameResult,
+} from "./benchmark";
 import { cardsFromText, parseCard, shuffledDeck } from "./cards";
 import {
   advanceFoundations,
@@ -147,6 +151,44 @@ describe("FreeCell move rules", () => {
     expect(state.columns[1].slice(-3)).toEqual(cardsFromText("QS JH 10C"));
   });
 
+  it("can disable multi-card supermoves during move generation", () => {
+    const state = GameState.fromSnapshot(
+      snapshot(
+        [
+          cardsFromText("QS JH 10C"),
+          cardsFromText("KH"),
+          cardsFromText("KC QD"),
+          cardsFromText("KD QC"),
+          cardsFromText("KS QH"),
+          cardsFromText("JC 10D"),
+          cardsFromText("JD 10H"),
+          cardsFromText("JS 10S"),
+        ],
+        [null, null, null, null],
+        [9, 9, 9, 9],
+      ),
+    );
+
+    const withSupermoves = generateLegalMoves(state, { supermoves: true });
+    const withoutSupermoves = generateLegalMoves(state, { supermoves: false });
+
+    expect(
+      withSupermoves.some(
+        (move) =>
+          move.type === "tableau-to-tableau" &&
+          move.from === 0 &&
+          move.to === 1 &&
+          move.count === 3,
+      ),
+    ).toBe(true);
+    expect(
+      withoutSupermoves.every(
+        (move) =>
+          move.type !== "tableau-to-tableau" || move.count === 1,
+      ),
+    ).toBe(true);
+  });
+
   it("only generates moves accepted by the legality validator", () => {
     for (const seed of [2, 11, 42]) {
       const state = GameState.fromDeal(seed);
@@ -221,5 +263,95 @@ describe("search", () => {
       applyMove(replay, move);
     }
     expect(replay.isSolved()).toBe(true);
+  });
+});
+
+describe("headless benchmark statistics", () => {
+  it("accumulates percentages and solved-game averages", () => {
+    const accumulator = new BenchmarkAccumulator();
+    const results: BenchmarkGameResult[] = [
+      {
+        seed: 1,
+        outcome: "solvable",
+        withSupermoves: {
+          searchStatus: "solved",
+          moves: 73,
+          statesSeen: 1_000,
+          timeTakenMs: 10,
+        },
+        withoutSupermoves: {
+          searchStatus: "solved",
+          moves: 91,
+          statesSeen: 1_500,
+          timeTakenMs: 20,
+        },
+      },
+      {
+        seed: 2,
+        outcome: "solvable",
+        withSupermoves: {
+          searchStatus: "solved",
+          moves: 89,
+          statesSeen: 2_000,
+          timeTakenMs: 30,
+        },
+        withoutSupermoves: {
+          searchStatus: "solved",
+          moves: 101,
+          statesSeen: 2_500,
+          timeTakenMs: 40,
+        },
+      },
+      {
+        seed: 3,
+        outcome: "unbeatable",
+        withSupermoves: {
+          searchStatus: "exhausted",
+          moves: null,
+          statesSeen: 3_000,
+          timeTakenMs: 50,
+        },
+        withoutSupermoves: {
+          searchStatus: "exhausted",
+          moves: null,
+          statesSeen: 3_500,
+          timeTakenMs: 60,
+        },
+      },
+      {
+        seed: 4,
+        outcome: "unresolved",
+        withSupermoves: {
+          searchStatus: "limit",
+          moves: null,
+          statesSeen: 4_000,
+          timeTakenMs: 70,
+        },
+        withoutSupermoves: {
+          searchStatus: "limit",
+          moves: null,
+          statesSeen: 4_500,
+          timeTakenMs: 80,
+        },
+      },
+    ];
+    results.forEach((result) => accumulator.add(result));
+
+    const summary = accumulator.summary;
+    expect(summary.games).toBe(4);
+    expect(summary.solvable).toBe(2);
+    expect(summary.unbeatable).toBe(1);
+    expect(summary.unresolved).toBe(1);
+    expect(summary.solvablePercent).toBe(50);
+    expect(summary.unbeatablePercent).toBe(25);
+    expect(summary.unresolvedPercent).toBe(25);
+    expect(summary.averageStatesSeenWithSupermoves).toBe(2_500);
+    expect(summary.averageStatesSeenWithoutSupermoves).toBe(3_000);
+    expect(summary.averageSupermoveMoveCount).toBe(81);
+    expect(summary.averageSingleCardMoveCount).toBe(96);
+    expect(summary.averageSolveTimeWithSupermovesMs).toBe(20);
+    expect(summary.averageSolveTimeWithoutSupermovesMs).toBe(30);
+    expect(summary.averageAttemptTimeWithSupermovesMs).toBe(40);
+    expect(summary.averageAttemptTimeWithoutSupermovesMs).toBe(50);
   });
 });

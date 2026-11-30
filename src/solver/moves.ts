@@ -17,6 +17,10 @@ export type Move =
   | { type: "tableau-to-foundation"; from: number }
   | { type: "freecell-to-foundation"; from: number };
 
+export interface MoveGenerationOptions {
+  supermoves?: boolean;
+}
+
 export function maxMovableCards(state: GameState, destinationEmpty: boolean): number {
   const emptyColumns = Math.max(
     0,
@@ -190,8 +194,12 @@ function stackAppendDelta(column: readonly Card[], cards: readonly Card[]): Hash
   return { lo, hi };
 }
 
-export function generateLegalMoves(state: GameState): Move[] {
+export function generateLegalMoves(
+  state: GameState,
+  options: MoveGenerationOptions = {},
+): Move[] {
   const moves: Move[] = [];
+  const supermoves = options.supermoves ?? true;
 
   for (let column = 0; column < 8; column += 1) {
     const cards = state.columns[column];
@@ -228,10 +236,12 @@ export function generateLegalMoves(state: GameState): Move[] {
       const destinationTop = destination[destination.length - 1];
 
       let runStart = source.length - 1;
-      while (runStart > 0 && isDescendingAlternating(source[runStart - 1], source[runStart])) {
-        runStart -= 1;
+      if (supermoves) {
+        while (runStart > 0 && isDescendingAlternating(source[runStart - 1], source[runStart])) {
+          runStart -= 1;
+        }
       }
-      const maxCount = maxMovableCards(state, false);
+      const maxCount = supermoves ? maxMovableCards(state, false) : 1;
       for (let start = runStart; start < source.length; start += 1) {
         const count = source.length - start;
         if (
@@ -247,10 +257,12 @@ export function generateLegalMoves(state: GameState): Move[] {
     if (emptyColumns.length > 0) {
       const to = emptyColumns[0];
       let runStart = source.length - 1;
-      while (runStart > 0 && isDescendingAlternating(source[runStart - 1], source[runStart])) {
-        runStart -= 1;
+      if (supermoves) {
+        while (runStart > 0 && isDescendingAlternating(source[runStart - 1], source[runStart])) {
+          runStart -= 1;
+        }
       }
-      const maxCount = maxMovableCards(state, true);
+      const maxCount = supermoves ? maxMovableCards(state, true) : 1;
       for (let start = runStart; start < source.length; start += 1) {
         const count = source.length - start;
         if (count <= maxCount && count < source.length) {

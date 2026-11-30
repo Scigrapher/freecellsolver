@@ -34,6 +34,7 @@ export interface ParallelSolveOptions {
   threads?: number;
   maxExpandedPerBranch?: number;
   weight?: number;
+  supermoves?: boolean;
   timeLimitMs?: number;
   onProgress?: (progress: ParallelProgress) => void;
 }
@@ -63,6 +64,7 @@ export class ParallelSolver {
     const startedAt = Date.now();
     const maxExpanded = options.maxExpandedPerBranch ?? 400_000;
     const weight = options.weight ?? 1.28;
+    const supermoves = options.supermoves ?? true;
     const timeLimit = options.timeLimitMs ?? 180_000;
     const deadline = startedAt + timeLimit;
 
@@ -239,6 +241,7 @@ export class ParallelSolver {
           branchIndexes,
           maxExpandedPerBranch: maxExpanded,
           weight,
+          supermoves,
           deadline,
         };
         worker.postMessage(request);
