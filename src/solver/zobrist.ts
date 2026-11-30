@@ -4,14 +4,26 @@ const CARD_SLOTS = 52;
 const PARENT_SLOTS = 53;
 const EMPTY_PARENT = 52;
 
+export type HashBits = 64 | 128;
+
 export interface Hash64 {
   readonly lo: number;
   readonly hi: number;
 }
 
+export interface Hash128 extends Hash64 {
+  readonly lo2: number;
+  readonly hi2: number;
+}
+
 export interface MutableHash64 {
   lo: number;
   hi: number;
+}
+
+export interface MutableHash128 extends MutableHash64 {
+  lo2: number;
+  hi2: number;
 }
 
 function createRandom64(seed: number) {
@@ -41,8 +53,8 @@ class ZobristTables {
   readonly foundationLo = new Uint32Array(CARD_SLOTS);
   readonly foundationHi = new Uint32Array(CARD_SLOTS);
 
-  constructor() {
-    const next = createRandom64(0x4f524545);
+  constructor(seed: number) {
+    const next = createRandom64(seed);
 
     for (let card = 0; card < CARD_SLOTS; card += 1) {
       for (let parent = 0; parent < PARENT_SLOTS; parent += 1) {
@@ -85,7 +97,8 @@ class ZobristTables {
   }
 }
 
-export const ZOBRIST = new ZobristTables();
+export const ZOBRIST = new ZobristTables(0x4f524545);
+export const ZOBRIST_SECONDARY = new ZobristTables(0x48415348);
 
 export function emptyColumnHash(): Hash64 {
   return { lo: 0, hi: 0 };
@@ -103,6 +116,24 @@ export function columnHash(cards: readonly Card[]): Hash64 {
   }
 
   return { lo, hi };
+}
+
+export function columnHash128(cards: readonly Card[]): Hash128 {
+  let lo = 0;
+  let hi = 0;
+  let lo2 = 0;
+  let hi2 = 0;
+  let parent: Card | null = null;
+
+  for (const card of cards) {
+    lo = (lo ^ ZOBRIST.pairLoAt(card, parent)) >>> 0;
+    hi = (hi ^ ZOBRIST.pairHiAt(card, parent)) >>> 0;
+    lo2 = (lo2 ^ ZOBRIST_SECONDARY.pairLoAt(card, parent)) >>> 0;
+    hi2 = (hi2 ^ ZOBRIST_SECONDARY.pairHiAt(card, parent)) >>> 0;
+    parent = card;
+  }
+
+  return { lo, hi, lo2, hi2 };
 }
 
 export function xorHash(target: MutableHash64, key: Hash64): void {
@@ -125,4 +156,13 @@ export function subtractHash(target: MutableHash64, value: Hash64): void {
 
 export function hashKey(lo: number, hi: number): string {
   return `${lo.toString(16).padStart(8, "0")}${hi.toString(16).padStart(8, "0")}`;
+}
+
+export function hashKey128(
+  lo: number,
+  hi: number,
+  lo2: number,
+  hi2: number,
+): string {
+  return `${hashKey(lo, hi)}${hashKey(lo2, hi2)}`;
 }

@@ -5,6 +5,7 @@ import {
   type MoveMode,
   type MoveSelectionMode,
 } from "../src/solver/benchmark";
+import type { HashBits } from "../src/solver/zobrist";
 import { defaultThreadCount, type NodeParallelProgress } from "./node-parallel";
 import { solveRandomGameThreaded } from "./threaded-benchmark";
 
@@ -15,6 +16,7 @@ interface CliOptions {
   weight: number;
   optimal: boolean;
   moveMode: MoveSelectionMode;
+  hashBits: HashBits;
   seed: number;
   threads: number;
   refreshMs: number;
@@ -54,6 +56,7 @@ console.log(
     `max expansions/branch: ${formatExpansionLimit(options.maxExpanded)} | ` +
     `time limit/mode: ${formatDuration(options.timeLimitMs)} | ` +
     `search: ${options.optimal ? "optimal" : "weighted"} | ` +
+    `hash: ${options.hashBits}-bit | ` +
     `move modes: ${formatMoveMode(options.moveMode)} | ` +
     `base seed: ${options.seed}`,
 );
@@ -70,6 +73,7 @@ while (!skipping && (options.games === 0 || gameIndex < options.games)) {
     weight: options.weight,
     optimal: options.optimal,
     moveMode: options.moveMode,
+    hashBits: options.hashBits,
     timeLimitMs: options.timeLimitMs,
     shouldStop: () => skipping,
     onProgress: (progress, mode) => {
@@ -293,6 +297,7 @@ function parseArgs(args: string[]): CliOptions {
     weight: 1.28,
     optimal: false,
     moveMode: "both",
+    hashBits: 64,
     seed: randomSeed(),
     threads: defaultThreadCount(),
     refreshMs: 250,
@@ -325,6 +330,10 @@ function parseArgs(args: string[]): CliOptions {
         break;
       case "--move-mode":
         parsed.moveMode = parseMoveMode(value);
+        index += 1;
+        break;
+      case "--hash-bits":
+        parsed.hashBits = parseHashBits(value);
         index += 1;
         break;
       case "--seed":
@@ -403,6 +412,17 @@ function parseMoveMode(value: string | undefined): MoveSelectionMode {
   }
 }
 
+function parseHashBits(value: string | undefined): HashBits {
+  switch (value) {
+    case "64":
+      return 64;
+    case "128":
+      return 128;
+    default:
+      throw new Error("--hash-bits requires either 64 or 128.");
+  }
+}
+
 function printHelp(): void {
   console.log(`
 Usage: npm run benchmark -- [options]
@@ -418,6 +438,7 @@ Options:
   --time-limit-ms <ms>     Time limit per search mode; 0 disables it (default: 180000)
   --optimal                Prove a minimum-move solution (slower; ignores --weight)
   --move-mode <mode>       both, supermoves, or single-card (default: both)
+  --hash-bits <bits>       Zobrist hash width: 64 or 128 (default: 64)
   --weight <number>        Weighted A* heuristic weight (default: 1.28)
   --refresh-ms <ms>        Live terminal refresh interval (default: 250)
   --help, -h               Show this help

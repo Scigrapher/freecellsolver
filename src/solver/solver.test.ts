@@ -185,6 +185,26 @@ describe("Zobrist position identity", () => {
       );
     }
   });
+
+  it("keeps a 128-bit hash synchronized through a sequence of moves", () => {
+    const state = GameState.fromDeal(2026, 128);
+    advanceFoundations(state);
+    expect(state.hash).toHaveLength(32);
+    expect(state.hash).not.toBe(GameState.fromDeal(2026).hash);
+
+    for (let index = 0; index < 18; index += 1) {
+      const moves = generateLegalMoves(state);
+      if (moves.length === 0 || state.isSolved()) {
+        break;
+      }
+      applyMove(state, moves[0]);
+      advanceFoundations(state);
+      expect(
+        state.hash,
+        `after ${JSON.stringify(moves[0])}`,
+      ).toBe(GameState.fromSnapshot(state.toSnapshot(), 128).hash);
+    }
+  });
 });
 
 describe("FreeCell move rules", () => {
@@ -330,6 +350,55 @@ describe("search", () => {
 
     expect(result.status).toBe("solved");
     const replay = GameState.fromDeal(1);
+    for (const move of [...prefix, ...result.moves]) {
+      applyMove(replay, move);
+    }
+    expect(replay.isSolved()).toBe(true);
+  });
+
+  it("reports the number of visited states during search progress", () => {
+    const state = GameState.fromDeal(2);
+    advanceFoundations(state);
+    const progressStatesSeen: number[] = [];
+    const result = solveFromState(state, {
+      maxExpanded: 50_000,
+      deadline: Date.now() + 5_000,
+      onProgress: (progress) => progressStatesSeen.push(progress.statesSeen),
+    });
+
+    expect(result.status).toBe("solved");
+    expect(progressStatesSeen.length).toBeGreaterThan(0);
+    expect(progressStatesSeen.every((count) => count > 0)).toBe(true);
+    expect(
+      progressStatesSeen.every(
+        (count, index) => index === 0 || count >= progressStatesSeen[index - 1],
+      ),
+    ).toBe(true);
+    expect(progressStatesSeen.at(-1)).toBeLessThanOrEqual(result.statesSeen);
+  });
+
+  it("solves a complete generated deal with a 128-bit hash", () => {
+    const baseline = GameState.fromDeal(1);
+    const baselinePrefix = advanceFoundations(baseline);
+    const baselineResult = solveFromState(baseline, {
+      maxExpanded: 50_000,
+      deadline: Date.now() + 5_000,
+    });
+
+    const state = GameState.fromDeal(1, 128);
+    const prefix = advanceFoundations(state);
+    const result = solveFromState(state, {
+      maxExpanded: 50_000,
+      deadline: Date.now() + 5_000,
+    });
+
+    expect(result.status).toBe("solved");
+    expect(result.expanded).toBe(baselineResult.expanded);
+    expect(result.statesSeen).toBe(baselineResult.statesSeen);
+    expect(prefix.length + result.moves.length).toBe(
+      baselinePrefix.length + baselineResult.moves.length,
+    );
+    const replay = GameState.fromDeal(1, 128);
     for (const move of [...prefix, ...result.moves]) {
       applyMove(replay, move);
     }

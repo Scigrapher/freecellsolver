@@ -7,9 +7,11 @@ import {
   type Move,
 } from "./moves";
 import type { GameState } from "./state";
+import type { HashBits } from "./zobrist";
 
 export interface SearchProgress {
   expanded: number;
+  statesSeen: number;
   frontier: number;
   foundationCount: number;
 }
@@ -45,6 +47,8 @@ interface SearchNode {
   f: number;
   hashLo: number;
   hashHi: number;
+  hashLo2: number;
+  hashHi2: number;
   sequence: number;
 }
 
@@ -116,14 +120,18 @@ function isBetter(a: SearchNode, b: SearchNode): boolean {
 }
 
 class TranspositionTable {
+  private readonly hashBits: HashBits;
   private mask: number;
   private keysLo: Uint32Array;
   private keysHi: Uint32Array;
+  private keysLo2: Uint32Array;
+  private keysHi2: Uint32Array;
   private costs: Uint32Array;
   private readonly maxCapacity: number;
   private count = 0;
 
-  constructor(maxExpanded: number) {
+  constructor(maxExpanded: number, hashBits: HashBits) {
+    this.hashBits = hashBits;
     let maxCapacity = 65_536;
     while (maxCapacity < maxExpanded * 2 && maxCapacity < 2_097_152) {
       maxCapacity *= 2;
@@ -133,6 +141,8 @@ class TranspositionTable {
     this.mask = capacity - 1;
     this.keysLo = new Uint32Array(capacity);
     this.keysHi = new Uint32Array(capacity);
+    this.keysLo2 = new Uint32Array(hashBits === 128 ? capacity : 0);
+    this.keysHi2 = new Uint32Array(hashBits === 128 ? capacity : 0);
     this.costs = new Uint32Array(capacity);
   }
 
@@ -140,7 +150,13 @@ class TranspositionTable {
     return this.count;
   }
 
-  tryInsert(hashLo: number, hashHi: number, cost: number): "stored" | "worse" | "full" {
+  tryInsert(
+    hashLo: number,
+    hashHi: number,
+    hashLo2: number,
+    hashHi2: number,
+    cost: number,
+  ): "stored" | "worse" | "full" {
     let slot =
       (hashLo ^ Math.imul(hashHi, 0x9e3779b1) ^ (hashLo >>> 16)) & this.mask;
 
@@ -151,15 +167,24 @@ class TranspositionTable {
           (this.count + 1) * 10 > this.keysLo.length * 7 &&
           this.grow()
         ) {
-          return this.tryInsert(hashLo, hashHi, cost);
+          return this.tryInsert(hashLo, hashHi, hashLo2, hashHi2, cost);
         }
         this.keysLo[slot] = hashLo;
         this.keysHi[slot] = hashHi;
+        if (this.hashBits === 128) {
+          this.keysLo2[slot] = hashLo2;
+          this.keysHi2[slot] = hashHi2;
+        }
         this.costs[slot] = cost + 1;
         this.count += 1;
         return "stored";
       }
-      if (this.keysLo[slot] === hashLo && this.keysHi[slot] === hashHi) {
+      if (
+        this.keysLo[slot] === hashLo &&
+        this.keysHi[slot] === hashHi &&
+        (this.hashBits === 64 ||
+          (this.keysLo2[slot] === hashLo2 && this.keysHi2[slot] === hashHi2))
+      ) {
         if (cost + 1 < storedCost) {
           this.costs[slot] = cost + 1;
           return "stored";
@@ -170,12 +195,17 @@ class TranspositionTable {
     }
 
     if (this.grow()) {
-      return this.tryInsert(hashLo, hashHi, cost);
+      return this.tryInsert(hashLo, hashHi, hashLo2, hashHi2, cost);
     }
     return "full";
   }
 
-  bestCost(hashLo: number, hashHi: number): number | undefined {
+  bestCost(
+    hashLo: number,
+    hashHi: number,
+    hashLo2: number,
+    hashHi2: number,
+  ): number | undefined {
     let slot =
       (hashLo ^ Math.imul(hashHi, 0x9e3779b1) ^ (hashLo >>> 16)) & this.mask;
 
@@ -184,7 +214,12 @@ class TranspositionTable {
       if (storedCost === 0) {
         return undefined;
       }
-      if (this.keysLo[slot] === hashLo && this.keysHi[slot] === hashHi) {
+      if (
+        this.keysLo[slot] === hashLo &&
+        this.keysHi[slot] === hashHi &&
+        (this.hashBits === 64 ||
+          (this.keysLo2[slot] === hashLo2 && this.keysHi2[slot] === hashHi2))
+      ) {
         return storedCost - 1;
       }
       slot = (slot + 1) & this.mask;
@@ -199,11 +234,15 @@ class TranspositionTable {
 
     const oldLo = this.keysLo;
     const oldHi = this.keysHi;
+    const oldLo2 = this.keysLo2;
+    const oldHi2 = this.keysHi2;
     const oldCosts = this.costs;
     const capacity = Math.min(this.keysLo.length * 2, this.maxCapacity);
     this.mask = capacity - 1;
     this.keysLo = new Uint32Array(capacity);
     this.keysHi = new Uint32Array(capacity);
+    this.keysLo2 = new Uint32Array(this.hashBits === 128 ? capacity : 0);
+    this.keysHi2 = new Uint32Array(this.hashBits === 128 ? capacity : 0);
     this.costs = new Uint32Array(capacity);
     this.count = 0;
 
@@ -220,6 +259,10 @@ class TranspositionTable {
       }
       this.keysLo[slot] = oldLo[index];
       this.keysHi[slot] = oldHi[index];
+      if (this.hashBits === 128) {
+        this.keysLo2[slot] = oldLo2[index];
+        this.keysHi2[slot] = oldHi2[index];
+      }
       this.costs[slot] = cost;
       this.count += 1;
     }
@@ -281,7 +324,8 @@ export function solveFromState(
   const weight = optimal ? 1 : options.weight ?? 1.28;
   const heuristicForState = optimal ? remainingCardHeuristic : heuristic;
   const deadline = options.deadline ?? Number.POSITIVE_INFINITY;
-  const table = new TranspositionTable(maxExpanded);
+  const hashBits = initialState.hashBits;
+  const table = new TranspositionTable(maxExpanded, hashBits);
   const frontier = new BinaryHeap();
   let expanded = 0;
   let generated = 0;
@@ -298,9 +342,11 @@ export function solveFromState(
     f: initialH * weight,
     hashLo: initialState.hashLo,
     hashHi: initialState.hashHi,
+    hashLo2: initialState.hashLo2,
+    hashHi2: initialState.hashHi2,
     sequence: sequence++,
   };
-  table.tryInsert(root.hashLo, root.hashHi, 0);
+  table.tryInsert(root.hashLo, root.hashHi, root.hashLo2, root.hashHi2, 0);
   frontier.push(root);
 
   if (initialState.isSolved()) {
@@ -337,7 +383,12 @@ export function solveFromState(
     if (!node || node.state === null) {
       continue;
     }
-    const bestKnownCost = table.bestCost(node.hashLo, node.hashHi);
+    const bestKnownCost = table.bestCost(
+      node.hashLo,
+      node.hashHi,
+      node.hashLo2,
+      node.hashHi2,
+    );
     if (bestKnownCost !== undefined && bestKnownCost < node.g) {
       node.state = null;
       continue;
@@ -368,7 +419,9 @@ export function solveFromState(
       const g = node.g + 1 + foundationMoveCount;
       const hashLo = childState.hashLo;
       const hashHi = childState.hashHi;
-      const insertion = table.tryInsert(hashLo, hashHi, g);
+      const hashLo2 = childState.hashLo2;
+      const hashHi2 = childState.hashHi2;
+      const insertion = table.tryInsert(hashLo, hashHi, hashLo2, hashHi2, g);
 
       if (insertion === "full") {
         tableFull = true;
@@ -388,6 +441,8 @@ export function solveFromState(
         f: g + h * weight,
         hashLo,
         hashHi,
+        hashLo2,
+        hashHi2,
         sequence: sequence++,
       };
 
@@ -409,6 +464,7 @@ export function solveFromState(
     if (expanded % 256 === 0) {
       options.onProgress?.({
         expanded,
+        statesSeen: table.size,
         frontier: frontier.size,
         foundationCount: state.foundationCount,
       });

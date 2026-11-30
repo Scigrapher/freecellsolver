@@ -8,6 +8,7 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "benchmark": "tsx scripts/benchmark.ts",
+    "benchmark:hash": "tsx scripts/hash-benchmark.ts",
     "test": "vitest run",
     "test:watch": "vitest",
     "check": "tsc -b"

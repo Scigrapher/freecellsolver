@@ -38,6 +38,20 @@ describe("Node worker-thread search", () => {
     expect(result.moves.length).toBeGreaterThan(0);
   });
 
+  it("solves with a 128-bit hash across worker threads", async () => {
+    const state = GameState.fromSnapshot(endgameSnapshot());
+    const result = await solveWithThreads(state.toSnapshot(), {
+      threads: 2,
+      optimal: true,
+      maxExpandedPerBranch: 20_000,
+      deadline: Date.now() + 5_000,
+      hashBits: 128,
+    });
+
+    expect(result.status).toBe("solved");
+    expect(result.moves.length).toBeGreaterThan(0);
+  });
+
   it("matches a single global optimal search across threaded root branches", async () => {
     const state = GameState.fromSnapshot(endgameSnapshot());
     const global = solveFromState(state.clone(), {

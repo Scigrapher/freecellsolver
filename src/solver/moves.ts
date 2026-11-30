@@ -8,7 +8,11 @@ import {
   cardCanEnterFoundation,
   type GameState,
 } from "./state";
-import { ZOBRIST, type MutableHash64 } from "./zobrist";
+import {
+  ZOBRIST,
+  ZOBRIST_SECONDARY,
+  type MutableHash128,
+} from "./zobrist";
 
 export type Move =
   | { type: "tableau-to-tableau"; from: number; to: number; count: number }
@@ -21,8 +25,8 @@ export interface MoveGenerationOptions {
   supermoves?: boolean;
 }
 
-const sourceHashDelta: MutableHash64 = { lo: 0, hi: 0 };
-const destinationHashDelta: MutableHash64 = { lo: 0, hi: 0 };
+const sourceHashDelta: MutableHash128 = { lo: 0, hi: 0, lo2: 0, hi2: 0 };
+const destinationHashDelta: MutableHash128 = { lo: 0, hi: 0, lo2: 0, hi2: 0 };
 
 export function maxMovableCards(state: GameState, destinationEmpty: boolean): number {
   const emptyColumns = Math.max(
@@ -135,19 +139,24 @@ export function applyKnownLegalMove(state: GameState, move: Move): Card[] {
       const sourceWillBeEmpty = source.length === move.count;
       const start = source.length - move.count;
       const movedPreview = source.slice(start);
-      stackRemovalDelta(source, start, sourceHashDelta);
-      stackAppendDelta(destination, movedPreview, destinationHashDelta);
+      const includeSecond = state.hashBits === 128;
+      stackRemovalDelta(source, start, sourceHashDelta, includeSecond);
+      stackAppendDelta(destination, movedPreview, destinationHashDelta, includeSecond);
       const moved = source.splice(source.length - move.count, move.count);
       destination.push(...moved);
       state.applyColumnHashDelta(
         move.from,
         sourceHashDelta.lo,
         sourceHashDelta.hi,
+        sourceHashDelta.lo2,
+        sourceHashDelta.hi2,
       );
       state.applyColumnHashDelta(
         move.to,
         destinationHashDelta.lo,
         destinationHashDelta.hi,
+        destinationHashDelta.lo2,
+        destinationHashDelta.hi2,
       );
       if (sourceWillBeEmpty) {
         state.adjustEmptyColumnCount(1);
@@ -160,13 +169,20 @@ export function applyKnownLegalMove(state: GameState, move: Move): Card[] {
     case "tableau-to-freecell": {
       const column = state.columns[move.from];
       const columnWillBeEmpty = column.length === 1;
-      stackRemovalDelta(column, column.length - 1, sourceHashDelta);
+      stackRemovalDelta(
+        column,
+        column.length - 1,
+        sourceHashDelta,
+        state.hashBits === 128,
+      );
       const card = state.columns[move.from].pop() as Card;
       state.freeCells[move.to] = card;
       state.applyColumnHashDelta(
         move.from,
         sourceHashDelta.lo,
         sourceHashDelta.hi,
+        sourceHashDelta.lo2,
+        sourceHashDelta.hi2,
       );
       state.toggleFreeCellHash(card);
       if (columnWillBeEmpty) {
@@ -182,6 +198,7 @@ export function applyKnownLegalMove(state: GameState, move: Move): Card[] {
         state.columns[move.to],
         [card],
         destinationHashDelta,
+        state.hashBits === 128,
       );
       state.freeCells[move.from] = null;
       state.columns[move.to].push(card);
@@ -190,6 +207,8 @@ export function applyKnownLegalMove(state: GameState, move: Move): Card[] {
         move.to,
         destinationHashDelta.lo,
         destinationHashDelta.hi,
+        destinationHashDelta.lo2,
+        destinationHashDelta.hi2,
       );
       state.adjustOccupiedFreeCellCount(-1);
       if (destinationWasEmpty) {
@@ -200,13 +219,20 @@ export function applyKnownLegalMove(state: GameState, move: Move): Card[] {
     case "tableau-to-foundation": {
       const column = state.columns[move.from];
       const columnWillBeEmpty = column.length === 1;
-      stackRemovalDelta(column, column.length - 1, sourceHashDelta);
+      stackRemovalDelta(
+        column,
+        column.length - 1,
+        sourceHashDelta,
+        state.hashBits === 128,
+      );
       const card = state.columns[move.from].pop() as Card;
       state.foundations[suitOf(card)] += 1;
       state.applyColumnHashDelta(
         move.from,
         sourceHashDelta.lo,
         sourceHashDelta.hi,
+        sourceHashDelta.lo2,
+        sourceHashDelta.hi2,
       );
       state.toggleFoundationHash(card);
       if (columnWillBeEmpty) {
@@ -231,34 +257,52 @@ export function applyKnownLegalMove(state: GameState, move: Move): Card[] {
 function stackRemovalDelta(
   column: readonly Card[],
   start: number,
-  target: MutableHash64,
+  target: MutableHash128,
+  includeSecond: boolean,
 ): void {
   let lo = 0;
   let hi = 0;
+  let lo2 = 0;
+  let hi2 = 0;
   for (let index = start; index < column.length; index += 1) {
     const below = index > 0 ? column[index - 1] : null;
     lo = (lo ^ ZOBRIST.pairLoAt(column[index], below)) >>> 0;
     hi = (hi ^ ZOBRIST.pairHiAt(column[index], below)) >>> 0;
+    if (includeSecond) {
+      lo2 = (lo2 ^ ZOBRIST_SECONDARY.pairLoAt(column[index], below)) >>> 0;
+      hi2 = (hi2 ^ ZOBRIST_SECONDARY.pairHiAt(column[index], below)) >>> 0;
+    }
   }
   target.lo = lo;
   target.hi = hi;
+  target.lo2 = lo2;
+  target.hi2 = hi2;
 }
 
 function stackAppendDelta(
   column: readonly Card[],
   cards: readonly Card[],
-  target: MutableHash64,
+  target: MutableHash128,
+  includeSecond: boolean,
 ): void {
   let lo = 0;
   let hi = 0;
+  let lo2 = 0;
+  let hi2 = 0;
   let below = column.length > 0 ? column[column.length - 1] : null;
   for (const card of cards) {
     lo = (lo ^ ZOBRIST.pairLoAt(card, below)) >>> 0;
     hi = (hi ^ ZOBRIST.pairHiAt(card, below)) >>> 0;
+    if (includeSecond) {
+      lo2 = (lo2 ^ ZOBRIST_SECONDARY.pairLoAt(card, below)) >>> 0;
+      hi2 = (hi2 ^ ZOBRIST_SECONDARY.pairHiAt(card, below)) >>> 0;
+    }
     below = card;
   }
   target.lo = lo;
   target.hi = hi;
+  target.lo2 = lo2;
+  target.hi2 = hi2;
 }
 
 export function generateLegalMoves(

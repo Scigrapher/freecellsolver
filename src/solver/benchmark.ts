@@ -5,6 +5,7 @@ import {
   type SearchProgress,
 } from "./search";
 import { GameState } from "./state";
+import type { HashBits } from "./zobrist";
 
 export type GameOutcome = "solvable" | "unbeatable" | "unresolved";
 export type MoveMode = "with-supermoves" | "without-supermoves";
@@ -57,6 +58,7 @@ export interface BenchmarkGameOptions extends Omit<
   "supermoves" | "onProgress"
 > {
   moveMode?: MoveSelectionMode;
+  hashBits?: HashBits;
   onProgress?: (progress: SearchProgress, mode: MoveMode) => void;
 }
 
@@ -187,7 +189,7 @@ function runDeal(
   options: BenchmarkGameOptions,
 ): BenchmarkRunResult {
   const startedAt = now();
-  const state = GameState.fromDeal(seed);
+  const state = GameState.fromDeal(seed, options.hashBits);
   const prefixMoves = advanceFoundations(state);
   const mode: MoveMode = supermoves
     ? "with-supermoves"

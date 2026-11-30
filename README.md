@@ -61,6 +61,13 @@ npm run benchmark -- --games 10 --threads 8 --optimal
 
 Use `npm run benchmark -- --help` for search-limit and output options.
 Set `--max-expanded 0` or `--time-limit-ms 0` to disable that limit.
+Use `--hash-bits 64` or `--hash-bits 128` to choose the position-key width.
+
+For a controlled single-thread comparison that alternates hash-width order:
+
+```powershell
+npm run benchmark:hash -- --games 100 --rounds 3 --seed 12345
+```
 
 The browser UI exposes the same mode with the **Optimal solution** checkbox.
 Optimal mode uses unweighted A* with an admissible lower bound and waits for
@@ -93,6 +100,7 @@ Benchmark definitions:
 - Enter a Microsoft Solitaire deal seed in the toolbar to reproduce numbered Microsoft FreeCell deals.
 - Solve the position currently shown on the board, including a partially replayed solution.
 - Work offline after the production app has been loaded once; the app shell, fonts, and search worker are cached locally.
+- Choose a 64-bit position hash for speed or a 128-bit hash for lower collision risk.
 - Treat legal multi-card alternating-color runs as one supermove and prioritize longer stack moves during move generation.
 - Use a weighted A* search with a compact custom transposition table, automatic safe foundation moves, and symmetry reductions for interchangeable empty columns and free cells.
 - Optionally use unweighted A* with an admissible lower bound to prove minimum-move solutions across every root branch.
@@ -208,7 +216,7 @@ The main improvements are:
 
 - State clones copy the already-maintained incremental hashes instead of rebuilding every Zobrist hash and then overwriting it.
 - Empty-column, free-cell, and foundation counts are cached and updated incrementally.
-- Move hashing uses reusable 64-bit delta storage rather than allocating temporary hash objects.
+- Move hashing uses reusable delta storage rather than allocating temporary hash objects.
 - The transposition table starts small and grows geometrically instead of eagerly reserving up to 12 MB per search branch.
 - The search applies generator-produced moves through a known-legal fast path, avoiding a second full legality check.
 - Automatic foundation moves are reconstructed once when the goal is reached instead of being stored on every frontier node.
@@ -217,6 +225,36 @@ The main improvements are:
 These changes preserve move legality, hashing behavior, search limits, and the
 exact single-thread search path. They primarily reduce allocation, garbage
 collection, and transposition-table initialization overhead.
+
+### 64-bit versus 128-bit hash
+
+The controlled hash benchmark ran 100 fixed-seed deals for three rounds per
+width with single-threaded, unlimited supermove searches. Both widths solved
+all 300 runs and produced identical average expansions, transposition states,
+and move counts.
+
+| Hash width | Total solve time | Average per game | Median per game |
+| --- | ---: | ---: | ---: |
+| 64-bit | 33.00 s | 110.01 ms | 3.33 ms |
+| 128-bit | 36.32 s | 121.07 ms | 3.44 ms |
+
+The 128-bit path was **10.1% slower overall** and 3.3% slower at the median.
+Initial state hash construction was 10.6% slower, but both values were below
+0.05 ms. A 100-deal, one-worker end-to-end benchmark was 4.9% slower with
+128-bit hashes (182 ms versus 191 ms average solve time); with eight workers the
+difference was below the displayed timing resolution.
+
+The cost comes from maintaining and comparing a second independent 64-bit
+Zobrist lane. At the common one-million-slot transposition-table cap, key
+storage increases from 8 MB to 16 MB; including costs, the table increases
+from about 12 MB to 20 MB (67% more memory).
+
+For a typical 10,000-state search, a random 64-bit key has roughly a
+`2.8 x 10^-12` chance of any pair colliding. Across the 300 benchmark runs the
+combined chance was still below `10^-9`. A 128-bit key makes that probability
+negligible but did not improve any observed solve. The default therefore
+remains 64-bit for speed; 128-bit is available in the CLI and browser settings
+for large or collision-sensitive searches.
 
 ## Position hash
 
@@ -229,6 +267,10 @@ Each feature has a deterministic random 64-bit Zobrist key:
 A tableau column's hash is the XOR of its bottom-to-top pair keys. Column hashes are combined with modular 64-bit addition, then XORed with free-cell and foundation keys. This makes column transpositions produce the same ID while avoiding cancellation if two identical column hashes occur. Free cells are intentionally slot-independent because swapping two free cells does not change the game state.
 
 During a move, only the affected columns, free cells, and foundation entries are updated. The state hash is not rebuilt from all 52 cards, and a cloned search state copies the incremental hash values.
+
+In 128-bit mode, a second independently seeded 64-bit Zobrist table is updated
+alongside the primary key. The transposition table compares all four 32-bit
+words before treating two positions as identical.
 
 ## Search notes
 

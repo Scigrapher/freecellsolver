@@ -7,6 +7,7 @@ import {
 } from "../src/solver/moves";
 import type { SearchProgress } from "../src/solver/search";
 import { GameState, type PositionSnapshot } from "../src/solver/state";
+import type { HashBits } from "../src/solver/zobrist";
 import type {
   ThreadResponse,
   ThreadSolveRequest,
@@ -21,6 +22,7 @@ export interface NodeParallelOptions {
   deadline?: number;
   supermoves?: boolean;
   shouldStop?: () => boolean;
+  hashBits?: HashBits;
   onProgress?: (progress: NodeParallelProgress) => void;
 }
 
@@ -61,7 +63,8 @@ export async function solveWithThreads(
   options: NodeParallelOptions = {},
 ): Promise<NodeParallelResult> {
   const startedAt = now();
-  const prepared = GameState.fromSnapshot(snapshot);
+  const hashBits = options.hashBits ?? 64;
+  const prepared = GameState.fromSnapshot(snapshot, hashBits);
   const prefixMoves = advanceFoundations(prepared);
   const deadline = options.deadline ?? Number.POSITIVE_INFINITY;
   const maxExpandedPerBranch = options.maxExpandedPerBranch ?? 500_000;
@@ -178,6 +181,7 @@ export async function solveWithThreads(
         optimal,
         deadline,
         supermoves,
+        hashBits,
       };
       const worker = new Worker(
         new URL("./thread-search.worker.ts", import.meta.url),

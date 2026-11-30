@@ -25,24 +25,15 @@ self.onmessage = (event: MessageEvent<SolveWorkerRequest>) => {
 };
 
 function runSearch(request: SolveWorkerRequest): void {
-  const start = GameState.fromSnapshot(request.start);
+  const start = GameState.fromSnapshot(request.start, request.hashBits);
   let expanded = 0;
   let generated = 0;
+  let statesSeen = 0;
   let branchesCompleted = 0;
   let hitLimit = false;
   let bestMoves: Move[] | null = null;
   let bestMoveCount = Number.POSITIVE_INFINITY;
   const startedAt = Date.now();
-
-  const emitProgress = (frontier: number, foundationCount: number) => {
-    post({
-      type: "progress",
-      expanded,
-      generated,
-      frontier,
-      foundationCount,
-    });
-  };
 
   for (const branchIndex of request.branchIndexes) {
     if (cancelled || Date.now() >= request.deadline) {
@@ -63,12 +54,20 @@ function runSearch(request: SolveWorkerRequest): void {
       deadline: request.deadline,
       shouldStop: () => cancelled,
       onProgress: (progress) => {
-        emitProgress(progress.frontier, progress.foundationCount);
+        post({
+          type: "progress",
+          expanded,
+          generated,
+          statesSeen: statesSeen + progress.statesSeen,
+          frontier: progress.frontier,
+          foundationCount: progress.foundationCount,
+        });
       },
     });
 
     expanded += result.expanded;
     generated += result.generated;
+    statesSeen += result.statesSeen;
     branchesCompleted += 1;
 
     if (result.status === "solved") {
@@ -86,6 +85,7 @@ function runSearch(request: SolveWorkerRequest): void {
         stats: {
           expanded,
           generated,
+          statesSeen,
           frontier: result.frontier,
           elapsedMs: Date.now() - startedAt,
         },
@@ -109,6 +109,7 @@ function runSearch(request: SolveWorkerRequest): void {
       stats: {
         expanded,
         generated,
+        statesSeen,
         frontier: 0,
         elapsedMs: Date.now() - startedAt,
       },
@@ -123,6 +124,7 @@ function runSearch(request: SolveWorkerRequest): void {
     stats: {
       expanded,
       generated,
+      statesSeen,
       frontier: 0,
       elapsedMs: Date.now() - startedAt,
     },

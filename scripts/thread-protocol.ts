@@ -1,5 +1,6 @@
 import type { Move } from "../src/solver/moves";
 import type { PositionSnapshot } from "../src/solver/state";
+import type { HashBits } from "../src/solver/zobrist";
 
 export interface ThreadSolveRequest {
   start: PositionSnapshot;
@@ -10,6 +11,7 @@ export interface ThreadSolveRequest {
   optimal: boolean;
   deadline: number;
   supermoves: boolean;
+  hashBits: HashBits;
 }
 
 export interface ThreadSearchStats {

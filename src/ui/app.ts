@@ -15,6 +15,7 @@ import {
   type ParallelSolveResult,
 } from "../solver/parallel";
 import { GameState, type PositionSnapshot } from "../solver/state";
+import type { HashBits } from "../solver/zobrist";
 import { buildTimeline, type TimelineStep } from "./timeline";
 
 type StatusTone = "idle" | "working" | "success" | "warning" | "error";
@@ -30,6 +31,7 @@ interface EditorDragSource {
 interface SolverSettings {
   threads: number;
   modes: boolean[];
+  hashBits: HashBits;
   optimal: boolean;
   maxExpandedPerBranch: number;
   timeLimitMs: number;
@@ -73,6 +75,7 @@ export class FreeCellApp {
   private readonly resetButton!: HTMLButtonElement;
   private readonly speedSelect!: HTMLSelectElement;
   private readonly threadSelect!: HTMLSelectElement;
+  private readonly hashBitsSelect!: HTMLSelectElement;
   private readonly moveModeSelect!: HTMLSelectElement;
   private readonly optimalCheckbox!: HTMLInputElement;
   private readonly maxExpandedInput!: HTMLInputElement;
@@ -197,6 +200,7 @@ export class FreeCellApp {
               </div>
 
               <div class="search-stats" id="search-stats" hidden>
+                <div><span data-stat="statesSeen">0</span><small>states visited</small></div>
                 <div><span data-stat="expanded">0</span><small>states expanded</small></div>
                 <div><span data-stat="generated">0</span><small>branches tested</small></div>
                 <div><span data-stat="workers">0</span><small>worker threads</small></div>
@@ -300,6 +304,15 @@ export class FreeCellApp {
               <small>Maximum worker threads used per solution.</small>
             </label>
 
+            <label class="settings-field" for="hash-bits">
+              <span>Position hash width</span>
+              <select id="hash-bits">
+                <option value="64" selected>64-bit (faster)</option>
+                <option value="128">128-bit (lower collision risk)</option>
+              </select>
+              <small>128-bit uses a second independent Zobrist lane.</small>
+            </label>
+
             <label class="settings-field" for="move-mode">
               <span>Move modes</span>
               <select id="move-mode">
@@ -376,6 +389,7 @@ export class FreeCellApp {
       resetButton: get<HTMLButtonElement>("#reset-playback"),
       speedSelect: get<HTMLSelectElement>("#playback-speed"),
       threadSelect: get<HTMLSelectElement>("#thread-count"),
+      hashBitsSelect: get<HTMLSelectElement>("#hash-bits"),
       moveModeSelect: get<HTMLSelectElement>("#move-mode"),
       optimalCheckbox: get<HTMLInputElement>("#optimal-solution"),
       maxExpandedInput: get<HTMLInputElement>("#max-expanded"),
@@ -511,6 +525,7 @@ export class FreeCellApp {
         ? navigator.hardwareConcurrency
         : 4;
     this.threadSelect.value = String(Math.max(1, Math.min(4, hardwareThreads)));
+    this.hashBitsSelect.value = "64";
     this.moveModeSelect.value = "both";
     this.optimalCheckbox.checked = false;
     this.maxExpandedInput.value = "400000";
@@ -545,11 +560,14 @@ export class FreeCellApp {
       throw new Error("Heuristic weight must be greater than zero.");
     }
     const moveMode = this.moveModeSelect.value as MoveSelectionMode;
+    const hashBits: HashBits =
+      this.hashBitsSelect.value === "128" ? 128 : 64;
     return {
       threads: Math.max(1, Number(this.threadSelect.value)),
       modes: moveMode === "both"
         ? [true, false]
         : [moveMode === "supermoves"],
+      hashBits,
       optimal: this.optimalCheckbox.checked,
       maxExpandedPerBranch,
       timeLimitMs,
@@ -598,6 +616,9 @@ export class FreeCellApp {
 
     try {
       const runs: ModeSolveRun[] = [];
+      let expandedBeforeMode = 0;
+      let generatedBeforeMode = 0;
+      let statesSeenBeforeMode = 0;
       for (const supermoves of modes) {
         const result = await this.solver.solve(solveStartState.toSnapshot(), {
           threads: settings.threads,
@@ -606,7 +627,14 @@ export class FreeCellApp {
           weight: settings.weight,
           optimal,
           supermoves,
-          onProgress: (progress) => this.queueProgress(progress),
+          hashBits: settings.hashBits,
+          onProgress: (progress) =>
+            this.queueProgress({
+              ...progress,
+              expanded: expandedBeforeMode + progress.expanded,
+              generated: generatedBeforeMode + progress.generated,
+              statesSeen: statesSeenBeforeMode + progress.statesSeen,
+            }),
         });
         if (generation !== this.solveGeneration) {
           return;
@@ -616,6 +644,9 @@ export class FreeCellApp {
           return;
         }
         runs.push({ result, supermoves });
+        expandedBeforeMode += result.stats.expanded;
+        generatedBeforeMode += result.stats.generated;
+        statesSeenBeforeMode += result.stats.statesSeen;
       }
       this.handleSolveResult(combineSolveRuns(runs));
     } catch (error) {
@@ -645,7 +676,12 @@ export class FreeCellApp {
       return;
     }
 
-    this.renderSearchStats(result.stats.expanded, result.stats.generated, result.stats.workers);
+    this.renderSearchStats(
+      result.stats.statesSeen,
+      result.stats.expanded,
+      result.stats.generated,
+      result.stats.workers,
+    );
 
     if (result.status === "solved") {
       const moves = [...result.prefixMoves, ...result.moves];
@@ -699,19 +735,31 @@ export class FreeCellApp {
       }
       const current = this.pendingProgress;
       this.pendingProgress = null;
-      this.renderSearchStats(current.expanded, current.generated, current.workers);
+      this.renderSearchStats(
+        current.statesSeen,
+        current.expanded,
+        current.generated,
+        current.workers,
+      );
       this.setStatus(
         "working",
         `${this.optimalCheckbox.checked ? "Optimal search" : "Searching"} ` +
           `${current.workers} worker${current.workers === 1 ? "" : "s"} · ` +
-          `${formatNumber(current.expanded)} states · ` +
+          `${formatNumber(current.statesSeen)} states visited · ` +
+          `${formatNumber(current.expanded)} expanded · ` +
           `${current.supermoves ? "with supermoves" : "single-card moves"}`,
       );
     });
   }
 
-  private renderSearchStats(expanded: number, generated: number, workers: number): void {
+  private renderSearchStats(
+    statesSeen: number,
+    expanded: number,
+    generated: number,
+    workers: number,
+  ): void {
     const values: Record<string, number> = {
+      statesSeen,
       expanded,
       generated,
       workers,
@@ -1143,6 +1191,7 @@ export class FreeCellApp {
     this.seedButton.disabled = this.isSolving;
     this.editorButton.disabled = this.isSolving;
     this.threadSelect.disabled = this.isSolving;
+    this.hashBitsSelect.disabled = this.isSolving;
     this.moveModeSelect.disabled = this.isSolving;
     this.optimalCheckbox.disabled = this.isSolving;
     this.maxExpandedInput.disabled = this.isSolving;
@@ -1515,6 +1564,7 @@ function combineSolveRuns(runs: ModeSolveRun[]): ParallelSolveResult {
       prefixMoves: [],
       optimal: false,
       stats: {
+        statesSeen: 0,
         expanded: 0,
         generated: 0,
         workers: 0,
@@ -1525,6 +1575,7 @@ function combineSolveRuns(runs: ModeSolveRun[]): ParallelSolveResult {
   }
 
   const stats = {
+    statesSeen: runs.reduce((total, run) => total + run.result.stats.statesSeen, 0),
     expanded: runs.reduce((total, run) => total + run.result.stats.expanded, 0),
     generated: runs.reduce((total, run) => total + run.result.stats.generated, 0),
     workers: Math.max(...runs.map((run) => run.result.stats.workers)),

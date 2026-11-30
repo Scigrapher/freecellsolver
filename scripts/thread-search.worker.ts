@@ -24,7 +24,7 @@ try {
 }
 
 function runSearch(job: ThreadSolveRequest): void {
-  const start = GameState.fromSnapshot(job.start);
+  const start = GameState.fromSnapshot(job.start, job.hashBits);
   let expanded = 0;
   let generated = 0;
   let statesSeen = 0;
@@ -60,7 +60,7 @@ function runSearch(job: ThreadSolveRequest): void {
           type: "progress",
           expanded,
           generated,
-          statesSeen,
+          statesSeen: statesSeen + progress.statesSeen,
           frontier: progress.frontier,
           foundationCount: progress.foundationCount,
         });

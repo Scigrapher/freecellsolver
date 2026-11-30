@@ -1,9 +1,11 @@
 import type { Move } from "./moves";
 import type { PositionSnapshot } from "./state";
+import type { HashBits } from "./zobrist";
 
 export interface WorkerSearchStats {
   expanded: number;
   generated: number;
+  statesSeen: number;
   frontier: number;
   elapsedMs: number;
 }
@@ -18,12 +20,14 @@ export interface SolveWorkerRequest {
   optimal: boolean;
   supermoves: boolean;
   deadline: number;
+  hashBits: HashBits;
 }
 
 export interface WorkerProgressMessage {
   type: "progress";
   expanded: number;
   generated: number;
+  statesSeen: number;
   frontier: number;
   foundationCount: number;
 }

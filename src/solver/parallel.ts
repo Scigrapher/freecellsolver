@@ -4,10 +4,12 @@ import type {
   WorkerResponse,
 } from "./protocol";
 import { GameState, type PositionSnapshot } from "./state";
+import type { HashBits } from "./zobrist";
 
 export interface ParallelSolveStats {
   expanded: number;
   generated: number;
+  statesSeen: number;
   workers: number;
   branches: number;
   elapsedMs: number;
@@ -26,6 +28,7 @@ export interface ParallelSolveResult {
 export interface ParallelProgress {
   expanded: number;
   generated: number;
+  statesSeen: number;
   foundationCount: number;
   frontier: number;
   workers: number;
@@ -42,6 +45,7 @@ export interface ParallelSolveOptions {
   supermoves?: boolean;
   /** Per-mode wall-clock limit. Set to 0 to disable the limit. */
   timeLimitMs?: number;
+  hashBits?: HashBits;
   onProgress?: (progress: ParallelProgress) => void;
 }
 
@@ -49,6 +53,7 @@ interface WorkerSlot {
   worker: Worker;
   expanded: number;
   generated: number;
+  statesSeen: number;
   frontier: number;
   foundationCount: number;
   done: boolean;
@@ -72,10 +77,11 @@ export class ParallelSolver {
     const optimal = options.optimal ?? false;
     const weight = optimal ? 1 : options.weight ?? 1.28;
     const supermoves = options.supermoves ?? true;
+    const hashBits = options.hashBits ?? 64;
     const timeLimit = options.timeLimitMs ?? 180_000;
     const deadline = deadlineForTimeLimit(startedAt, timeLimit);
 
-    const prepared = GameState.fromSnapshot(snapshot);
+    const prepared = GameState.fromSnapshot(snapshot, hashBits);
     const prefixMoves = advanceFoundations(prepared);
     if (prepared.isSolved()) {
       return {
@@ -87,6 +93,7 @@ export class ParallelSolver {
         stats: {
           expanded: 0,
           generated: 0,
+          statesSeen: 0,
           workers: 0,
           branches: 0,
           elapsedMs: Date.now() - startedAt,
@@ -105,6 +112,7 @@ export class ParallelSolver {
         stats: {
           expanded: 0,
           generated: 0,
+          statesSeen: 0,
           workers: 0,
           branches: 0,
           elapsedMs: Date.now() - startedAt,
@@ -138,10 +146,17 @@ export class ParallelSolver {
           (totals, slot) => ({
             expanded: totals.expanded + slot.expanded,
             generated: totals.generated + slot.generated,
+            statesSeen: totals.statesSeen + slot.statesSeen,
             foundationCount: Math.max(totals.foundationCount, slot.foundationCount),
             frontier: totals.frontier + slot.frontier,
           }),
-          { expanded: 0, generated: 0, foundationCount: 0, frontier: 0 },
+          {
+            expanded: 0,
+            generated: 0,
+            statesSeen: 0,
+            foundationCount: 0,
+            frontier: 0,
+          },
         );
       };
 
@@ -165,6 +180,7 @@ export class ParallelSolver {
           stats: {
             expanded: current.expanded,
             generated: current.generated,
+            statesSeen: current.statesSeen,
             workers: activeWorkerCount,
             branches: rootMoves.length,
             elapsedMs: Date.now() - startedAt,
@@ -186,6 +202,7 @@ export class ParallelSolver {
           worker,
           expanded: 0,
           generated: 0,
+          statesSeen: 0,
           frontier: 0,
           foundationCount: prepared.foundationCount,
           done: false,
@@ -201,6 +218,7 @@ export class ParallelSolver {
           if (message.type === "progress") {
             slot.expanded = message.expanded;
             slot.generated = message.generated;
+            slot.statesSeen = message.statesSeen;
             slot.frontier = message.frontier;
             slot.foundationCount = message.foundationCount;
             const current = overall();
@@ -216,6 +234,7 @@ export class ParallelSolver {
           if (message.type === "solved") {
             slot.expanded = message.stats.expanded;
             slot.generated = message.stats.generated;
+            slot.statesSeen = message.stats.statesSeen;
             const current = overall();
             this.disposeWorkers();
             resolve({
@@ -227,7 +246,8 @@ export class ParallelSolver {
               stats: {
                 expanded: current.expanded,
                 generated: current.generated,
-              workers: activeWorkerCount,
+                statesSeen: current.statesSeen,
+                workers: activeWorkerCount,
                 branches: rootMoves.length,
                 elapsedMs: Date.now() - startedAt,
               },
@@ -238,6 +258,7 @@ export class ParallelSolver {
           if (message.type === "optimal-finished") {
             slot.expanded = message.stats.expanded;
             slot.generated = message.stats.generated;
+            slot.statesSeen = message.stats.statesSeen;
             slot.done = true;
             if (message.status === "limit") {
               limitSeen = true;
@@ -254,6 +275,7 @@ export class ParallelSolver {
           if (message.type === "finished") {
             slot.expanded = message.stats.expanded;
             slot.generated = message.stats.generated;
+            slot.statesSeen = message.stats.statesSeen;
             slot.done = true;
             slot.finishedStatus = message.status;
             if (message.status === "limit") {
@@ -285,6 +307,7 @@ export class ParallelSolver {
           optimal,
           supermoves,
           deadline,
+          hashBits,
         };
         worker.postMessage(request);
         return slot;
@@ -308,6 +331,7 @@ export class ParallelSolver {
       stats: {
         expanded: 0,
         generated: 0,
+        statesSeen: 0,
         workers: 0,
         branches: 0,
         elapsedMs: 0,

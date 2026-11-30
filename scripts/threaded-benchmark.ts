@@ -6,6 +6,7 @@ import type {
   MoveSelectionMode,
 } from "../src/solver/benchmark";
 import { GameState } from "../src/solver/state";
+import type { HashBits } from "../src/solver/zobrist";
 import {
   solveWithThreads,
   type NodeParallelProgress,
@@ -18,6 +19,7 @@ export interface ThreadedBenchmarkOptions {
   weight: number;
   optimal?: boolean;
   moveMode?: MoveSelectionMode;
+  hashBits?: HashBits;
   timeLimitMs: number;
   shouldStop?: () => boolean;
   onProgress?: (
@@ -63,6 +65,7 @@ async function runDeal(
     optimal: options.optimal,
     deadline,
     supermoves,
+    hashBits: options.hashBits,
     shouldStop: options.shouldStop,
     onProgress: options.onProgress
       ? (progress) => options.onProgress?.(progress, mode)
