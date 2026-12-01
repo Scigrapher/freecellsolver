@@ -16,6 +16,11 @@ import {
 } from "../solver/parallel";
 import { GameState, type PositionSnapshot } from "../solver/state";
 import type { HashBits } from "../solver/zobrist";
+import {
+  recognizeGameImage,
+  type ImageImportProgress,
+  type ImageRecognitionResult,
+} from "./image-import";
 import { buildTimeline, type TimelineStep } from "./timeline";
 
 type StatusTone = "idle" | "working" | "success" | "warning" | "error";
@@ -56,6 +61,9 @@ export class FreeCellApp {
   private pendingProgress: ParallelProgress | null = null;
   private editorState: PositionSnapshot | null = null;
   private editorDragSource: EditorDragSource | null = null;
+  private importedRecognition: ImageRecognitionResult | null = null;
+  private importPreviewUrl: string | null = null;
+  private isImportingImage = false;
 
   private readonly board!: HTMLElement;
   private readonly caption!: HTMLElement;
@@ -63,6 +71,7 @@ export class FreeCellApp {
   private readonly solveButton!: HTMLButtonElement;
   private readonly stopButton!: HTMLButtonElement;
   private readonly editorButton!: HTMLButtonElement;
+  private readonly importButton!: HTMLButtonElement;
   private readonly newDealButton!: HTMLButtonElement;
   private readonly seedInput!: HTMLInputElement;
   private readonly seedButton!: HTMLButtonElement;
@@ -93,6 +102,20 @@ export class FreeCellApp {
   private readonly editorColumns!: HTMLElement;
   private readonly editorCells!: HTMLElement;
   private readonly editorFoundations!: HTMLElement;
+  private readonly imageImportDialog!: HTMLDialogElement;
+  private readonly imageFileInput!: HTMLInputElement;
+  private readonly imageChooseButton!: HTMLButtonElement;
+  private readonly imageDropZone!: HTMLElement;
+  private readonly imagePreview!: HTMLImageElement;
+  private readonly imageDropHint!: HTMLElement;
+  private readonly imageImportStatus!: HTMLElement;
+  private readonly imageImportProgress!: HTMLElement;
+  private readonly imageImportProgressText!: HTMLElement;
+  private readonly imageImportProgressValue!: HTMLElement;
+  private readonly imageImportProgressBar!: HTMLProgressElement;
+  private readonly imageImportSummary!: HTMLElement;
+  private readonly imageImportWarnings!: HTMLElement;
+  private readonly imageReviewButton!: HTMLButtonElement;
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -136,6 +159,9 @@ export class FreeCellApp {
                 </button>
                 <button class="button button-quiet" id="edit-position" type="button">
                   <span class="button-icon">✎</span> Edit position
+                </button>
+                <button class="button button-quiet" id="import-image" type="button">
+                  <span class="button-icon">&#128247;</span> Import screenshot
                 </button>
                 <div class="seed-deal">
                   <label for="deal-seed">Microsoft deal #</label>
@@ -277,6 +303,61 @@ export class FreeCellApp {
         </form>
       </dialog>
 
+      <dialog class="image-import-dialog" id="image-import">
+        <form method="dialog" class="image-import-form">
+          <div class="image-import-header">
+            <div>
+              <p class="eyebrow">Local image recognition</p>
+              <h2>Import a game screenshot</h2>
+            </div>
+            <button class="dialog-close" value="cancel" aria-label="Close image import">&times;</button>
+          </div>
+
+          <p class="image-import-intro">
+            Screenshots are decoded and recognized entirely in this browser. The image
+            never leaves this device. FreeCell, Microsoft Solitaire Collection, different
+            card themes, and window sizes are supported.
+          </p>
+
+          <input id="image-file" class="visually-hidden" type="file"
+            accept="image/png,image/jpeg,image/webp,image/avif,image/bmp" />
+
+          <div class="image-drop-zone" id="image-drop-zone" role="button" tabindex="0">
+            <img id="image-preview" alt="Uploaded game screenshot preview" hidden />
+            <div class="image-drop-hint" id="image-drop-hint">
+              <strong>Drop a game screenshot here</strong>
+              <span>or choose a PNG, JPEG, or WebP file</span>
+            </div>
+            <button class="button button-primary image-choose-button" id="image-choose"
+              type="button">Choose screenshot</button>
+          </div>
+
+          <div class="image-import-progress" id="image-import-progress" hidden>
+            <div>
+              <span id="image-progress-label">Preparing image</span>
+              <span id="image-progress-value">0%</span>
+            </div>
+            <progress id="image-progress-bar" max="1" value="0"></progress>
+          </div>
+
+          <div class="image-import-status" id="image-import-status" data-tone="idle">
+            Waiting for a screenshot.
+          </div>
+
+          <div class="image-import-summary" id="image-import-summary" hidden></div>
+          <div class="image-import-warnings" id="image-import-warnings" hidden></div>
+
+          <div class="image-import-actions">
+            <button class="button button-quiet" value="cancel" type="button" id="image-import-cancel">
+              Cancel
+            </button>
+            <button class="button button-primary" type="button" id="image-review" disabled>
+              Review detected layout
+            </button>
+          </div>
+        </form>
+      </dialog>
+
       <dialog class="settings-dialog" id="solver-settings">
         <form method="dialog" class="settings-form">
           <div class="settings-header">
@@ -372,6 +453,7 @@ export class FreeCellApp {
       solveButton: get<HTMLButtonElement>("#solve"),
       stopButton: get<HTMLButtonElement>("#stop"),
       editorButton: get<HTMLButtonElement>("#edit-position"),
+      importButton: get<HTMLButtonElement>("#import-image"),
       newDealButton: get<HTMLButtonElement>("#new-deal"),
       seedInput: get<HTMLInputElement>("#deal-seed"),
       seedButton: get<HTMLButtonElement>("#deal-seed-button"),
@@ -402,6 +484,20 @@ export class FreeCellApp {
       editorColumns: get<HTMLElement>("#column-editor"),
       editorCells: get<HTMLElement>("#freecell-editor"),
       editorFoundations: get<HTMLElement>("#foundation-editor"),
+      imageImportDialog: get<HTMLDialogElement>("#image-import"),
+      imageFileInput: get<HTMLInputElement>("#image-file"),
+      imageChooseButton: get<HTMLButtonElement>("#image-choose"),
+      imageDropZone: get<HTMLElement>("#image-drop-zone"),
+      imagePreview: get<HTMLImageElement>("#image-preview"),
+      imageDropHint: get<HTMLElement>("#image-drop-hint"),
+      imageImportStatus: get<HTMLElement>("#image-import-status"),
+      imageImportProgress: get<HTMLElement>("#image-import-progress"),
+      imageImportProgressText: get<HTMLElement>("#image-progress-label"),
+      imageImportProgressValue: get<HTMLElement>("#image-progress-value"),
+      imageImportProgressBar: get<HTMLProgressElement>("#image-progress-bar"),
+      imageImportSummary: get<HTMLElement>("#image-import-summary"),
+      imageImportWarnings: get<HTMLElement>("#image-import-warnings"),
+      imageReviewButton: get<HTMLButtonElement>("#image-review"),
     });
 
     const hardwareThreads =
@@ -421,6 +517,53 @@ export class FreeCellApp {
       }
     });
     this.editorButton.addEventListener("click", () => this.openEditor());
+    this.importButton.addEventListener("click", () => this.openImageImport());
+    this.imageChooseButton.addEventListener("click", () => this.imageFileInput.click());
+    this.imageFileInput.addEventListener("change", () => {
+      const file = this.imageFileInput.files?.[0];
+      this.imageFileInput.value = "";
+      if (file) {
+        void this.importImage(file);
+      }
+    });
+    this.imageDropZone.addEventListener("click", (event) => {
+      if ((event.target as HTMLElement).closest("button")) {
+        return;
+      }
+      this.imageFileInput.click();
+    });
+    this.imageDropZone.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        this.imageFileInput.click();
+      }
+    });
+    this.imageDropZone.addEventListener("dragover", (event) => {
+      event.preventDefault();
+      this.imageDropZone.classList.add("is-drag-over");
+    });
+    this.imageDropZone.addEventListener("dragleave", () =>
+      this.imageDropZone.classList.remove("is-drag-over"),
+    );
+    this.imageDropZone.addEventListener("drop", (event) => {
+      event.preventDefault();
+      this.imageDropZone.classList.remove("is-drag-over");
+      const file = event.dataTransfer?.files[0];
+      if (file) {
+        void this.importImage(file);
+      }
+    });
+    this.imageImportDialog.addEventListener("close", () => {
+      if (!this.isImportingImage) {
+        this.imageDropZone.classList.remove("is-drag-over");
+      }
+    });
+    this.root
+      .querySelector<HTMLButtonElement>("#image-import-cancel")
+      ?.addEventListener("click", () => this.imageImportDialog.close("cancel"));
+    this.imageReviewButton.addEventListener("click", () =>
+      this.reviewImportedLayout(),
+    );
     this.settingsButton.addEventListener("click", () => {
       if (!this.isSolving) {
         this.settingsDialog.showModal();
@@ -465,6 +608,192 @@ export class FreeCellApp {
       this.editorDragSource = null;
       this.clearEditorDropHighlights();
     });
+  }
+
+  private openImageImport(): void {
+    if (this.isSolving || this.isImportingImage) {
+      return;
+    }
+    this.stopEverything();
+    this.resetImageImport();
+    this.imageImportDialog.returnValue = "";
+    this.imageImportDialog.showModal();
+  }
+
+  private resetImageImport(): void {
+    this.importedRecognition = null;
+    if (this.importPreviewUrl) {
+      URL.revokeObjectURL(this.importPreviewUrl);
+      this.importPreviewUrl = null;
+    }
+    this.imagePreview.hidden = true;
+    this.imagePreview.removeAttribute("src");
+    this.imageDropHint.hidden = false;
+    this.imageFileInput.value = "";
+    this.imageImportStatus.dataset.tone = "idle";
+    this.imageImportStatus.textContent = "Waiting for a screenshot.";
+    this.imageImportSummary.hidden = true;
+    this.imageImportSummary.innerHTML = "";
+    this.imageImportWarnings.hidden = true;
+    this.imageImportWarnings.innerHTML = "";
+    this.imageReviewButton.disabled = true;
+    this.imageImportProgress.hidden = true;
+    this.imageImportProgressBar.value = 0;
+    this.imageImportProgressValue.textContent = "0%";
+    this.imageImportProgressText.textContent = "Preparing image";
+    this.imageDropZone.classList.remove("is-drag-over");
+    this.updateImageImportControls();
+  }
+
+  private updateImageImportControls(): void {
+    this.imageChooseButton.disabled = this.isImportingImage;
+    this.imageFileInput.disabled = this.isImportingImage;
+    this.imageDropZone.setAttribute(
+      "aria-disabled",
+      String(this.isImportingImage),
+    );
+    this.imageDropZone.setAttribute(
+      "aria-busy",
+      String(this.isImportingImage),
+    );
+    this.imageReviewButton.disabled =
+      this.isImportingImage || this.importedRecognition === null;
+    const cancelButton =
+      this.root.querySelector<HTMLButtonElement>("#image-import-cancel");
+    if (cancelButton) {
+      cancelButton.disabled = this.isImportingImage;
+    }
+  }
+
+  private updateImageImportProgress(update: ImageImportProgress): void {
+    const progress = Math.max(0, Math.min(1, update.progress));
+    this.imageImportProgressText.textContent = update.label;
+    this.imageImportProgressValue.textContent = `${Math.round(progress * 100)}%`;
+    this.imageImportProgressBar.value = progress;
+  }
+
+  private async importImage(file: File): Promise<void> {
+    if (this.isImportingImage) {
+      return;
+    }
+    if (file.size > 40 * 1024 * 1024) {
+      this.imageImportStatus.dataset.tone = "error";
+      this.imageImportStatus.textContent =
+        "That image is larger than 40 MB. Crop or resize the screenshot and try again.";
+      return;
+    }
+
+    this.importedRecognition = null;
+    if (this.importPreviewUrl) {
+      URL.revokeObjectURL(this.importPreviewUrl);
+    }
+    this.importPreviewUrl = URL.createObjectURL(file);
+    this.imagePreview.src = this.importPreviewUrl;
+    this.imagePreview.hidden = false;
+    this.imageDropHint.hidden = true;
+    this.imageImportStatus.dataset.tone = "working";
+    this.imageImportStatus.textContent = "Processing the image locally...";
+    this.imageImportSummary.hidden = true;
+    this.imageImportWarnings.hidden = true;
+    this.imageImportProgressText.textContent = "Preparing image";
+    this.imageImportProgressValue.textContent = "0%";
+    this.imageImportProgressBar.value = 0;
+    this.imageImportProgress.hidden = false;
+    this.isImportingImage = true;
+    this.updateImageImportControls();
+    this.updateImageImportProgress({
+      label: "Decoding the screenshot",
+      progress: 0.01,
+    });
+
+    try {
+      const result = await recognizeGameImage(file, (update) =>
+        this.updateImageImportProgress(update),
+      );
+      this.importedRecognition = result;
+      this.renderImageImportResult(result);
+      this.updateImageImportProgress({
+        label: "Recognition complete",
+        progress: 1,
+      });
+    } catch (error) {
+      this.importedRecognition = null;
+      this.imageImportStatus.dataset.tone = "error";
+      this.imageImportStatus.textContent =
+        error instanceof Error
+          ? error.message
+          : "The screenshot could not be recognized.";
+      this.imageImportProgressText.textContent = "Recognition failed";
+    } finally {
+      this.isImportingImage = false;
+      this.updateImageImportControls();
+    }
+  }
+
+  private renderImageImportResult(result: ImageRecognitionResult): void {
+    const confidence = Math.round(result.confidence * 100);
+    const hasWarnings = result.warnings.length > 0;
+    this.imageImportStatus.dataset.tone = hasWarnings ? "warning" : "success";
+    this.imageImportStatus.textContent = result.usedOpeningLayout
+      ? `Recognized the opening layout for ${result.gameName}. Review the cards before applying.`
+      : hasWarnings
+        ? "A position was detected, but some card labels need review."
+        : `Recognized ${result.gameName}. Review the detected cards before applying.`;
+
+    this.imageImportSummary.hidden = false;
+    this.imageImportSummary.innerHTML = `
+      <div>
+        <span>Game</span>
+        <strong>${escapeHtml(result.gameName)}</strong>
+      </div>
+      <div>
+        <span>Image</span>
+        <strong>${result.imageWidth} × ${result.imageHeight}</strong>
+      </div>
+      <div>
+        <span>Tableau</span>
+        <strong>${result.tableauCounts.join(" · ")}</strong>
+      </div>
+      <div>
+        <span>Cards read</span>
+        <strong>${result.recognizedCards} / 52</strong>
+      </div>
+      <div>
+        <span>Method</span>
+        <strong>${result.usedOpeningLayout ? "Game opening layout" : "Visible card labels"}</strong>
+      </div>
+      <div>
+        <span>Confidence</span>
+        <strong>${confidence}%</strong>
+      </div>
+    `;
+
+    this.imageImportWarnings.hidden = !hasWarnings;
+    this.imageImportWarnings.innerHTML = hasWarnings
+      ? `
+        <strong>Review recommended</strong>
+        <ul>${result.warnings.map((warning) => `<li>${escapeHtml(warning)}</li>`).join("")}</ul>
+      `
+      : "";
+  }
+
+  private reviewImportedLayout(): void {
+    const result = this.importedRecognition;
+    if (!result) {
+      return;
+    }
+    this.stopEverything();
+    this.editorState = cloneSnapshot(result.snapshot);
+    this.imageImportDialog.close();
+    this.editorDialog.returnValue = "";
+    this.renderEditor();
+    this.editorDialog.showModal();
+    this.setStatus(
+      "idle",
+      result.usedOpeningLayout
+        ? `Game #${result.gameNumber} opening position loaded for review`
+        : "Recognized screenshot loaded for review",
+    );
   }
 
   private newDeal(): void {
@@ -1185,6 +1514,7 @@ export class FreeCellApp {
     this.seedInput.disabled = this.isSolving;
     this.seedButton.disabled = this.isSolving;
     this.editorButton.disabled = this.isSolving;
+    this.importButton.disabled = this.isSolving;
     this.threadSelect.disabled = this.isSolving;
     this.hashBitsSelect.disabled = this.isSolving;
     this.moveModeSelect.disabled = this.isSolving;
@@ -1658,4 +1988,21 @@ function formatDuration(milliseconds: number): string {
     return `${Math.round(milliseconds)} ms`;
   }
   return `${(milliseconds / 1_000).toFixed(1)} s`;
+}
+
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (character) => {
+    switch (character) {
+      case "&":
+        return "&amp;";
+      case "<":
+        return "&lt;";
+      case ">":
+        return "&gt;";
+      case '"':
+        return "&quot;";
+      default:
+        return "&#39;";
+    }
+  });
 }

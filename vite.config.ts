@@ -27,7 +27,9 @@ function offlineServiceWorker(): Plugin {
         ".",
         "./index.html",
         ...builtFiles,
-        ...publicFiles,
+        ...publicFiles.filter(
+          (fileName) => !fileName.startsWith("tesseract/core/"),
+        ),
       ].map((fileName) =>
         fileName.startsWith(".") ? fileName : `./${fileName}`,
       );

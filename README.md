@@ -120,6 +120,7 @@ Benchmark definitions:
 ## Features
 
 - Load any valid midgame position with the drag-and-drop editor. Move tableau stacks, free-cell cards, and the top foundation card between drop zones.
+- Import a PNG, JPEG, or WebP screenshot of a FreeCell game. Recognition runs entirely in the browser, supports different window sizes and the supplied Microsoft Solitaire card themes, and loads the result into the position editor for review.
 - Generate and solve normal 8-column FreeCell deals.
 - Enter a Microsoft Solitaire deal seed in the toolbar to reproduce numbered Microsoft FreeCell deals.
 - Solve the position currently shown on the board, including a partially replayed solution.
@@ -148,10 +149,31 @@ The solver has no DOM dependencies:
 - `src/solver/parallel.ts` - worker pool and branch partitioning API
 - `scripts/node-parallel.ts` - Node worker-thread branch partitioning for the headless runner
 - `scripts/thread-search.worker.ts` - Node worker-side branch search
-- `src/ui/` - position editor, board renderer, timeline, and animation
+- `src/ui/` - position editor, local screenshot recognition, board renderer, timeline, and animation
 - `vite.config.ts` - production build and generated offline service worker
 
-The browser layer only calls the `ParallelSolver` API and consumes ordinary move objects. A future image recognizer can therefore produce a `PositionSnapshot` and feed the same solver without touching the search engine.
+The browser layer only calls the `ParallelSolver` API and consumes ordinary
+move objects. Screenshot recognition produces the same `PositionSnapshot`
+used by the editor and solver, so the image path does not touch the search
+engine.
+
+### Screenshot recognition
+
+Choose **Import screenshot** in the game toolbar. Images are decoded with the
+browser Canvas API and never uploaded. The recognizer:
+
+1. Detects the tableau from card geometry rather than fixed pixel positions.
+2. Reads the Microsoft game/deal number when it is present.
+3. Reconstructs the exact opening layout for a recognized Microsoft deal.
+4. For screenshots that do not show a deal number, reads card ranks and suits
+   with local Tesseract OCR plus small glyph templates learned from the
+   representative Microsoft card themes.
+5. Uses the one-of-each-card rule in a FreeCell deck to correct ambiguous rank
+   labels, then opens the detected position in the editor for review.
+
+OCR worker, core, and English language assets are served from
+`public/tesseract/`. No image or recognition request goes to an external
+service.
 
 ## Offline use
 
@@ -165,6 +187,10 @@ visit, `service-worker.js` precaches:
 After that install completes, the app and solver can be reloaded and used with
 no network connection. A new build gets a new cache name; the next online visit
 installs the new app shell and removes the old cache.
+
+Tesseract core files are cached on first screenshot import, rather than being
+precached with the app shell. After that first import, screenshot recognition
+also works offline.
 
 Service workers require a secure context. `localhost` and `127.0.0.1` are
 accepted for local testing; a deployed site should use HTTPS.

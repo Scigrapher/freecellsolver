@@ -1706,6 +1706,276 @@ h1 span {
   color: var(--ink);
 }
 
+.visually-hidden {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+}
+
+.image-import-dialog {
+  width: min(860px, calc(100% - 32px));
+  max-height: calc(100vh - 32px);
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid rgba(29, 41, 35, 0.13);
+  border-radius: 24px;
+  background: var(--cream);
+  box-shadow: 0 40px 100px rgba(20, 35, 26, 0.28);
+  color: var(--ink);
+}
+
+.image-import-dialog::backdrop {
+  background: rgba(20, 32, 25, 0.54);
+  backdrop-filter: blur(6px);
+}
+
+.image-import-form {
+  max-height: calc(100vh - 32px);
+  padding: 24px;
+  overflow: auto;
+}
+
+.image-import-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.image-import-header h2 {
+  font-family: "Playfair Display", Georgia, serif;
+  font-size: 2rem;
+  letter-spacing: -0.035em;
+}
+
+.image-import-intro {
+  max-width: 720px;
+  margin-bottom: 18px;
+  color: #657169;
+  font-size: 0.82rem;
+  line-height: 1.55;
+}
+
+.image-drop-zone {
+  display: flex;
+  min-height: 260px;
+  padding: 18px;
+  border: 1px dashed rgba(29, 41, 35, 0.24);
+  border-radius: 18px;
+  background:
+    radial-gradient(circle at 50% 0%, rgba(63, 125, 94, 0.1), transparent 55%),
+    rgba(255, 255, 255, 0.34);
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  cursor: pointer;
+  transition:
+    border-color 140ms ease,
+    background 140ms ease,
+    box-shadow 140ms ease;
+}
+
+.image-drop-zone:focus-visible,
+.image-drop-zone.is-drag-over {
+  border-color: var(--green);
+  background:
+    radial-gradient(circle at 50% 0%, rgba(63, 125, 94, 0.16), transparent 58%),
+    rgba(255, 255, 255, 0.52);
+  box-shadow: 0 0 0 4px rgba(46, 112, 83, 0.1);
+  outline: none;
+}
+
+.image-drop-zone[aria-disabled="true"] {
+  cursor: progress;
+}
+
+.image-drop-zone img {
+  display: block;
+  width: 100%;
+  max-height: 320px;
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgba(20, 35, 26, 0.18);
+  object-fit: contain;
+}
+
+.image-drop-hint {
+  display: grid;
+  gap: 5px;
+  text-align: center;
+}
+
+.image-drop-hint[hidden],
+.image-import-progress[hidden],
+.image-import-summary[hidden],
+.image-import-warnings[hidden] {
+  display: none;
+}
+
+.image-drop-hint strong {
+  color: var(--green);
+  font-family: "Playfair Display", Georgia, serif;
+  font-size: 1.18rem;
+}
+
+.image-drop-hint span {
+  color: var(--muted);
+  font-size: 0.72rem;
+}
+
+.image-choose-button {
+  min-height: 40px;
+  padding-inline: 20px;
+}
+
+.image-import-progress {
+  display: grid;
+  gap: 7px;
+  margin-top: 15px;
+}
+
+.image-import-progress > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  color: #647068;
+  font-size: 0.7rem;
+}
+
+.image-import-progress progress {
+  width: 100%;
+  height: 9px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(27, 77, 57, 0.1);
+  appearance: none;
+}
+
+.image-import-progress progress::-webkit-progress-bar {
+  border-radius: 999px;
+  background: rgba(27, 77, 57, 0.1);
+}
+
+.image-import-progress progress::-webkit-progress-value {
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--green), #53a27c);
+}
+
+.image-import-progress progress::-moz-progress-bar {
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--green), #53a27c);
+}
+
+.image-import-status {
+  margin-top: 14px;
+  padding: 11px 13px;
+  border: 1px solid rgba(29, 41, 35, 0.11);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.34);
+  color: #59665e;
+  font-size: 0.75rem;
+  line-height: 1.45;
+}
+
+.image-import-status[data-tone="working"] {
+  border-color: rgba(201, 151, 77, 0.24);
+  background: rgba(217, 173, 97, 0.1);
+  color: #7b5a27;
+}
+
+.image-import-status[data-tone="success"] {
+  border-color: rgba(27, 77, 57, 0.14);
+  background: rgba(46, 112, 83, 0.08);
+  color: #2f6b51;
+}
+
+.image-import-status[data-tone="warning"] {
+  border-color: rgba(201, 151, 77, 0.24);
+  background: rgba(217, 173, 97, 0.1);
+  color: #7b5a27;
+}
+
+.image-import-status[data-tone="error"] {
+  border-color: rgba(189, 60, 54, 0.18);
+  background: rgba(189, 60, 54, 0.07);
+  color: #9b342f;
+}
+
+.image-import-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.image-import-summary > div {
+  min-width: 0;
+  padding: 10px 11px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.36);
+}
+
+.image-import-summary span,
+.image-import-summary strong {
+  display: block;
+}
+
+.image-import-summary span {
+  margin-bottom: 3px;
+  color: var(--muted);
+  font-size: 0.58rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.image-import-summary strong {
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  font-size: 0.72rem;
+  line-height: 1.35;
+}
+
+.image-import-warnings {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px solid rgba(201, 151, 77, 0.22);
+  border-radius: 10px;
+  background: rgba(217, 173, 97, 0.08);
+  color: #765927;
+  font-size: 0.7rem;
+  line-height: 1.5;
+}
+
+.image-import-warnings strong {
+  display: block;
+  margin-bottom: 4px;
+}
+
+.image-import-warnings ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.image-import-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 9px;
+  margin-top: 18px;
+}
+
+.image-import-actions .button-quiet {
+  border-color: var(--line);
+  background: rgba(255, 255, 255, 0.4);
+  color: var(--ink);
+}
+
 @media (min-width: 961px) {
   html,
   body {
@@ -2000,6 +2270,26 @@ h1 span {
 
   .freecell-editor {
     grid-template-columns: repeat(2, 1fr);
+  }
+
+  .image-import-form {
+    padding: 18px;
+  }
+
+  .image-import-header h2 {
+    font-size: 1.6rem;
+  }
+
+  .image-drop-zone {
+    min-height: 210px;
+  }
+
+  .image-import-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .image-import-actions {
+    flex-wrap: wrap;
   }
 }
 
