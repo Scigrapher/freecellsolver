@@ -59,6 +59,7 @@ interface ColumnBox {
 
 interface BoardGeometry {
   columns: ColumnBox[];
+  topColumns: ColumnBox[];
   tableauTop: number;
   cardWidth: number;
   cardHeight: number;
@@ -96,6 +97,7 @@ interface SuitGuess {
   suit: number | null;
   confidence: number;
   raw?: string;
+  scores?: number[];
 }
 
 interface CardGuess {
@@ -103,9 +105,8 @@ interface CardGuess {
   suit: number | null;
   confidence: number;
   kind: "tableau" | "freecell" | "foundation";
-  raw?: string;
-  suitRaw?: string;
   rankScores?: number[];
+  suitScores?: number[];
   column?: number;
   index?: number;
 }
@@ -127,18 +128,19 @@ interface OcrSession {
 }
 
 export function parseRecognizedGameNumber(text: string): number | null {
-  const corrected = text
-    .replace(/[Oo]/g, "0")
-    .replace(/[Il|]/g, "1")
-    .replace(/[Ss]/g, "5")
-    .replace(/[Bb]/g, "8")
-    .replace(/[“”]/g, "");
+  const normalizeDigits = (value: string): string =>
+    value
+      .replace(/[Oo]/g, "0")
+      .replace(/[Il|]/g, "1")
+      .replace(/[Ss]/g, "5")
+      .replace(/[Bb]/g, "8");
 
-  const hashed = corrected.match(/#\s*([0-9]{1,12})/);
-  const labelled = corrected.match(
-    /(?:game|deal)\s*(?:number|#|no\.?)?\s*[:#]?\s*([0-9]{1,12})/i,
+  const hashed = text.match(/#\s*([0-9OoIlSsBb|]{1,12})/);
+  const labelled = text.match(
+    /\b(?:game|deal)\b[^\n0-9OoIlSsBb|]{0,24}[:#]?\s*([0-9OoIlSsBb|]{1,12})/i,
   );
-  const digits = hashed?.[1] ?? labelled?.[1];
+  const rawDigits = hashed?.[1] ?? labelled?.[1];
+  const digits = rawDigits ? normalizeDigits(rawDigits) : null;
   if (!digits) {
     return null;
   }
@@ -572,6 +574,19 @@ function measureBoardAt(
   return { tableauCounts, cardHeight, stackStep };
 }
 
+function buildTopColumns(columns: ColumnBox[], cardWidth: number): ColumnBox[] {
+  const shift = cardWidth * 0.4;
+  return columns.map((column, index) => {
+    const left = column.left + (index < FREE_CELL_COUNT ? -shift : shift);
+    return {
+      left,
+      right: left + cardWidth,
+      width: cardWidth,
+      score: column.score,
+    };
+  });
+}
+
 function detectBoardGeometry(buffer: PixelBuffer): BoardGeometry {
   const columns = detectColumns(buffer);
   const candidates = bandStartCandidates(buffer, columns);
@@ -609,7 +624,8 @@ function detectBoardGeometry(buffer: PixelBuffer): BoardGeometry {
   }
 
   const slotTop = best.top - best.cardHeight - cardWidth * 0.2;
-  const topSlotsOccupied = columns.map((column) => {
+  const topColumns = buildTopColumns(columns, cardWidth);
+  const topSlotsOccupied = topColumns.map((column) => {
     if (slotTop < 0) {
       return false;
     }
@@ -635,6 +651,7 @@ function detectBoardGeometry(buffer: PixelBuffer): BoardGeometry {
 
   return {
     columns,
+    topColumns,
     tableauTop: best.top,
     cardWidth,
     cardHeight: best.cardHeight,
@@ -776,9 +793,9 @@ function sourceRectForTopSlot(
   const slotTop = geometry.tableauTop - geometry.cardHeight - geometry.cardWidth * 0.2;
   return {
     x: (column.left + geometry.cardWidth * 0.025) * scaleX,
-    y: (slotTop + geometry.cardWidth * 0.025) * scaleY,
+    y: (slotTop + geometry.cardWidth * 0.015) * scaleY,
     width: geometry.cardWidth * 0.23 * scaleX,
-    height: geometry.cardWidth * 0.23 * scaleY,
+    height: geometry.cardWidth * 0.21 * scaleY,
   };
 }
 
@@ -1099,30 +1116,13 @@ function extractLargestSymbolMask(
   };
 }
 
-function classifySuitTemplate(
+function classifySuitZones(
   session: OcrSession,
-  column: ColumnBox,
-  cardIndex: number,
-  geometry: BoardGeometry,
+  zones: Array<{ left: number; right: number; top: number; bottom: number }>,
 ): SuitGuess {
-  const top = geometry.tableauTop + cardIndex * geometry.stackStep;
-  const zones = [
-    {
-      left: column.left + geometry.cardWidth * 0.04,
-      right: column.left + geometry.cardWidth * 0.24,
-      top: top + geometry.cardWidth * 0.225,
-      bottom: top + geometry.stackStep - 0.15,
-    },
-    {
-      left: column.left + geometry.cardWidth * 0.64,
-      right: column.right - geometry.cardWidth * 0.02,
-      top: top + geometry.cardWidth * 0.025,
-      bottom: Math.min(top + geometry.stackStep - 1, top + geometry.cardWidth * 0.3),
-    },
-  ];
-
   let bestSuit = -1;
   let bestScore = 0;
+  const scores = Array<number>(SUITS.length).fill(0);
   const scaleX = session.sourceWidth / session.analysisWidth;
   const scaleY = session.sourceHeight / session.analysisHeight;
   for (const zone of zones) {
@@ -1144,6 +1144,7 @@ function classifySuitTemplate(
         continue;
       }
       const score = rankMaskScore(symbol.mask, template.pixels);
+      scores[template.rank] = Math.max(scores[template.rank], score);
       if (score > bestScore) {
         bestScore = score;
         bestSuit = template.rank;
@@ -1155,13 +1156,60 @@ function classifySuitTemplate(
       suit: null,
       confidence: bestScore,
       raw: `suitTemplate:${bestScore.toFixed(2)}:${bestSuit}`,
+      scores,
     };
   }
   return {
     suit: bestSuit,
     confidence: clamp(bestScore * 0.9, 0, 0.94),
     raw: `suitTemplate:${bestScore.toFixed(2)}:${bestSuit}`,
+    scores,
   };
+}
+
+function classifySuitTemplate(
+  session: OcrSession,
+  column: ColumnBox,
+  cardIndex: number,
+  geometry: BoardGeometry,
+): SuitGuess {
+  const top = geometry.tableauTop + cardIndex * geometry.stackStep;
+  return classifySuitZones(session, [
+    {
+      left: column.left + geometry.cardWidth * 0.04,
+      right: column.left + geometry.cardWidth * 0.24,
+      top: top + geometry.cardWidth * 0.225,
+      bottom: top + geometry.stackStep - 0.15,
+    },
+    {
+      left: column.left + geometry.cardWidth * 0.64,
+      right: column.right - geometry.cardWidth * 0.02,
+      top: top + geometry.cardWidth * 0.025,
+      bottom: Math.min(top + geometry.stackStep - 1, top + geometry.cardWidth * 0.3),
+    },
+  ]);
+}
+
+function classifyTopSlotSuit(
+  session: OcrSession,
+  column: ColumnBox,
+  geometry: BoardGeometry,
+): SuitGuess {
+  const top = geometry.tableauTop - geometry.cardHeight - geometry.cardWidth * 0.2;
+  return classifySuitZones(session, [
+    {
+      left: column.left + geometry.cardWidth * 0.04,
+      right: column.left + geometry.cardWidth * 0.24,
+      top: top + geometry.cardWidth * 0.225,
+      bottom: top + geometry.cardWidth * 0.65,
+    },
+    {
+      left: column.left + geometry.cardWidth * 0.55,
+      right: column.right - geometry.cardWidth * 0.02,
+      top: top + geometry.cardWidth * 0.025,
+      bottom: top + geometry.cardWidth * 0.34,
+    },
+  ]);
 }
 
 function classifyRankTemplate(
@@ -1442,6 +1490,7 @@ function classifySuit(
       suit: hearts ? 2 : 1,
       confidence,
       raw: `${templateGuess.raw ?? ""}|shape`,
+      scores: templateGuess.scores,
     };
   }
   const clubs = coloredShape || (!narrowShape && featureZone.aspect > 0.88);
@@ -1450,6 +1499,7 @@ function classifySuit(
     suit: clubs ? 0 : 3,
     confidence,
     raw: `${templateGuess.raw ?? ""}|shape`,
+    scores: templateGuess.scores,
   };
 }
 
@@ -1484,10 +1534,24 @@ async function recognizeTopRow(
     }
     const rank = await recognizeRankCrop(
       session,
-      sourceRectForTopSlot(session, geometry.columns[index], geometry),
+      sourceRectForTopSlot(session, geometry.topColumns[index], geometry),
     );
     guess.rank = rank.rank;
-    guess.confidence = rank.confidence;
+    if (index < FREE_CELL_COUNT) {
+      const suit = classifyTopSlotSuit(
+        session,
+        geometry.topColumns[index],
+        geometry,
+      );
+      guess.suit = suit.suit;
+      guess.confidence = rank.confidence * 0.75 + suit.confidence * 0.25;
+      guess.rankScores = rank.scores;
+      guess.suitScores = suit.scores;
+    } else {
+      guess.suit = MICROSOFT_FOUNDATION_ORDER[index - FREE_CELL_COUNT];
+      guess.confidence = rank.confidence;
+      guess.rankScores = rank.scores;
+    }
   }
 
   return {
@@ -1521,9 +1585,8 @@ async function recognizeTableauCards(
         suit: suit.suit,
         confidence: rank.confidence * 0.75 + suit.confidence * 0.25,
         kind: "tableau",
-        raw: rank.raw,
-        suitRaw: suit.raw ?? "shape",
         rankScores: rank.scores,
+        suitScores: suit.scores,
         column: columnIndex,
         index: cardIndex,
       });
@@ -1589,6 +1652,78 @@ function assignUniqueRanks(
   return new Map(guesses.map((guess, index) => [guess, result.ranks[index]]));
 }
 
+function hungarianMax(weights: number[][]): number[] | null {
+  const rowCount = weights.length;
+  if (rowCount === 0) {
+    return [];
+  }
+  const columnCount = weights[0].length;
+  if (columnCount !== rowCount) {
+    return null;
+  }
+  const maximum = Math.max(...weights.flat());
+  const costs = weights.map((row) =>
+    row.map((weight) => maximum - weight),
+  );
+  const u = Array<number>(rowCount + 1).fill(0);
+  const v = Array<number>(columnCount + 1).fill(0);
+  const p = Array<number>(columnCount + 1).fill(0);
+  const way = Array<number>(columnCount + 1).fill(0);
+
+  for (let row = 1; row <= rowCount; row += 1) {
+    p[0] = row;
+    let column0 = 0;
+    const minimum = Array<number>(columnCount + 1).fill(Number.POSITIVE_INFINITY);
+    const used = Array<boolean>(columnCount + 1).fill(false);
+    do {
+      used[column0] = true;
+      const currentRow = p[column0];
+      let delta = Number.POSITIVE_INFINITY;
+      let column1 = 0;
+      for (let column = 1; column <= columnCount; column += 1) {
+        if (used[column]) {
+          continue;
+        }
+        const reduced =
+          costs[currentRow - 1][column - 1] -
+          u[currentRow] -
+          v[column];
+        if (reduced < minimum[column]) {
+          minimum[column] = reduced;
+          way[column] = column0;
+        }
+        if (minimum[column] < delta) {
+          delta = minimum[column];
+          column1 = column;
+        }
+      }
+      for (let column = 0; column <= columnCount; column += 1) {
+        if (used[column]) {
+          u[p[column]] += delta;
+          v[column] -= delta;
+        } else {
+          minimum[column] -= delta;
+        }
+      }
+      column0 = column1;
+    } while (p[column0] !== 0);
+
+    do {
+      const column1 = way[column0];
+      p[column0] = p[column1];
+      column0 = column1;
+    } while (column0 !== 0);
+  }
+
+  const assignment = Array<number>(rowCount).fill(-1);
+  for (let column = 1; column <= columnCount; column += 1) {
+    if (p[column] > 0) {
+      assignment[p[column] - 1] = column - 1;
+    }
+  }
+  return assignment.every((value) => value >= 0) ? assignment : null;
+}
+
 function assignCards(
   guesses: CardGuess[],
   topRow: TopRowGuess,
@@ -1610,7 +1745,7 @@ function assignCards(
 
   for (let slot = 0; slot < FOUNDATION_COUNT; slot += 1) {
     const cardGuess = topRow.cards[FREE_CELL_COUNT + slot];
-    if (!cardGuess?.rank) {
+    if (cardGuess?.rank == null) {
       continue;
     }
     const suit = MICROSOFT_FOUNDATION_ORDER[slot];
@@ -1658,7 +1793,40 @@ function assignCards(
     (_, columnIndex) => Array<Card>(columnLengths[columnIndex]).fill(-1),
   );
 
-  for (let suit = 0; suit < 4; suit += 1) {
+  const assignmentCards = [...remaining];
+  const weights = guesses.map((guess) =>
+    assignmentCards.map((card) => {
+      const rank = card % 13;
+      const suit = Math.floor(card / 13);
+      const rankScore = guess.rankScores?.[rank] ?? 0;
+      const suitScore = guess.suitScores?.[suit] ?? 0;
+      return (
+        rankScore * 1.8 +
+        suitScore * 0.8 +
+        (guess.rank === rank ? 0.05 : 0) +
+        (guess.suit === suit ? 0.03 : 0)
+      );
+    }),
+  );
+  const deckAssignment = hungarianMax(weights);
+  let assignedFromDeck = false;
+  if (deckAssignment) {
+    assignedFromDeck = true;
+    for (let index = 0; index < guesses.length; index += 1) {
+      const guess = guesses[index];
+      const card = assignmentCards[deckAssignment[index]];
+      if (
+        guess.column !== undefined &&
+        guess.index !== undefined &&
+        card !== undefined &&
+        remaining.delete(card)
+      ) {
+        columns[guess.column][guess.index] = card;
+      }
+    }
+  }
+
+  for (let suit = 0; suit < 4 && !assignedFromDeck; suit += 1) {
     const group = guesses.filter((guess) => guess.suit === suit);
     if (group.length === 0) {
       continue;

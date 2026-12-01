@@ -13,6 +13,11 @@ describe("image import recognition helpers", () => {
 
   it("rejects missing or out-of-range deal numbers", () => {
     expect(parseRecognizedGameNumber("Random 0:00")).toBeNull();
+    expect(
+      parseRecognizedGameNumber(
+        "Solitaire & Casual Games\n0 XP\nMenu\nBack\nRandom 0:00",
+      ),
+    ).toBeNull();
     expect(parseRecognizedGameNumber("Game: #0")).toBeNull();
     expect(parseRecognizedGameNumber("Game: #2147483648")).toBeNull();
   });

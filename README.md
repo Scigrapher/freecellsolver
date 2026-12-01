@@ -120,7 +120,7 @@ Benchmark definitions:
 ## Features
 
 - Load any valid midgame position with the drag-and-drop editor. Move tableau stacks, free-cell cards, and the top foundation card between drop zones.
-- Import a PNG, JPEG, or WebP screenshot of a FreeCell game. Recognition runs entirely in the browser, supports different window sizes and the supplied Microsoft Solitaire card themes, and loads the result into the position editor for review.
+- Import, paste, or screen-capture a FreeCell game image. Recognition runs entirely in the browser, supports different window sizes and the supplied Microsoft Solitaire card themes, and loads the result into the position editor for review.
 - Generate and solve normal 8-column FreeCell deals.
 - Enter a Microsoft Solitaire deal seed in the toolbar to reproduce numbered Microsoft FreeCell deals.
 - Solve the position currently shown on the board, including a partially replayed solution.
@@ -159,8 +159,10 @@ engine.
 
 ### Screenshot recognition
 
-Choose **Import screenshot** in the game toolbar. Images are decoded with the
-browser Canvas API and never uploaded. The recognizer:
+Choose **Import screenshot** in the game toolbar, paste an image from the
+clipboard, or use **Capture screen** to select a screen, window, or browser tab
+through the Screen Capture API. Images are decoded with the browser Canvas API
+and never uploaded. The recognizer:
 
 1. Detects the tableau from card geometry rather than fixed pixel positions.
 2. Reads the Microsoft game/deal number when it is present.

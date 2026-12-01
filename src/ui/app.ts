@@ -64,6 +64,7 @@ export class FreeCellApp {
   private importedRecognition: ImageRecognitionResult | null = null;
   private importPreviewUrl: string | null = null;
   private isImportingImage = false;
+  private isCapturingScreen = false;
 
   private readonly board!: HTMLElement;
   private readonly caption!: HTMLElement;
@@ -105,6 +106,7 @@ export class FreeCellApp {
   private readonly imageImportDialog!: HTMLDialogElement;
   private readonly imageFileInput!: HTMLInputElement;
   private readonly imageChooseButton!: HTMLButtonElement;
+  private readonly imageCaptureButton!: HTMLButtonElement;
   private readonly imageDropZone!: HTMLElement;
   private readonly imagePreview!: HTMLImageElement;
   private readonly imageDropHint!: HTMLElement;
@@ -314,9 +316,10 @@ export class FreeCellApp {
           </div>
 
           <p class="image-import-intro">
-            Screenshots are decoded and recognized entirely in this browser. The image
-            never leaves this device. FreeCell, Microsoft Solitaire Collection, different
-            card themes, and window sizes are supported.
+            Drop, upload, paste, or capture a screenshot. Images are decoded and
+            recognized entirely in this browser and never leave this device. FreeCell,
+            Microsoft Solitaire Collection, different card themes, and window sizes are
+            supported.
           </p>
 
           <input id="image-file" class="visually-hidden" type="file"
@@ -325,11 +328,15 @@ export class FreeCellApp {
           <div class="image-drop-zone" id="image-drop-zone" role="button" tabindex="0">
             <img id="image-preview" alt="Uploaded game screenshot preview" hidden />
             <div class="image-drop-hint" id="image-drop-hint">
-              <strong>Drop a game screenshot here</strong>
-              <span>or choose a PNG, JPEG, or WebP file</span>
+              <strong>Drop, paste, or capture a game screenshot</strong>
+              <span>Press Ctrl+V or Command+V, choose a file, or capture a window</span>
             </div>
-            <button class="button button-primary image-choose-button" id="image-choose"
-              type="button">Choose screenshot</button>
+            <div class="image-source-actions">
+              <button class="button button-primary image-choose-button" id="image-choose"
+                type="button">Choose screenshot</button>
+              <button class="button button-quiet image-capture-button" id="image-capture"
+                type="button">Capture screen</button>
+            </div>
           </div>
 
           <div class="image-import-progress" id="image-import-progress" hidden>
@@ -487,6 +494,7 @@ export class FreeCellApp {
       imageImportDialog: get<HTMLDialogElement>("#image-import"),
       imageFileInput: get<HTMLInputElement>("#image-file"),
       imageChooseButton: get<HTMLButtonElement>("#image-choose"),
+      imageCaptureButton: get<HTMLButtonElement>("#image-capture"),
       imageDropZone: get<HTMLElement>("#image-drop-zone"),
       imagePreview: get<HTMLImageElement>("#image-preview"),
       imageDropHint: get<HTMLElement>("#image-drop-hint"),
@@ -519,6 +527,8 @@ export class FreeCellApp {
     this.editorButton.addEventListener("click", () => this.openEditor());
     this.importButton.addEventListener("click", () => this.openImageImport());
     this.imageChooseButton.addEventListener("click", () => this.imageFileInput.click());
+    this.imageCaptureButton.addEventListener("click", () => void this.captureScreen());
+    window.addEventListener("paste", (event) => this.handleImagePaste(event));
     this.imageFileInput.addEventListener("change", () => {
       const file = this.imageFileInput.files?.[0];
       this.imageFileInput.value = "";
@@ -610,8 +620,80 @@ export class FreeCellApp {
     });
   }
 
+  private handleImagePaste(event: ClipboardEvent): void {
+    if (
+      this.isSolving ||
+      this.isImportingImage ||
+      this.isCapturingScreen ||
+      this.editorDialog.open ||
+      this.settingsDialog.open
+    ) {
+      return;
+    }
+    const file = imageFileFromClipboard(event);
+    if (!file) {
+      return;
+    }
+
+    event.preventDefault();
+    if (!this.imageImportDialog.open) {
+      this.openImageImport();
+    }
+    if (this.imageImportDialog.open) {
+      void this.importImage(file);
+    }
+  }
+
+  private async captureScreen(): Promise<void> {
+    if (this.isImportingImage || this.isCapturingScreen) {
+      return;
+    }
+    const mediaDevices = navigator.mediaDevices;
+    if (!mediaDevices || typeof mediaDevices.getDisplayMedia !== "function") {
+      this.imageImportStatus.dataset.tone = "error";
+      this.imageImportStatus.textContent =
+        "Screen capture is not available in this browser or secure context.";
+      return;
+    }
+
+    this.resetImageImport();
+    this.isCapturingScreen = true;
+    this.updateImageImportControls();
+    this.imageImportStatus.dataset.tone = "working";
+    this.imageImportStatus.textContent =
+      "Choose the game screen, window, or tab to capture.";
+
+    let stream: MediaStream | null = null;
+    try {
+      stream = await mediaDevices.getDisplayMedia({
+        video: true,
+        audio: false,
+      });
+      this.imageImportStatus.textContent = "Capturing the selected screen...";
+      const file = await captureDisplayFrame(stream);
+      this.isCapturingScreen = false;
+      this.updateImageImportControls();
+      await this.importImage(file);
+    } catch (error) {
+      const cancelled =
+        error instanceof DOMException &&
+        (error.name === "AbortError" || error.name === "NotAllowedError");
+      this.imageImportStatus.dataset.tone = cancelled ? "warning" : "error";
+      this.imageImportStatus.textContent = cancelled
+        ? "Screen capture was cancelled."
+        : error instanceof Error
+          ? `Screen capture failed: ${error.message}`
+          : "Screen capture failed.";
+      this.imageImportProgress.hidden = true;
+    } finally {
+      stream?.getTracks().forEach((track) => track.stop());
+      this.isCapturingScreen = false;
+      this.updateImageImportControls();
+    }
+  }
+
   private openImageImport(): void {
-    if (this.isSolving || this.isImportingImage) {
+    if (this.isSolving || this.isImportingImage || this.isCapturingScreen) {
       return;
     }
     this.stopEverything();
@@ -646,22 +728,30 @@ export class FreeCellApp {
   }
 
   private updateImageImportControls(): void {
-    this.imageChooseButton.disabled = this.isImportingImage;
-    this.imageFileInput.disabled = this.isImportingImage;
+    const busy = this.isImportingImage || this.isCapturingScreen;
+    const canCapture =
+      typeof navigator !== "undefined" &&
+      typeof navigator.mediaDevices?.getDisplayMedia === "function";
+    this.imageChooseButton.disabled = busy;
+    this.imageCaptureButton.disabled = busy || !canCapture;
+    this.imageCaptureButton.title = canCapture
+      ? "Capture a screen, window, or browser tab"
+      : "The Screen Capture API is not available in this browser";
+    this.imageFileInput.disabled = busy;
     this.imageDropZone.setAttribute(
       "aria-disabled",
-      String(this.isImportingImage),
+      String(busy),
     );
     this.imageDropZone.setAttribute(
       "aria-busy",
-      String(this.isImportingImage),
+      String(busy),
     );
     this.imageReviewButton.disabled =
-      this.isImportingImage || this.importedRecognition === null;
+      busy || this.importedRecognition === null;
     const cancelButton =
       this.root.querySelector<HTMLButtonElement>("#image-import-cancel");
     if (cancelButton) {
-      cancelButton.disabled = this.isImportingImage;
+      cancelButton.disabled = busy;
     }
   }
 
@@ -1988,6 +2078,80 @@ function formatDuration(milliseconds: number): string {
     return `${Math.round(milliseconds)} ms`;
   }
   return `${(milliseconds / 1_000).toFixed(1)} s`;
+}
+
+function imageFileFromClipboard(event: ClipboardEvent): File | null {
+  const items = event.clipboardData?.items;
+  if (items) {
+    for (const item of items) {
+      if (item.kind !== "file" || !item.type.startsWith("image/")) {
+        continue;
+      }
+      const file = item.getAsFile();
+      if (file) {
+        return file;
+      }
+    }
+  }
+  const file = event.clipboardData?.files?.[0];
+  return file && file.type.startsWith("image/") ? file : null;
+}
+
+async function captureDisplayFrame(stream: MediaStream): Promise<File> {
+  const video = document.createElement("video");
+  video.muted = true;
+  video.playsInline = true;
+  video.srcObject = stream;
+
+  try {
+    await new Promise<void>((resolve, reject) => {
+      if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+        resolve();
+        return;
+      }
+      const timeout = window.setTimeout(
+        () => reject(new Error("The selected screen did not provide a video frame.")),
+        12_000,
+      );
+      const complete = () => {
+        window.clearTimeout(timeout);
+        resolve();
+      };
+      const fail = () => {
+        window.clearTimeout(timeout);
+        reject(new Error("The selected screen could not be read."));
+      };
+      video.addEventListener("loadeddata", complete, { once: true });
+      video.addEventListener("error", fail, { once: true });
+    });
+
+    await video.play();
+    await delay(150);
+    if (video.videoWidth === 0 || video.videoHeight === 0) {
+      throw new Error("The selected screen has no visible pixels.");
+    }
+
+    const canvas = document.createElement("canvas");
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    const context = canvas.getContext("2d");
+    if (!context) {
+      throw new Error("Canvas image processing is not available in this browser.");
+    }
+    context.drawImage(video, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob(resolve, "image/png"),
+    );
+    if (!blob) {
+      throw new Error("The captured screen could not be encoded as an image.");
+    }
+    return new File([blob], `screen-capture-${Date.now()}.png`, {
+      type: "image/png",
+    });
+  } finally {
+    video.pause();
+    video.srcObject = null;
+  }
 }
 
 function escapeHtml(value: string): string {

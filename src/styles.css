@@ -1804,6 +1804,10 @@ h1 span {
   object-fit: contain;
 }
 
+.image-drop-zone img[hidden] {
+  display: none;
+}
+
 .image-drop-hint {
   display: grid;
   gap: 5px;
@@ -1831,6 +1835,26 @@ h1 span {
 .image-choose-button {
   min-height: 40px;
   padding-inline: 20px;
+}
+
+.image-source-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.image-capture-button {
+  min-height: 40px;
+  padding-inline: 18px;
+  border-color: var(--line);
+  background: rgba(255, 255, 255, 0.56);
+  color: var(--green);
+}
+
+.image-capture-button:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.82);
 }
 
 .image-import-progress {
