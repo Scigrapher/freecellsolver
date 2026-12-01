@@ -23,6 +23,7 @@ import {
   type ImageRecognitionResult,
 } from "./image-import";
 import { movingCardGeometry } from "./card-animation";
+import { notationMarkup, notationMoveTokens } from "./solution-notation";
 import { buildTimeline, type TimelineStep } from "./timeline";
 
 type StatusTone = "idle" | "working" | "success" | "warning" | "error";
@@ -71,6 +72,8 @@ export class FreeCellApp {
   private importPreviewUrl: string | null = null;
   private isImportingImage = false;
   private isCapturingScreen = false;
+  private linkedHoverStep: number | null = null;
+  private linkedFocusStep: number | null = null;
 
   private readonly board!: HTMLElement;
   private readonly caption!: HTMLElement;
@@ -597,6 +600,44 @@ export class FreeCellApp {
     this.copyNotationButton.addEventListener("click", () =>
       void this.copyStandardNotation(),
     );
+    this.notationOutput.addEventListener("pointerover", (event) => {
+      this.updateLinkedHoverFromTarget(event.target);
+    });
+    this.stepsList.addEventListener("pointerover", (event) => {
+      this.updateLinkedHoverFromTarget(event.target);
+    });
+    this.notationOutput.addEventListener("pointerout", (event) => {
+      if (this.linkedStepFromTarget(event.relatedTarget) === null) {
+        this.setLinkedHoverStep(null);
+      }
+    });
+    this.stepsList.addEventListener("pointerout", (event) => {
+      if (this.linkedStepFromTarget(event.relatedTarget) === null) {
+        this.setLinkedHoverStep(null);
+      }
+    });
+    this.notationOutput.addEventListener("focusin", (event) => {
+      this.setLinkedFocusStep(this.linkedStepFromTarget(event.target));
+    });
+    this.stepsList.addEventListener("focusin", (event) => {
+      this.setLinkedFocusStep(this.linkedStepFromTarget(event.target));
+    });
+    this.notationOutput.addEventListener("focusout", (event) => {
+      if (this.linkedStepFromTarget(event.relatedTarget) === null) {
+        this.setLinkedFocusStep(null);
+      }
+    });
+    this.stepsList.addEventListener("focusout", (event) => {
+      if (this.linkedStepFromTarget(event.relatedTarget) === null) {
+        this.setLinkedFocusStep(null);
+      }
+    });
+    this.notationOutput.addEventListener("click", (event) => {
+      const step = this.linkedStepFromTarget(event.target, "notation");
+      if (step !== null) {
+        void this.jumpToStep(step);
+      }
+    });
     this.settingsButton.addEventListener("click", () => {
       if (!this.isSolving) {
         this.settingsDialog.showModal();
@@ -1201,7 +1242,10 @@ export class FreeCellApp {
 
   private renderSolutionHeader(result: ParallelSolveResult): void {
     this.stepsSection.hidden = false;
-    this.notationOutput.textContent = this.solutionNotation;
+    this.notationOutput.innerHTML = notationMarkup(
+      notationMoveTokens(this.steps.map((step) => step.move)),
+      10,
+    );
     const count = this.root.querySelector<HTMLElement>("#step-count");
     const time = this.root.querySelector<HTMLElement>("#solution-time");
     if (count) {
@@ -1234,6 +1278,8 @@ export class FreeCellApp {
     this.steps = [];
     this.solutionNotation = "";
     this.stepIndex = 0;
+    this.linkedHoverStep = null;
+    this.linkedFocusStep = null;
     this.stepsSection.hidden = true;
     this.searchStats.hidden = true;
     this.stepsList.innerHTML = "";
@@ -1590,6 +1636,8 @@ export class FreeCellApp {
   }
 
   private renderSteps(): void {
+    this.linkedHoverStep = null;
+    this.linkedFocusStep = null;
     this.stepsList.innerHTML = this.steps
       .map(
         (step) => `
@@ -1616,6 +1664,73 @@ export class FreeCellApp {
       });
     });
     this.updateStepSelection();
+  }
+
+  private linkedStepFromTarget(
+    target: EventTarget | null,
+    scope: "notation" | "list" | "any" = "any",
+  ): number | null {
+    if (!(target instanceof Element)) {
+      return null;
+    }
+    if (scope !== "list") {
+      const token = target.closest<HTMLElement>("[data-notation-step]");
+      if (token && this.notationOutput.contains(token)) {
+        const step = Number(token.dataset.notationStep);
+        return Number.isInteger(step) && step > 0 ? step : null;
+      }
+    }
+    if (scope !== "notation") {
+      const item = target.closest<HTMLElement>("[data-step]");
+      if (item && this.stepsList.contains(item)) {
+        const step = Number(item.dataset.step);
+        return Number.isInteger(step) && step > 0 ? step : null;
+      }
+    }
+    return null;
+  }
+
+  private updateLinkedHoverFromTarget(target: EventTarget | null): void {
+    const step = this.linkedStepFromTarget(target);
+    if (step !== null) {
+      this.setLinkedHoverStep(step);
+    }
+  }
+
+  private setLinkedHoverStep(step: number | null): void {
+    if (step === this.linkedHoverStep) {
+      return;
+    }
+    this.linkedHoverStep = step;
+    this.updateLinkedStepHighlight();
+  }
+
+  private setLinkedFocusStep(step: number | null): void {
+    if (step === this.linkedFocusStep) {
+      return;
+    }
+    this.linkedFocusStep = step;
+    this.updateLinkedStepHighlight();
+  }
+
+  private updateLinkedStepHighlight(): void {
+    this.stepsList
+      .querySelectorAll<HTMLElement>(".is-linked-highlight")
+      .forEach((element) => element.classList.remove("is-linked-highlight"));
+    this.notationOutput
+      .querySelectorAll<HTMLElement>(".is-linked-highlight")
+      .forEach((element) => element.classList.remove("is-linked-highlight"));
+
+    const step = this.linkedHoverStep ?? this.linkedFocusStep;
+    if (step === null) {
+      return;
+    }
+    this.stepsList
+      .querySelector<HTMLElement>(`[data-step="${step}"]`)
+      ?.classList.add("is-linked-highlight");
+    this.notationOutput
+      .querySelector<HTMLElement>(`[data-notation-step="${step}"]`)
+      ?.classList.add("is-linked-highlight");
   }
 
   private async jumpToStep(target: number): Promise<void> {
