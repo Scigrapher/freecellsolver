@@ -1,4 +1,4 @@
-import { advanceFoundations, applyMove, type Move } from "./moves";
+import { advanceSafeFoundations, applyMove, type Move } from "./moves";
 import type {
   SolveWorkerRequest,
   WorkerResponse,
@@ -44,7 +44,7 @@ function runSearch(request: SolveWorkerRequest): void {
     const branchState = start.clone();
     const rootMove = request.rootMoves[branchIndex];
     applyMove(branchState, rootMove);
-    const rootFoundationMoves = advanceFoundations(branchState);
+    const rootFoundationMoves = advanceSafeFoundations(branchState);
 
     const result = solveFromState(branchState, {
       maxExpanded: request.maxExpandedPerBranch,

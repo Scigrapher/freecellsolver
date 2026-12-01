@@ -1,7 +1,7 @@
 import { availableParallelism } from "node:os";
 import { Worker } from "node:worker_threads";
 import {
-  advanceFoundations,
+  advanceSafeFoundations,
   generateLegalMoves,
   type Move,
 } from "../src/solver/moves";
@@ -71,7 +71,7 @@ export async function solveWithThreads(
   const startedAt = now();
   const hashBits = options.hashBits ?? 64;
   const prepared = GameState.fromSnapshot(snapshot, hashBits);
-  const prefixMoves = advanceFoundations(prepared);
+  const prefixMoves = advanceSafeFoundations(prepared);
   const deadline = options.deadline ?? Number.POSITIVE_INFINITY;
   const maxExpandedPerBranch = options.maxExpandedPerBranch ?? 500_000;
   const maxTableEntriesPerBranch =

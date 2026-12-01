@@ -9,10 +9,12 @@ import {
   microsoftFreeCellDeck,
   parseCard,
   shuffledDeck,
+  sortedDeck,
 } from "./cards";
 import {
   advanceFoundations,
   advanceFoundationsInPlace,
+  advanceSafeFoundations,
   applyKnownLegalMove,
   applyMove,
   generateLegalMoves,
@@ -312,6 +314,35 @@ describe("FreeCell move rules", () => {
     const moves = advanceFoundations(state);
     expect(moves).toHaveLength(4);
     expect(state.isSolved()).toBe(true);
+  });
+
+  it("keeps legal foundation moves that are not safe to force", () => {
+    const exposed = cardsFromText("3H 2H");
+    const foundations = [3, 3, 1, 3];
+    const foundationCards = new Set(
+      foundations.flatMap((count, suit) =>
+        Array.from({ length: count }, (_, rank) => suit * 13 + rank),
+      ),
+    );
+    const columns = [exposed, ...Array.from({ length: 7 }, () => [] as number[])];
+    for (const card of sortedDeck()) {
+      if (!foundationCards.has(card) && !exposed.includes(card)) {
+        columns[(card % 7) + 1].push(card);
+      }
+    }
+    const state = GameState.fromSnapshot(
+      snapshot(
+        columns,
+        [null, null, null, null],
+        foundations,
+      ),
+    );
+
+    const moves = advanceSafeFoundations(state);
+
+    expect(moves).toEqual([{ type: "tableau-to-foundation", from: 0 }]);
+    expect(state.columns[0].map(cardCode)).toEqual(["3H"]);
+    expect(state.foundations).toEqual([3, 3, 2, 3]);
   });
 
   it("undoes moves and automatic foundation moves exactly", () => {

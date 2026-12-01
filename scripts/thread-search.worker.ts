@@ -1,6 +1,6 @@
 import { parentPort, workerData } from "node:worker_threads";
 import {
-  advanceFoundations,
+  advanceSafeFoundations,
   applyMove,
   type Move,
 } from "../src/solver/moves";
@@ -51,7 +51,7 @@ function runSearch(job: ThreadSolveRequest): void {
     const branchState = start.clone();
     const rootMove = job.rootMoves[branchIndex];
     applyMove(branchState, rootMove);
-    const rootFoundationMoves = advanceFoundations(branchState);
+    const rootFoundationMoves = advanceSafeFoundations(branchState);
 
     const result = solveFromState(branchState, {
       maxExpanded: job.maxExpandedPerBranch,

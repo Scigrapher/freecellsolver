@@ -1,7 +1,7 @@
 import { isDescendingAlternating, rankOf } from "./cards";
 import {
-  advanceFoundations,
-  advanceFoundationsInPlace,
+  advanceSafeFoundations,
+  advanceSafeFoundationsInPlace,
   applyKnownLegalMove,
   generateLegalMoves,
   undoAppliedMoves,
@@ -159,7 +159,6 @@ class TranspositionTable {
   private collisionCount = 0;
 
   constructor(
-    maxExpanded: number,
     hashBits: HashBits,
     maxTableEntries: number,
   ) {
@@ -168,16 +167,11 @@ class TranspositionTable {
     const configuredLimit = maxTableEntries === 0
       ? MAX_INDEXABLE_TABLE_CAPACITY
       : Math.min(maxTableEntries, MAX_INDEXABLE_TABLE_CAPACITY);
-    const expansionLimit = Number.isFinite(maxExpanded)
-      ? Math.min(maxExpanded * 2, MAX_INDEXABLE_TABLE_CAPACITY)
-      : MAX_INDEXABLE_TABLE_CAPACITY;
-    const targetCapacity = Math.min(configuredLimit, expansionLimit);
-    const tableConstrained =
-      maxTableEntries !== 0 && maxTableEntries < expansionLimit;
+    const tableConstrained = configuredLimit < MAX_INDEXABLE_TABLE_CAPACITY;
     while (
       (tableConstrained
-        ? maxCapacity * 2 <= targetCapacity
-        : maxCapacity < targetCapacity) &&
+        ? maxCapacity * 2 <= configuredLimit
+        : maxCapacity < configuredLimit) &&
       maxCapacity < MAX_INDEXABLE_TABLE_CAPACITY
     ) {
       maxCapacity *= 2;
@@ -384,7 +378,6 @@ export function solveFromState(
   const deadline = options.deadline ?? Number.POSITIVE_INFINITY;
   const hashBits = initialState.hashBits;
   const table = new TranspositionTable(
-    maxExpanded,
     hashBits,
     maxTableEntries,
   );
@@ -500,7 +493,7 @@ export function solveFromState(
           cards: applyKnownLegalMove(searchState, move),
         },
       ];
-      const foundationMoveCount = advanceFoundationsInPlace(
+      const foundationMoveCount = advanceSafeFoundationsInPlace(
         searchState,
         undefined,
         applications,
@@ -614,7 +607,7 @@ function seekNodeState(
         cards: applyKnownLegalMove(state, move),
       },
     ];
-    advanceFoundationsInPlace(state, undefined, applications);
+    advanceSafeFoundationsInPlace(state, undefined, applications);
     currentPath.push({ node, applications });
   }
 }
@@ -636,7 +629,7 @@ function reconstructMoves(goal: SearchNode, initialState: GameState): Move[] {
     const move = directMoves[index];
     moves.push(move);
     applyKnownLegalMove(replay, move);
-    moves.push(...advanceFoundations(replay));
+    moves.push(...advanceSafeFoundations(replay));
   }
   return moves;
 }

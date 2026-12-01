@@ -1,4 +1,4 @@
-import { advanceFoundations } from "./moves";
+import { advanceSafeFoundations } from "./moves";
 import {
   solveFromState,
   type SearchLimitReason,
@@ -271,7 +271,7 @@ function runDeal(
   const state = options.dealSource === "microsoft"
     ? GameState.fromMicrosoftDeal(seed, options.hashBits)
     : GameState.fromDeal(seed, options.hashBits);
-  const prefixMoves = advanceFoundations(state);
+  const prefixMoves = advanceSafeFoundations(state);
   const mode: MoveMode = supermoves
     ? "with-supermoves"
     : "without-supermoves";

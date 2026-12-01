@@ -1,4 +1,4 @@
-import { advanceFoundations, generateLegalMoves, type Move } from "./moves";
+import { advanceSafeFoundations, generateLegalMoves, type Move } from "./moves";
 import type {
   SolveWorkerRequest,
   WorkerResponse,
@@ -82,7 +82,7 @@ export class ParallelSolver {
     const deadline = deadlineForTimeLimit(startedAt, timeLimit);
 
     const prepared = GameState.fromSnapshot(snapshot, hashBits);
-    const prefixMoves = advanceFoundations(prepared);
+    const prefixMoves = advanceSafeFoundations(prepared);
     if (prepared.isSolved()) {
       return {
         status: "solved",

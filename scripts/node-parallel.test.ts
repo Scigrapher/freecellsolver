@@ -9,6 +9,24 @@ import {
 } from "./node-parallel";
 
 describe("Node worker-thread search", () => {
+  it("solves Microsoft seed 1941 and returns a legal replay", async () => {
+    const original = GameState.fromMicrosoftDeal(1941);
+    const result = await solveWithThreads(original.toSnapshot(), {
+      threads: 1,
+      maxExpandedPerBranch: 500_000,
+      deadline: Date.now() + 120_000,
+      supermoves: true,
+    });
+
+    expect(result.status).toBe("solved");
+
+    const replay = original.clone();
+    for (const move of [...result.prefixMoves, ...result.moves]) {
+      applyMove(replay, move);
+    }
+    expect(replay.isSolved()).toBe(true);
+  }, 120_000);
+
   it("splits a deal across workers and returns a legal replay", async () => {
     const original = GameState.fromDeal(1);
     const result = await solveWithThreads(original.toSnapshot(), {

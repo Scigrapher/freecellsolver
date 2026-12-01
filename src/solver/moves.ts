@@ -584,10 +584,25 @@ export function advanceFoundations(state: GameState): Move[] {
   return moves;
 }
 
+export function advanceSafeFoundations(state: GameState): Move[] {
+  const moves: Move[] = [];
+  advanceSafeFoundationsInPlace(state, moves);
+  return moves;
+}
+
+export function advanceSafeFoundationsInPlace(
+  state: GameState,
+  moves?: Move[],
+  applications?: AppliedMove[],
+): number {
+  return advanceFoundationsInPlace(state, moves, applications, true);
+}
+
 export function advanceFoundationsInPlace(
   state: GameState,
   moves?: Move[],
   applications?: AppliedMove[],
+  safeOnly = false,
 ): number {
   let count = 0;
   let progressed = true;
@@ -599,7 +614,9 @@ export function advanceFoundationsInPlace(
       const cards = state.columns[column];
       if (
         cards.length > 0 &&
-        cardCanEnterFoundation(cards[cards.length - 1], state.foundations)
+        cardCanEnterFoundation(cards[cards.length - 1], state.foundations) &&
+        (!safeOnly ||
+          isSafeFoundationCard(cards[cards.length - 1], state.foundations))
       ) {
         const move: Move = { type: "tableau-to-foundation", from: column };
         const cards = applyKnownLegalMove(state, move);
@@ -612,7 +629,11 @@ export function advanceFoundationsInPlace(
 
     for (let freeCell = 0; freeCell < 4; freeCell += 1) {
       const card = state.freeCells[freeCell];
-      if (card !== null && cardCanEnterFoundation(card, state.foundations)) {
+      if (
+        card !== null &&
+        cardCanEnterFoundation(card, state.foundations) &&
+        (!safeOnly || isSafeFoundationCard(card, state.foundations))
+      ) {
         const move: Move = { type: "freecell-to-foundation", from: freeCell };
         const cards = applyKnownLegalMove(state, move);
         moves?.push(move);
@@ -624,6 +645,32 @@ export function advanceFoundationsInPlace(
   }
 
   return count;
+}
+
+/**
+ * A foundation card is safe to move automatically when every lower card of
+ * both opposite colors is already home. Otherwise that card might still be
+ * needed as a tableau destination.
+ */
+export function isSafeFoundationCard(
+  card: Card,
+  foundations: readonly number[],
+): boolean {
+  const rank = rankOf(card);
+  if (rank === 12) {
+    return true;
+  }
+
+  const suit = suitOf(card);
+  const oppositeColors =
+    suit === 1 || suit === 2
+      ? [0, 3]
+      : [1, 2];
+  const requiredOppositeFoundationCount = rank + 2;
+  return oppositeColors.every(
+    (oppositeSuit) =>
+      foundations[oppositeSuit] >= requiredOppositeFoundationCount,
+  );
 }
 
 export function describeMove(state: GameState, move: Move): string {
