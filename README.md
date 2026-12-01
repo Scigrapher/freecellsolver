@@ -232,7 +232,9 @@ through the Screen Capture API. Images are decoded with the browser Canvas API
 and never uploaded. The recognizer:
 
 1. Detects the fixed eight-column tableau grid from visible card runs, inferring
-   empty tableau columns instead of requiring card pixels in every slot.
+   empty tableau columns instead of requiring card pixels in every slot. It
+   supports both the desktop and iOS card pitches and the iOS portrait/landscape
+   top-cell arrangements.
 2. Reads the Microsoft game/deal number when it is present.
 3. Reconstructs the exact opening layout for a recognized Microsoft deal.
 4. For screenshots that do not show a deal number, reads card ranks and suits

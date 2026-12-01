@@ -1,5 +1,6 @@
 import { createWorker, OEM, PSM, type Worker } from "tesseract.js";
 import {
+  CARD_COUNT,
   MICROSOFT_FREECELL_MAX_SEED,
   RANK_LABELS,
   SUITS,
@@ -16,6 +17,8 @@ const FREE_CELL_COUNT = 4;
 const FOUNDATION_COUNT = 4;
 const CARD_ASPECT_RATIO = 1.4;
 const STACK_STEP_RATIO = 0.395;
+const IOS_CARD_ASPECT_RATIO = 1.4;
+const IOS_STACK_STEP_RATIO = 0.5;
 
 const RANK_WHITELIST = "0123456789AJQK";
 const RANK_FALLBACKS: Record<string, string> = {
@@ -60,11 +63,20 @@ export interface ColumnBox {
 interface BoardGeometry {
   columns: ColumnBox[];
   topColumns: ColumnBox[];
+  topSlotTop: number;
+  topSlotHeight: number;
+  topSlotStep: number;
+  foundationsFirst: boolean;
   tableauTop: number;
   cardWidth: number;
   cardHeight: number;
   stackStep: number;
   tableauCounts: number[];
+  columnBottoms: number[];
+  countEvidence: Array<{
+    includedScores: number[];
+    nextScore: number;
+  }>;
   topSlotsOccupied: boolean[];
 }
 
@@ -137,7 +149,7 @@ export function parseRecognizedGameNumber(text: string): number | null {
 
   const hashed = text.match(/#\s*([0-9OoIlSsBb|]{1,12})/);
   const labelled = text.match(
-    /\b(?:game|deal)\b[^\n0-9OoIlSsBb|]{0,24}[:#]?\s*([0-9OoIlSsBb|]{1,12})/i,
+    /\b(?:game|deal)\b[\s\S]{0,32}?[:#]?\s*([0-9OoIlSsBb|]{1,12})/i,
   );
   const rawDigits = hashed?.[1] ?? labelled?.[1];
   const digits = rawDigits ? normalizeDigits(rawDigits) : null;
@@ -146,6 +158,9 @@ export function parseRecognizedGameNumber(text: string): number | null {
   }
 
   const value = Number(digits);
+  if (hashed && !labelled && value < 100) {
+    return null;
+  }
   return Number.isSafeInteger(value) &&
     value >= 1 &&
     value <= MICROSOFT_FREECELL_MAX_SEED
@@ -281,6 +296,28 @@ function isLikelyGreen(r: number, g: number, b: number): boolean {
   return g > 32 && g > r * 1.09 && g > b * 1.06;
 }
 
+function dominantNeutralLuminance(data: Uint8ClampedArray): number {
+  const bins = new Map<number, number>();
+  for (let index = 0; index < data.length; index += 4) {
+    const [r, g, b] = pixelAt(data, index);
+    const red = r > 90 && r - g > 14 && r - b > 12;
+    if (red) {
+      continue;
+    }
+    const bin = Math.round((r + g + b) / 3 / 8);
+    bins.set(bin, (bins.get(bin) ?? 0) + 1);
+  }
+  let bestBin = 255 / 8;
+  let bestCount = 0;
+  for (const [bin, count] of bins) {
+    if (count > bestCount) {
+      bestBin = bin;
+      bestCount = count;
+    }
+  }
+  return bestBin * 8;
+}
+
 function isBackground(
   r: number,
   g: number,
@@ -288,7 +325,7 @@ function isBackground(
   reference: { r: number; g: number; b: number },
   greenBackground: boolean,
 ): boolean {
-  return colorDistance(r, g, b, reference) < 82 ||
+  return colorDistance(r, g, b, reference) < 52 ||
     (greenBackground && isLikelyGreen(r, g, b));
 }
 
@@ -305,7 +342,10 @@ function isCardPixel(
   const average = (r + g + b) / 3;
   const maximum = Math.max(r, g, b);
   const minimum = Math.min(r, g, b);
-  return average > 96 || (average < 92 && maximum - minimum < 58);
+  const red = r > 90 && r - g > 14 && r - b > 12;
+  return average > 96 ||
+    red ||
+    (average < 92 && maximum - minimum < 58);
 }
 
 function estimateBackground(
@@ -452,8 +492,35 @@ export function inferTableauColumnGrid(
     );
   }
 
-  const medianWidth = median(sortedRuns.map((column) => column.width));
-  const widthCompatible = sortedRuns.filter(
+  const roughWidth = median(sortedRuns.map((column) => column.width));
+  const clusters: ColumnBox[][] = [];
+  for (const run of sortedRuns) {
+    const current = clusters[clusters.length - 1];
+    const previous = current?.[current.length - 1];
+    if (
+      current &&
+      previous &&
+      run.left - previous.right <= roughWidth * 2.1
+    ) {
+      current.push(run);
+    } else {
+      clusters.push([run]);
+    }
+  }
+  clusters.sort((a, b) => {
+    const score = (cluster: ColumnBox[]): number =>
+      cluster.length * 1_000_000 +
+      cluster.reduce((sum, column) => sum + column.score, 0);
+    return score(b) - score(a);
+  });
+  const tableauRuns = clusters[0].length > 1 ? clusters[0] : sortedRuns;
+
+  const narrowRuns = tableauRuns.filter(
+    (column) => column.width <= imageWidth * 0.15,
+  );
+  const widthBasis = narrowRuns.length > 0 ? narrowRuns : tableauRuns;
+  const medianWidth = median(widthBasis.map((column) => column.width));
+  const widthCompatible = widthBasis.filter(
     (column) =>
       column.width >= medianWidth * 0.72 &&
       column.width <= medianWidth * 1.28,
@@ -473,7 +540,7 @@ export function inferTableauColumnGrid(
 
   const cardWidth = median(observed.map((column) => column.width));
   const centeredLeft = (imageWidth - cardWidth) / 2;
-  const minimumPitch = cardWidth * 1.18;
+  const minimumPitch = cardWidth * 1.05;
   const maximumPitch = cardWidth * 1.75;
   const pitchCandidates = new Set<number>([cardWidth * 1.42]);
 
@@ -574,6 +641,33 @@ export function inferTableauColumnGrid(
   const fittedBySlot = new Map<number, ColumnBox>();
   slots.forEach((slot, index) => fittedBySlot.set(slot, observed[index]));
 
+  for (const run of sortedRuns) {
+    if (
+      run.width < cardWidth * 0.6 ||
+      run.width > cardWidth * 2.5
+    ) {
+      continue;
+    }
+    for (let slot = 0; slot < TABLEAU_COLUMN_COUNT; slot += 1) {
+      if (fittedBySlot.has(slot)) {
+        continue;
+      }
+      const expectedLeft = centeredLeft + (slot - 3.5) * pitch;
+      const expectedRight = expectedLeft + cardWidth;
+      if (
+        expectedLeft >= run.left - alignmentTolerance &&
+        expectedRight <= run.right + alignmentTolerance
+      ) {
+        fittedBySlot.set(slot, {
+          left: expectedLeft,
+          right: expectedRight,
+          width: cardWidth,
+          score: Math.max(1, run.score * (cardWidth / run.width)),
+        });
+      }
+    }
+  }
+
   return Array.from({ length: TABLEAU_COLUMN_COUNT }, (_, slot) => {
     const observedColumn = fittedBySlot.get(slot);
     if (observedColumn) {
@@ -590,8 +684,8 @@ export function inferTableauColumnGrid(
 }
 
 function detectColumns(buffer: PixelBuffer): ColumnBox[] {
-  const startY = Math.floor(buffer.height * 0.28);
-  const endY = Math.floor(buffer.height * 0.86);
+  const startY = Math.floor(buffer.height * 0.08);
+  const endY = Math.floor(buffer.height * 0.92);
   const columnPixels = new Uint32Array(buffer.width);
 
   for (let y = startY; y < endY; y += 2) {
@@ -621,12 +715,12 @@ function detectColumns(buffer: PixelBuffer): ColumnBox[] {
       score += columnPixels[x];
     } else if (start >= 0) {
       gap += 1;
-      if (gap > 6) {
+      if (gap > 0) {
         const right = x - gap;
         const width = right - start;
         if (
           width >= buffer.width * 0.018 &&
-          width <= buffer.width * 0.15
+          width <= buffer.width * 0.55
         ) {
           runs.push({ left: start, right, width, score });
         }
@@ -651,8 +745,8 @@ function bandStartCandidates(
   columns: ColumnBox[],
 ): number[] {
   const candidates: number[] = [];
-  const startY = Math.floor(buffer.height * 0.2);
-  const endY = Math.floor(buffer.height * 0.7);
+  const startY = Math.floor(buffer.height * 0.08);
+  const endY = Math.floor(buffer.height * 0.9);
   const density = new Uint8Array(buffer.height);
   let maximumDense = 0;
   for (let y = startY; y < endY; y += 1) {
@@ -722,14 +816,25 @@ function measureBoardAt(
   columns: ColumnBox[],
   top: number,
   cardWidth: number,
-): Pick<BoardGeometry, "tableauCounts" | "cardHeight" | "stackStep"> {
-  const cardHeight = cardWidth * CARD_ASPECT_RATIO;
-  const stackStep = cardWidth * STACK_STEP_RATIO;
-  const tableauCounts = columns.map((column) => {
+  cardAspectRatio: number,
+  stackStepRatio: number,
+): Pick<
+  BoardGeometry,
+  "tableauCounts" | "columnBottoms" | "cardHeight" | "stackStep"
+> {
+  const cardHeight = cardWidth * cardAspectRatio;
+  const stackStep = cardWidth * stackStepRatio;
+  const columnBottoms = columns.map((column) => {
     if (column.score === 0) {
       return 0;
     }
-    const bottom = findColumnBottom(buffer, column, top, cardHeight);
+    return findColumnBottom(buffer, column, top, cardHeight);
+  });
+  const tableauCounts = columns.map((column, index) => {
+    if (column.score === 0) {
+      return 0;
+    }
+    const bottom = columnBottoms[index];
     if (bottom <= top + 2) {
       return 0;
     }
@@ -739,7 +844,7 @@ function measureBoardAt(
       30,
     );
   });
-  return { tableauCounts, cardHeight, stackStep };
+  return { tableauCounts, columnBottoms, cardHeight, stackStep };
 }
 
 function buildTopColumns(columns: ColumnBox[], cardWidth: number): ColumnBox[] {
@@ -760,25 +865,47 @@ function detectBoardGeometry(buffer: PixelBuffer): BoardGeometry {
   const candidates = bandStartCandidates(buffer, columns);
   const cardWidths = columns.map((column) => column.width).sort((a, b) => a - b);
   const cardWidth = cardWidths[Math.floor(cardWidths.length / 2)];
+  const pitches = columns
+    .slice(1)
+    .map((column, index) => column.left - columns[index].left)
+    .filter((pitch) => pitch > 0)
+    .sort((a, b) => a - b);
+  const columnPitch = pitches[Math.floor(pitches.length / 2)] ?? cardWidth * 1.42;
+  const iosLayout = columnPitch / cardWidth < 1.25;
+  const cardAspectRatio = iosLayout
+    ? IOS_CARD_ASPECT_RATIO
+    : CARD_ASPECT_RATIO;
+  const stackStepRatio = iosLayout
+    ? IOS_STACK_STEP_RATIO
+    : STACK_STEP_RATIO;
 
   let best:
     | {
         top: number;
         totalCards: number;
         counts: number[];
+        columnBottoms: number[];
         cardHeight: number;
         stackStep: number;
       }
     | null = null;
 
   for (const top of candidates) {
-    const measured = measureBoardAt(buffer, columns, top, cardWidth);
+    const measured = measureBoardAt(
+      buffer,
+      columns,
+      top,
+      cardWidth,
+      cardAspectRatio,
+      stackStepRatio,
+    );
     const totalCards = measured.tableauCounts.reduce((sum, count) => sum + count, 0);
     if (!best || totalCards > best.totalCards) {
       best = {
         top,
         totalCards,
         counts: measured.tableauCounts,
+        columnBottoms: measured.columnBottoms,
         cardHeight: measured.cardHeight,
         stackStep: measured.stackStep,
       };
@@ -791,17 +918,42 @@ function detectBoardGeometry(buffer: PixelBuffer): BoardGeometry {
     );
   }
 
-  const slotTop = best.top - best.cardHeight - cardWidth * 0.2;
-  const topColumns = buildTopColumns(columns, cardWidth);
-  const topSlotsOccupied = topColumns.map((column) => {
+  const iosPortrait = iosLayout && buffer.height > buffer.width;
+  const iosLandscape = iosLayout && buffer.width >= buffer.height;
+  const slotTop = iosPortrait
+    ? best.top - cardWidth * 1.8
+    : iosLandscape
+      ? best.top + cardWidth * 0.08
+      : best.top - best.cardHeight - cardWidth * 0.2;
+  const slotHeight = iosPortrait
+    ? cardWidth * 1.6
+    : iosLandscape
+      ? cardWidth * 1.1
+      : best.cardHeight;
+  const slotStep = iosLandscape ? cardWidth * 1.62 : 0;
+  const topColumns = iosPortrait
+    ? columns.map((column) => ({ ...column }))
+    : iosLandscape
+      ? columns.map((_column, index) => {
+          const left = buffer.width * (index < FOUNDATION_COUNT ? 0.08 : 0.855);
+          return {
+            left,
+            right: left + cardWidth,
+            width: cardWidth,
+            score: 0,
+          };
+        })
+      : buildTopColumns(columns, cardWidth);
+  const topSlotsOccupied = topColumns.map((column, index) => {
     if (slotTop < 0) {
       return false;
     }
     const insetX = Math.round(column.width * 0.16);
     const startX = Math.round(column.left + insetX);
     const endX = Math.round(column.right - insetX);
-    const startY = Math.round(slotTop + best.cardHeight * 0.2);
-    const endY = Math.round(slotTop + best.cardHeight * 0.8);
+    const rowOffset = iosLandscape ? (index % FOUNDATION_COUNT) * slotStep : 0;
+    const startY = Math.round(slotTop + rowOffset + slotHeight * 0.2);
+    const endY = Math.round(slotTop + rowOffset + slotHeight * 0.8);
     let cardPixels = 0;
     let total = 0;
     for (let y = startY; y < endY; y += 3) {
@@ -816,15 +968,25 @@ function detectBoardGeometry(buffer: PixelBuffer): BoardGeometry {
     }
     return total > 0 && cardPixels / total > 0.42;
   });
+  const tableauCounts = reconcileEmptyTopCounts(
+    best.counts,
+    topSlotsOccupied,
+  );
 
   return {
     columns,
     topColumns,
+    topSlotTop: slotTop,
+    topSlotHeight: slotHeight,
+    topSlotStep: slotStep,
+    foundationsFirst: iosLayout,
     tableauTop: best.top,
     cardWidth,
     cardHeight: best.cardHeight,
     stackStep: best.stackStep,
-    tableauCounts: best.counts,
+    tableauCounts,
+    columnBottoms: best.columnBottoms,
+    countEvidence: [],
     topSlotsOccupied,
   };
 }
@@ -835,9 +997,56 @@ function openingMicrosoftSnapshot(seed: number): PositionSnapshot {
 
 function isOpeningShape(counts: number[], occupied: boolean[]): boolean {
   const openingCounts = [7, 7, 7, 7, 6, 6, 6, 6];
-  return occupied.every((value) => !value) &&
-    counts.length === openingCounts.length &&
-    counts.every((count, index) => count === openingCounts[index]);
+  if (
+    !occupied.every((value) => !value) ||
+    counts.length !== openingCounts.length
+  ) {
+    return false;
+  }
+  const total = counts.reduce((sum, count) => sum + count, 0);
+  const distance = counts.reduce(
+    (sum, count, index) => sum + Math.abs(count - openingCounts[index]),
+    0,
+  );
+  return total >= 51 && total <= 53 && distance <= 2;
+}
+
+export function reconcileEmptyTopCounts(
+  counts: number[],
+  occupied: boolean[],
+): number[] {
+  if (occupied.some(Boolean)) {
+    return counts;
+  }
+  const openingCounts = [7, 7, 7, 7, 6, 6, 6, 6];
+  const reconciled = [...counts];
+  let excess = reconciled.reduce((sum, count) => sum + count, 0) - CARD_COUNT;
+  while (excess > 0) {
+    const preferred = reconciled
+      .map((count, index) => ({
+        index,
+        difference: count - openingCounts[index],
+        count,
+      }))
+      .filter((item) => item.count > 0 && item.difference > 0)
+      .sort(
+        (a, b) =>
+          b.difference - a.difference ||
+          b.count - a.count ||
+          b.index - a.index,
+      );
+    const fallback = reconciled
+      .map((count, index) => ({ index, count }))
+      .filter((item) => item.count > 0)
+      .sort((a, b) => b.count - a.count || b.index - a.index);
+    const candidate = preferred[0] ?? fallback[0];
+    if (!candidate) {
+      break;
+    }
+    reconciled[candidate.index] -= 1;
+    excess -= 1;
+  }
+  return reconciled;
 }
 
 async function createLocalOcrWorker(
@@ -946,8 +1155,8 @@ function sourceRectForCard(
   return {
     x: (column.left + geometry.cardWidth * 0.025) * scaleX,
     y: (top + geometry.cardWidth * 0.025) * scaleY,
-    width: geometry.cardWidth * 0.23 * scaleX,
-    height: geometry.cardWidth * 0.23 * scaleY,
+    width: geometry.cardWidth * (geometry.foundationsFirst ? 0.48 : 0.23) * scaleX,
+    height: geometry.cardWidth * (geometry.foundationsFirst ? 0.42 : 0.23) * scaleY,
   };
 }
 
@@ -955,15 +1164,18 @@ function sourceRectForTopSlot(
   session: OcrSession,
   column: ColumnBox,
   geometry: BoardGeometry,
+  index: number,
 ): { x: number; y: number; width: number; height: number } {
   const scaleX = session.sourceWidth / session.analysisWidth;
   const scaleY = session.sourceHeight / session.analysisHeight;
-  const slotTop = geometry.tableauTop - geometry.cardHeight - geometry.cardWidth * 0.2;
+  const slotTop =
+    geometry.topSlotTop + (index % FOUNDATION_COUNT) * geometry.topSlotStep;
+  const landscape = geometry.topSlotStep > 0;
   return {
     x: (column.left + geometry.cardWidth * 0.025) * scaleX,
     y: (slotTop + geometry.cardWidth * 0.015) * scaleY,
-    width: geometry.cardWidth * 0.23 * scaleX,
-    height: geometry.cardWidth * 0.21 * scaleY,
+    width: geometry.cardWidth * (landscape ? 0.55 : 0.42) * scaleX,
+    height: geometry.cardWidth * (landscape ? 0.45 : 0.36) * scaleY,
   };
 }
 
@@ -990,12 +1202,7 @@ function extractRankGlyphMask(
   const data = context.getImageData(0, 0, canvas.width, canvas.height).data;
   const width = canvas.width;
   const height = canvas.height;
-  const luminances: number[] = [];
-  for (let index = 0; index < data.length; index += 4) {
-    luminances.push((data[index] + data[index + 1] + data[index + 2]) / 3);
-  }
-  luminances.sort((a, b) => a - b);
-  const median = luminances[Math.floor(luminances.length / 2)] ?? 255;
+  const median = dominantNeutralLuminance(data);
   const light = median > 120;
   const raw = new Uint8Array(width * height);
 
@@ -1067,8 +1274,14 @@ function extractRankGlyphMask(
 
     const componentWidth = componentMaxX - componentMinX + 1;
     const componentHeight = componentMaxY - componentMinY + 1;
+    const thinBorder =
+      (componentWidth > width * 0.8 &&
+        componentHeight <= Math.max(2, height * 0.18)) ||
+      (componentHeight > height * 0.8 &&
+        componentWidth <= Math.max(2, width * 0.18));
     if (
       component.length >= 7 &&
+      !thinBorder &&
       !(componentWidth > width * 0.9 && componentHeight > height * 0.9)
     ) {
       for (const point of component) {
@@ -1152,12 +1365,7 @@ function extractLargestSymbolMask(
     height,
   );
   const data = context.getImageData(0, 0, width, height).data;
-  const luminances: number[] = [];
-  for (let index = 0; index < data.length; index += 4) {
-    luminances.push((data[index] + data[index + 1] + data[index + 2]) / 3);
-  }
-  luminances.sort((a, b) => a - b);
-  const median = luminances[Math.floor(luminances.length / 2)] ?? 255;
+  const median = dominantNeutralLuminance(data);
   const light = median > 120;
   const raw = new Uint8Array(width * height);
 
@@ -1233,9 +1441,15 @@ function extractLargestSymbolMask(
     }
     const componentWidth = componentMaxX - componentMinX + 1;
     const componentHeight = componentMaxY - componentMinY + 1;
+    const thinBorder =
+      (componentWidth > width * 0.8 &&
+        componentHeight <= Math.max(2, height * 0.18)) ||
+      (componentHeight > height * 0.8 &&
+        componentWidth <= Math.max(2, width * 0.18));
     if (
       component.length >= 12 &&
-      component.length <= raw.length * 0.75 &&
+      !thinBorder &&
+      component.length <= raw.length * 0.98 &&
       componentWidth >= 3 &&
       componentHeight >= 3 &&
       component.length > bestArea
@@ -1342,28 +1556,36 @@ function classifySuitTemplate(
   geometry: BoardGeometry,
 ): SuitGuess {
   const top = geometry.tableauTop + cardIndex * geometry.stackStep;
-  return classifySuitZones(session, [
-    {
-      left: column.left + geometry.cardWidth * 0.04,
-      right: column.left + geometry.cardWidth * 0.24,
-      top: top + geometry.cardWidth * 0.225,
-      bottom: top + geometry.stackStep - 0.15,
-    },
-    {
+  const suitZone = {
       left: column.left + geometry.cardWidth * 0.64,
       right: column.right - geometry.cardWidth * 0.02,
       top: top + geometry.cardWidth * 0.025,
       bottom: Math.min(top + geometry.stackStep - 1, top + geometry.cardWidth * 0.3),
-    },
-  ]);
+  };
+  return classifySuitZones(
+    session,
+    geometry.foundationsFirst
+      ? [suitZone]
+      : [
+          {
+            left: column.left + geometry.cardWidth * 0.04,
+            right: column.left + geometry.cardWidth * 0.24,
+            top: top + geometry.cardWidth * 0.225,
+            bottom: top + geometry.stackStep - 0.15,
+          },
+          suitZone,
+        ],
+  );
 }
 
 function classifyTopSlotSuit(
   session: OcrSession,
   column: ColumnBox,
   geometry: BoardGeometry,
+  index: number,
 ): SuitGuess {
-  const top = geometry.tableauTop - geometry.cardHeight - geometry.cardWidth * 0.2;
+  const top =
+    geometry.topSlotTop + (index % FOUNDATION_COUNT) * geometry.topSlotStep;
   return classifySuitZones(session, [
     {
       left: column.left + geometry.cardWidth * 0.04,
@@ -1423,8 +1645,12 @@ function classifyRankTemplate(
 async function recognizeRankCrop(
   session: OcrSession,
   rect: { x: number; y: number; width: number; height: number },
+  preferTemplate = false,
 ): Promise<RankGuess> {
   const template = classifyRankTemplate(session, rect);
+  if (preferTemplate) {
+    return template;
+  }
   if (template.rank !== null && template.confidence >= 0.55) {
     return template;
   }
@@ -1598,12 +1824,7 @@ function classifySuit(
   cardIndex: number,
   geometry: BoardGeometry,
 ): SuitGuess {
-  const templateGuess = classifySuitTemplate(
-    session,
-    column,
-    cardIndex,
-    geometry,
-  );
+  const templateGuess = classifySuitTemplate(session, column, cardIndex, geometry);
   if (templateGuess.suit !== null) {
     return templateGuess;
   }
@@ -1679,12 +1900,20 @@ async function recognizeTopRow(
     if (!geometry.topSlotsOccupied[index]) {
       return null;
     }
+    const isFoundation = geometry.foundationsFirst
+      ? index < FOUNDATION_COUNT
+      : index >= FREE_CELL_COUNT;
+    const slotIndex = geometry.foundationsFirst
+      ? index
+      : isFoundation
+        ? index - FREE_CELL_COUNT
+        : index;
     return {
       rank: null,
       suit: null,
       confidence: 0,
-      kind: index < FREE_CELL_COUNT ? "freecell" : "foundation",
-      index: index < FREE_CELL_COUNT ? index : index - FREE_CELL_COUNT,
+      kind: isFoundation ? "foundation" : "freecell",
+      index: slotIndex,
     };
   });
 
@@ -1702,21 +1931,34 @@ async function recognizeTopRow(
     }
     const rank = await recognizeRankCrop(
       session,
-      sourceRectForTopSlot(session, geometry.topColumns[index], geometry),
+      sourceRectForTopSlot(
+        session,
+        geometry.topColumns[index],
+        geometry,
+        index,
+      ),
+      true,
     );
     guess.rank = rank.rank;
-    if (index < FREE_CELL_COUNT) {
+    const isFoundation = geometry.foundationsFirst
+      ? index < FOUNDATION_COUNT
+      : index >= FREE_CELL_COUNT;
+    if (!isFoundation) {
       const suit = classifyTopSlotSuit(
         session,
         geometry.topColumns[index],
         geometry,
+        index,
       );
       guess.suit = suit.suit;
       guess.confidence = rank.confidence * 0.75 + suit.confidence * 0.25;
       guess.rankScores = rank.scores;
       guess.suitScores = suit.scores;
     } else {
-      guess.suit = MICROSOFT_FOUNDATION_ORDER[index - FREE_CELL_COUNT];
+      const slotIndex = geometry.foundationsFirst
+        ? index
+        : index - FREE_CELL_COUNT;
+      guess.suit = MICROSOFT_FOUNDATION_ORDER[slotIndex];
       guess.confidence = rank.confidence;
       guess.rankScores = rank.scores;
     }
@@ -1746,6 +1988,7 @@ async function recognizeTableauCards(
       const rank = await recognizeRankCrop(
         session,
         sourceRectForCard(session, column, cardIndex, geometry),
+        true,
       );
       const suit = classifySuit(session, column, cardIndex, geometry);
       guesses.push({
@@ -1766,6 +2009,108 @@ async function recognizeTableauCards(
     }
   }
   return guesses;
+}
+
+function refineIosTableauCounts(
+  session: OcrSession,
+  geometry: BoardGeometry,
+): void {
+  if (!geometry.foundationsFirst) {
+    return;
+  }
+  const scores: Array<Array<{ rank: number | null; score: number }>> = [];
+  const countByColumn: number[] = [];
+  const refinedCounts = geometry.columns.map((column, columnIndex) => {
+    const measuredCount = geometry.tableauCounts[columnIndex];
+    if (column.score === 0) {
+      scores.push([]);
+      countByColumn.push(0);
+      return 0;
+    }
+    const columnScores: Array<{ rank: number | null; score: number }> = [];
+    scores.push(columnScores);
+    let count = 0;
+    for (let cardIndex = 0; cardIndex < 30; cardIndex += 1) {
+      const guess = classifyRankTemplate(
+        session,
+        sourceRectForCard(session, column, cardIndex, geometry),
+      );
+      const score = Number(guess.raw.split(":")[1] ?? 0);
+      columnScores.push({ rank: guess.rank, score });
+      if (guess.rank === null || score < 0.68) {
+        break;
+      }
+      count += 1;
+    }
+    countByColumn.push(count);
+    return Math.max(measuredCount, count);
+  });
+  geometry.countEvidence = scores.map((columnScores, columnIndex) => ({
+    includedScores:
+      countByColumn[columnIndex] > 0
+        ? columnScores
+            .slice(0, countByColumn[columnIndex])
+            .map((entry) => entry.score)
+        : [],
+    nextScore: columnScores[refinedCounts[columnIndex]]?.score ?? 0,
+  }));
+  geometry.tableauCounts = refinedCounts;
+}
+
+function reconcileTableauCardTotal(
+  geometry: BoardGeometry,
+  topRow: TopRowGuess,
+): void {
+  if (!geometry.foundationsFirst) {
+    return;
+  }
+  let foundationCards = 0;
+  let freeCellCards = 0;
+  for (let slot = 0; slot < FOUNDATION_COUNT; slot += 1) {
+    const card = topRow.cards[slot];
+    if (card?.rank != null) {
+      foundationCards += card.rank + 1;
+    }
+  }
+  for (let cell = 0; cell < FREE_CELL_COUNT; cell += 1) {
+    if (topRow.occupied[FOUNDATION_COUNT + cell]) {
+      freeCellCards += 1;
+    }
+  }
+  const target = CARD_COUNT - foundationCards - freeCellCards;
+  let total = geometry.tableauCounts.reduce((sum, count) => sum + count, 0);
+  while (total > target) {
+    const candidate = geometry.columns
+      .map((column, index) => ({
+        column,
+        index,
+        evidence: geometry.countEvidence[index],
+        score: geometry.countEvidence[index]?.includedScores.at(-1) ?? 1,
+      }))
+      .filter(({ column, index }) => column.score > 0 && geometry.tableauCounts[index] > 0)
+      .sort((a, b) => a.score - b.score || b.column.score - a.column.score)[0];
+    if (!candidate) {
+      break;
+    }
+    geometry.tableauCounts[candidate.index] -= 1;
+    total -= 1;
+  }
+  while (total < target) {
+    const candidate = geometry.columns
+      .map((column, index) => ({
+        column,
+        index,
+        evidence: geometry.countEvidence[index],
+        score: geometry.countEvidence[index]?.nextScore ?? 0,
+      }))
+      .filter(({ column }) => column.score > 0)
+      .sort((a, b) => b.score - a.score || b.column.score - a.column.score)[0];
+    if (!candidate || candidate.score <= 0) {
+      break;
+    }
+    geometry.tableauCounts[candidate.index] += 1;
+    total += 1;
+  }
 }
 
 function deckForGame(gameNumber: number | null): Card[] {
@@ -1896,6 +2241,7 @@ function assignCards(
   guesses: CardGuess[],
   topRow: TopRowGuess,
   deck: Card[],
+  geometry: BoardGeometry,
 ): {
   snapshot: PositionSnapshot;
   recognizedCards: number;
@@ -1912,7 +2258,8 @@ function assignCards(
   }
 
   for (let slot = 0; slot < FOUNDATION_COUNT; slot += 1) {
-    const cardGuess = topRow.cards[FREE_CELL_COUNT + slot];
+    const topIndex = geometry.foundationsFirst ? slot : FREE_CELL_COUNT + slot;
+    const cardGuess = topRow.cards[topIndex];
     if (cardGuess?.rank == null) {
       continue;
     }
@@ -1924,29 +2271,18 @@ function assignCards(
     }
   }
 
+  const freeCellGuesses: CardGuess[] = [];
   for (let cell = 0; cell < FREE_CELL_COUNT; cell += 1) {
-    const cardGuess = topRow.cards[cell];
-    if (!cardGuess || !topRow.occupied[cell]) {
+    const topIndex = geometry.foundationsFirst ? FOUNDATION_COUNT + cell : cell;
+    const cardGuess = topRow.cards[topIndex];
+    if (!cardGuess || !topRow.occupied[topIndex]) {
       continue;
     }
-    if (cardGuess.rank !== null && cardGuess.suit !== null) {
-      const card = cardFromParts(cardGuess.rank, cardGuess.suit);
-      if (remaining.delete(card)) {
-        freeCells[cell] = card;
-        continue;
-      }
-    }
-    const candidates = [...remaining].filter(
-      (card) =>
-        (cardGuess.rank === null || card % 13 === cardGuess.rank) &&
-        (cardGuess.suit === null || Math.floor(card / 13) === cardGuess.suit),
-    );
-    if (candidates.length === 0) {
-      warnings.push(`Cell ${cell + 1} could not be matched to the remaining deck.`);
-    } else {
-      remaining.delete(candidates[0]);
-      freeCells[cell] = candidates[0];
-    }
+    freeCellGuesses.push({
+      ...cardGuess,
+      kind: "freecell",
+      index: cell,
+    });
   }
 
   const columnLengths = Array.from({ length: TABLEAU_COLUMN_COUNT }, (_, columnIndex) => {
@@ -1961,8 +2297,23 @@ function assignCards(
     (_, columnIndex) => Array<Card>(columnLengths[columnIndex]).fill(-1),
   );
 
+  const positionGuesses = [...guesses, ...freeCellGuesses];
+  const placeGuess = (guess: CardGuess, card: Card): void => {
+    if (
+      guess.kind === "freecell" &&
+      guess.index !== undefined
+    ) {
+      freeCells[guess.index] = card;
+    } else if (
+      guess.column !== undefined &&
+      guess.index !== undefined
+    ) {
+      columns[guess.column][guess.index] = card;
+    }
+  };
+
   const assignmentCards = [...remaining];
-  const weights = guesses.map((guess) =>
+  const weights = positionGuesses.map((guess) =>
     assignmentCards.map((card) => {
       const rank = card % 13;
       const suit = Math.floor(card / 13);
@@ -1980,22 +2331,17 @@ function assignCards(
   let assignedFromDeck = false;
   if (deckAssignment) {
     assignedFromDeck = true;
-    for (let index = 0; index < guesses.length; index += 1) {
-      const guess = guesses[index];
+    for (let index = 0; index < positionGuesses.length; index += 1) {
+      const guess = positionGuesses[index];
       const card = assignmentCards[deckAssignment[index]];
-      if (
-        guess.column !== undefined &&
-        guess.index !== undefined &&
-        card !== undefined &&
-        remaining.delete(card)
-      ) {
-        columns[guess.column][guess.index] = card;
+      if (card !== undefined && remaining.delete(card)) {
+        placeGuess(guess, card);
       }
     }
   }
 
   for (let suit = 0; suit < 4 && !assignedFromDeck; suit += 1) {
-    const group = guesses.filter((guess) => guess.suit === suit);
+    const group = positionGuesses.filter((guess) => guess.suit === suit);
     if (group.length === 0) {
       continue;
     }
@@ -2012,22 +2358,22 @@ function assignCards(
     }
     for (const [guess, rank] of assignment) {
       const card = cardFromParts(rank, suit);
-      if (
-        guess.column !== undefined &&
-        guess.index !== undefined &&
-        remaining.delete(card)
-      ) {
-        columns[guess.column][guess.index] = card;
+      if (remaining.delete(card)) {
+        placeGuess(guess, card);
       }
     }
   }
 
-  const unresolved = guesses.filter(
-    (guess) =>
+  const unresolved = positionGuesses.filter((guess) => {
+    if (guess.kind === "freecell" && guess.index !== undefined) {
+      return freeCells[guess.index] === null;
+    }
+    return (
       guess.column !== undefined &&
       guess.index !== undefined &&
-      columns[guess.column][guess.index] === -1,
-  );
+      columns[guess.column][guess.index] === -1
+    );
+  });
   for (const guess of unresolved) {
     let bestCard: Card | undefined;
     let bestScore = Number.NEGATIVE_INFINITY;
@@ -2049,21 +2395,22 @@ function assignCards(
     if (bestCard === undefined) {
       bestCard = [...remaining][0];
     }
-    if (bestCard === undefined || guess.column === undefined || guess.index === undefined) {
+    if (bestCard === undefined) {
       break;
     }
     remaining.delete(bestCard);
-    columns[guess.column][guess.index] = bestCard;
+    placeGuess(guess, bestCard);
   }
 
-  let recognizedCards = freeCells.filter((card) => card !== null).length;
-  recognizedCards += foundations.reduce((sum, count) => sum + count, 0);
+  let recognizedCards = foundations.reduce((sum, count) => sum + count, 0);
   const uncertainCards: CardGuess[] = [];
-  for (const guess of guesses) {
-    if (guess.column === undefined || guess.index === undefined) {
-      continue;
-    }
-    const card = columns[guess.column][guess.index];
+  for (const guess of positionGuesses) {
+    const card =
+      guess.kind === "freecell" && guess.index !== undefined
+        ? freeCells[guess.index] ?? -1
+        : guess.column !== undefined && guess.index !== undefined
+          ? columns[guess.column][guess.index]
+          : -1;
     if (card < 0) {
       continue;
     }
@@ -2096,7 +2443,7 @@ function assignCards(
     );
   }
 
-  const confidenceValues = guesses.map((guess) => guess.confidence);
+  const confidenceValues = positionGuesses.map((guess) => guess.confidence);
   const averageConfidence =
     confidenceValues.length === 0
       ? 0.55
@@ -2146,9 +2493,6 @@ export async function recognizeGameImage(
   const geometry = detectBoardGeometry(buffer);
   const totalTableauCards = geometry.tableauCounts.reduce((sum, count) => sum + count, 0);
   const warnings: string[] = [];
-  if (totalTableauCards > 52) {
-    warnings.push("More than 52 tableau cards were detected; review the card counts.");
-  }
 
   let worker: Worker | null = null;
   try {
@@ -2163,6 +2507,7 @@ export async function recognizeGameImage(
       analysisHeight,
       progress,
     };
+    refineIosTableauCounts(session, geometry);
     progress({ label: "Recognizing the game and deal number", progress: 0.18 });
     const header = await recognizeHeader(session);
     const gameName = classifyHeader(header.text, header.gameNumber);
@@ -2182,17 +2527,22 @@ export async function recognizeGameImage(
         confidence: 0.98,
         recognizedCards: 52,
         usedOpeningLayout: true,
-        warnings,
+        warnings: [],
       };
     }
 
+    if (totalTableauCards > 52) {
+      warnings.push("More than 52 tableau cards were detected; review the card counts.");
+    }
     progress({ label: "Reading the visible cards", progress: 0.3 });
     const topRow = await recognizeTopRow(session, geometry);
+    reconcileTableauCardTotal(geometry, topRow);
     const cardGuesses = await recognizeTableauCards(session, geometry);
     const assigned = assignCards(
       cardGuesses,
       topRow,
       deckForGame(header.gameNumber),
+      geometry,
     );
 
     return {

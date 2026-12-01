@@ -3,8 +3,11 @@ import {
   inferTableauColumnGrid,
   normalizeRankText,
   parseRecognizedGameNumber,
+  reconcileEmptyTopCounts,
   type ColumnBox,
 } from "./image-import";
+import { RANK_TEMPLATES } from "./rank-templates";
+import { SUIT_TEMPLATES } from "./suit-templates";
 
 function columnRun(left: number, width: number, score = 10_000): ColumnBox {
   return { left, right: left + width, width, score };
@@ -15,6 +18,9 @@ describe("image import recognition helpers", () => {
     expect(parseRecognizedGameNumber("Game:\n#4885659")).toBe(4_885_659);
     expect(parseRecognizedGameNumber("Game # 617")).toBe(617);
     expect(parseRecognizedGameNumber("Game:\n#48856S9")).toBe(4_885_659);
+    expect(parseRecognizedGameNumber("Easy  Game: #8446073  0:47")).toBe(
+      8_446_073,
+    );
   });
 
   it("rejects missing or out-of-range deal numbers", () => {
@@ -25,6 +31,7 @@ describe("image import recognition helpers", () => {
       ),
     ).toBeNull();
     expect(parseRecognizedGameNumber("Game: #0")).toBeNull();
+    expect(parseRecognizedGameNumber("status #18")).toBeNull();
     expect(parseRecognizedGameNumber("Game: #2147483648")).toBeNull();
   });
 
@@ -118,5 +125,67 @@ describe("image import recognition helpers", () => {
       observed.map((column) => column.left),
     );
     expect(inferred.every((column) => column.score > 0)).toBe(true);
+  });
+
+  it("supports the tighter iOS column pitch", () => {
+    const width = 54;
+    const pitch = 60;
+    const observed = Array.from(
+      { length: 8 },
+      (_, slot) => columnRun(263 + slot * pitch, width),
+    );
+
+    const inferred = inferTableauColumnGrid(observed, 1000);
+
+    expect(inferred.map((column) => Math.round(column.left))).toEqual(
+      observed.map((column) => Math.round(column.left)),
+    );
+  });
+
+  it("ignores iOS landscape side slots when locating the tableau cluster", () => {
+    const width = 54;
+    const pitch = 60;
+    const tableau = [0, 1, 2, 3, 5, 6, 7].map(
+      (slot) => columnRun(263 + slot * pitch, width),
+    );
+    const sideSlots = [columnRun(80, width), columnRun(855, width)];
+
+    const inferred = inferTableauColumnGrid(
+      [...sideSlots, ...tableau],
+      1000,
+    );
+
+    expect(inferred[0].left).toBeCloseTo(263, 0);
+    expect(inferred[4].score).toBe(0);
+    expect(inferred[7].left).toBeCloseTo(683, 0);
+    expect(inferred.some((column) => column.left === 80 || column.left === 855))
+      .toBe(false);
+  });
+
+  it("reconciles an over-counted empty-top iOS opening to 52 cards", () => {
+    expect(
+      reconcileEmptyTopCounts(
+        [7, 8, 7, 7, 6, 6, 6, 6],
+        [false, false, false, false, false, false, false, false],
+      ),
+    ).toEqual([7, 7, 7, 7, 6, 6, 6, 6]);
+  });
+
+  it("includes normalized glyph templates for the iOS card theme", () => {
+    const iosRanks = Object.entries(RANK_TEMPLATES).filter(([key]) =>
+      key.startsWith("ios|"),
+    );
+    const iosSuits = Object.entries(SUIT_TEMPLATES).filter(([key]) =>
+      key.startsWith("ios|"),
+    );
+
+    expect(iosRanks).toHaveLength(13);
+    expect(iosSuits).toHaveLength(4);
+    for (const [, samples] of [...iosRanks, ...iosSuits]) {
+      expect(samples.length).toBeGreaterThan(0);
+      for (const sample of samples) {
+        expect(atob(sample)).toHaveLength(28 * 28);
+      }
+    }
   });
 });
