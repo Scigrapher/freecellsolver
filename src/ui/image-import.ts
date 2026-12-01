@@ -50,7 +50,7 @@ export interface ImageRecognitionResult {
   warnings: string[];
 }
 
-interface ColumnBox {
+export interface ColumnBox {
   left: number;
   right: number;
   width: number;
@@ -202,6 +202,11 @@ function cloneSnapshot(snapshot: PositionSnapshot): PositionSnapshot {
 
 function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
+}
+
+function median(values: number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.floor(sorted.length / 2)];
 }
 
 function makeCanvas(width: number, height: number): HTMLCanvasElement {
@@ -422,6 +427,168 @@ function denseColumnCount(buffer: PixelBuffer, columns: ColumnBox[], y: number):
   return count;
 }
 
+/**
+ * Reconstructs the fixed eight-column tableau grid from the columns that
+ * actually contain card pixels. Empty tableau columns have no pixels of their
+ * own, so adjacent or periodic runs are used as the horizontal lattice and
+ * its missing positions are filled in.
+ */
+export function inferTableauColumnGrid(
+  runs: ColumnBox[],
+  imageWidth: number,
+): ColumnBox[] {
+  if (runs.length === 0) {
+    throw new Error(
+      "I could not find any tableau cards. Crop the screenshot to the FreeCell board and try again.",
+    );
+  }
+
+  const sortedRuns = [...runs]
+    .filter((column) => column.width > 0)
+    .sort((a, b) => a.left - b.left);
+  if (sortedRuns.length === 0) {
+    throw new Error(
+      "I could not find any tableau cards. Crop the screenshot to the FreeCell board and try again.",
+    );
+  }
+
+  const medianWidth = median(sortedRuns.map((column) => column.width));
+  const widthCompatible = sortedRuns.filter(
+    (column) =>
+      column.width >= medianWidth * 0.72 &&
+      column.width <= medianWidth * 1.28,
+  );
+  const highestScore = Math.max(...widthCompatible.map((column) => column.score));
+  const observed = [...widthCompatible]
+    .filter((column) => column.score >= Math.max(1, highestScore * 0.08))
+    .sort((a, b) => b.score - a.score)
+    .slice(0, TABLEAU_COLUMN_COUNT)
+    .sort((a, b) => a.left - b.left);
+
+  if (observed.length === 0) {
+    throw new Error(
+      "I could not find any tableau cards. Crop the screenshot to the FreeCell board and try again.",
+    );
+  }
+
+  const cardWidth = median(observed.map((column) => column.width));
+  const centeredLeft = (imageWidth - cardWidth) / 2;
+  const minimumPitch = cardWidth * 1.18;
+  const maximumPitch = cardWidth * 1.75;
+  const pitchCandidates = new Set<number>([cardWidth * 1.42]);
+
+  // A gap between visible columns is one or more grid pitches apart. Dividing
+  // it by every possible slot interval recovers the spacing without assuming
+  // that the visible columns are adjacent.
+  for (let first = 0; first < observed.length; first += 1) {
+    for (let second = first + 1; second < observed.length; second += 1) {
+      const gap = observed[second].left - observed[first].left;
+      for (let slotsApart = 1; slotsApart < TABLEAU_COLUMN_COUNT; slotsApart += 1) {
+        const pitch = gap / slotsApart;
+        if (pitch >= minimumPitch && pitch <= maximumPitch) {
+          pitchCandidates.add(pitch);
+        }
+      }
+    }
+  }
+
+  interface LatticeFit {
+    pitch: number;
+    slots: number[];
+    error: number;
+    matched: number;
+  }
+
+  const alignmentTolerance = Math.max(4, cardWidth * 0.16);
+  const evaluatePitch = (pitch: number): LatticeFit | null => {
+    const slots = observed.map((column) =>
+      clamp(
+        Math.round((column.left - centeredLeft) / pitch + 3.5),
+        0,
+        TABLEAU_COLUMN_COUNT - 1,
+      ),
+    );
+    if (new Set(slots).size !== slots.length) {
+      return null;
+    }
+
+    let error = 0;
+    let matched = 0;
+    for (let index = 0; index < observed.length; index += 1) {
+      const expectedLeft = centeredLeft + (slots[index] - 3.5) * pitch;
+      const residual = Math.abs(observed[index].left - expectedLeft);
+      error += residual;
+      if (residual <= alignmentTolerance) {
+        matched += 1;
+      }
+    }
+    return { pitch, slots, error, matched };
+  };
+
+  let bestFit: LatticeFit | null = null;
+  for (const pitch of pitchCandidates) {
+    if (pitch < minimumPitch || pitch > maximumPitch) {
+      continue;
+    }
+    const fit = evaluatePitch(pitch);
+    if (!fit) {
+      continue;
+    }
+    const score =
+      fit.matched * 10_000 -
+      fit.error * 40 -
+      Math.abs(pitch / cardWidth - 1.42) * 25;
+    const bestScore = bestFit
+      ? bestFit.matched * 10_000 -
+        bestFit.error * 40 -
+        Math.abs(bestFit.pitch / cardWidth - 1.42) * 25
+      : Number.NEGATIVE_INFINITY;
+    if (score > bestScore) {
+      bestFit = fit;
+    }
+  }
+
+  if (!bestFit) {
+    throw new Error(
+      "The tableau columns could not be aligned to an eight-column grid. Make sure the full game board is visible.",
+    );
+  }
+
+  // Refine spacing with a least-squares fit to the centered lattice. This
+  // keeps OCR crops aligned to sub-pixel column edges instead of the nearest
+  // coarse candidate.
+  const slots = bestFit.slots;
+  const numerator = slots.reduce(
+    (sum, slot, index) =>
+      sum + (slot - 3.5) * (observed[index].left - centeredLeft),
+    0,
+  );
+  const denominator = slots.reduce(
+    (sum, slot) => sum + (slot - 3.5) ** 2,
+    0,
+  );
+  const pitch =
+    denominator > 0
+      ? clamp(numerator / denominator, minimumPitch, maximumPitch)
+      : bestFit.pitch;
+  const fittedBySlot = new Map<number, ColumnBox>();
+  slots.forEach((slot, index) => fittedBySlot.set(slot, observed[index]));
+
+  return Array.from({ length: TABLEAU_COLUMN_COUNT }, (_, slot) => {
+    const observedColumn = fittedBySlot.get(slot);
+    if (observedColumn) {
+      return { ...observedColumn };
+    }
+    const left = centeredLeft + (slot - 3.5) * pitch;
+    return {
+      left,
+      right: left + cardWidth,
+      width: cardWidth,
+      score: 0,
+    };
+  });
+}
+
 function detectColumns(buffer: PixelBuffer): ColumnBox[] {
   const startY = Math.floor(buffer.height * 0.28);
   const endY = Math.floor(buffer.height * 0.86);
@@ -470,28 +637,13 @@ function detectColumns(buffer: PixelBuffer): ColumnBox[] {
     }
   }
 
-  if (runs.length < TABLEAU_COLUMN_COUNT) {
+  if (runs.length === 0) {
     throw new Error(
-      "I could not find eight tableau columns. Crop the screenshot to the FreeCell board and try again.",
+      "I could not find any tableau cards. Crop the screenshot to the FreeCell board and try again.",
     );
   }
 
-  const selected = [...runs]
-    .sort((a, b) => b.score - a.score)
-    .slice(0, TABLEAU_COLUMN_COUNT)
-    .sort((a, b) => a.left - b.left);
-
-  const widths = selected.map((column) => column.width);
-  const medianWidth = widths.sort((a, b) => a - b)[Math.floor(widths.length / 2)];
-  const plausible = selected.every(
-    (column) => column.width >= medianWidth * 0.72 && column.width <= medianWidth * 1.28,
-  );
-  if (!plausible) {
-    throw new Error(
-      "The detected tableau columns have inconsistent widths. Make sure the full game board is visible.",
-    );
-  }
-  return selected;
+  return inferTableauColumnGrid(runs, buffer.width);
 }
 
 function bandStartCandidates(
@@ -502,21 +654,34 @@ function bandStartCandidates(
   const startY = Math.floor(buffer.height * 0.2);
   const endY = Math.floor(buffer.height * 0.7);
   const density = new Uint8Array(buffer.height);
+  let maximumDense = 0;
   for (let y = startY; y < endY; y += 1) {
     density[y] = denseColumnCount(buffer, columns, y);
+    maximumDense = Math.max(maximumDense, density[y]);
+  }
+
+  const visibleColumnCount = columns.filter((column) => column.score > 0).length;
+  const minimumDense = Math.max(
+    1,
+    Math.ceil(Math.min(visibleColumnCount || 1, maximumDense) * 0.7),
+  );
+  const previousThreshold = Math.max(1, minimumDense - 1);
+
+  if (maximumDense === 0) {
+    return candidates;
   }
 
   for (let y = startY + 4; y < endY - 4; y += 1) {
-    if (density[y] < 6) {
+    if (density[y] < minimumDense) {
       continue;
     }
     let previousDense = 0;
     let followingDense = 0;
     for (let offset = 1; offset <= 4; offset += 1) {
-      if (density[y - offset] >= 5) {
+      if (density[y - offset] >= previousThreshold) {
         previousDense += 1;
       }
-      if (density[y + offset] >= 6) {
+      if (density[y + offset] >= minimumDense) {
         followingDense += 1;
       }
     }
@@ -561,6 +726,9 @@ function measureBoardAt(
   const cardHeight = cardWidth * CARD_ASPECT_RATIO;
   const stackStep = cardWidth * STACK_STEP_RATIO;
   const tableauCounts = columns.map((column) => {
+    if (column.score === 0) {
+      return 0;
+    }
     const bottom = findColumnBottom(buffer, column, top, cardHeight);
     if (bottom <= top + 2) {
       return 0;
