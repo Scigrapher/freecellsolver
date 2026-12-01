@@ -19,6 +19,7 @@
     "src/solver/moves.ts",
     "src/solver/search.ts",
     "src/solver/state.ts",
+    "src/solver/standard-notation.ts",
     "src/solver/zobrist.ts"
   ]
 }
