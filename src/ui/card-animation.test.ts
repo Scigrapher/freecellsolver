@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  ANIMATION_TIMING_BOUNDS,
+  coerceAnimationTiming,
+  DEFAULT_ANIMATION_TIMINGS,
   DEFAULT_HIGHLIGHT_DURATION_MS,
   movingCardGeometry,
   scaledPlaybackDuration,
@@ -71,5 +74,68 @@ describe("card animation timing", () => {
     expect(scaledPlaybackDuration(1_000, 0)).toBe(1_000);
     expect(scaledPlaybackDuration(1_000, Number.NaN)).toBe(1_000);
     expect(scaledPlaybackDuration(-50, 1)).toBe(0);
+  });
+
+  it("provides the requested one-times playback defaults", () => {
+    expect(DEFAULT_ANIMATION_TIMINGS).toMatchObject({
+      highlightMs: 1_000,
+      moveMs: 420,
+      pauseMs: 130,
+    });
+  });
+
+  it("clamps numeric settings to their supported bounds", () => {
+    expect(
+      coerceAnimationTiming(
+        -100,
+        ANIMATION_TIMING_BOUNDS.highlightMs,
+        DEFAULT_ANIMATION_TIMINGS.highlightMs,
+      ),
+    ).toBe(0);
+    expect(
+      coerceAnimationTiming(
+        9_999,
+        ANIMATION_TIMING_BOUNDS.moveMs,
+        DEFAULT_ANIMATION_TIMINGS.moveMs,
+      ),
+    ).toBe(5_000);
+    expect(
+      coerceAnimationTiming(
+        321.7,
+        ANIMATION_TIMING_BOUNDS.pauseMs,
+        DEFAULT_ANIMATION_TIMINGS.pauseMs,
+      ),
+    ).toBe(320);
+    expect(
+      coerceAnimationTiming(
+        426,
+        ANIMATION_TIMING_BOUNDS.moveMs,
+        DEFAULT_ANIMATION_TIMINGS.moveMs,
+      ),
+    ).toBe(430);
+  });
+
+  it("uses a bounded default for blank and invalid numeric settings", () => {
+    expect(
+      coerceAnimationTiming(
+        "",
+        ANIMATION_TIMING_BOUNDS.pauseMs,
+        DEFAULT_ANIMATION_TIMINGS.pauseMs,
+      ),
+    ).toBe(DEFAULT_ANIMATION_TIMINGS.pauseMs);
+    expect(
+      coerceAnimationTiming(
+        "not-a-number",
+        ANIMATION_TIMING_BOUNDS.moveMs,
+        DEFAULT_ANIMATION_TIMINGS.moveMs,
+      ),
+    ).toBe(DEFAULT_ANIMATION_TIMINGS.moveMs);
+    expect(
+      coerceAnimationTiming(
+        Number.POSITIVE_INFINITY,
+        ANIMATION_TIMING_BOUNDS.highlightMs,
+        -50,
+      ),
+    ).toBe(0);
   });
 });

@@ -23,12 +23,13 @@ import {
   type ImageRecognitionResult,
 } from "./image-import";
 import {
-  DEFAULT_HIGHLIGHT_DURATION_MS,
-  DEFAULT_MOVE_DURATION_MS,
-  DEFAULT_MOVE_PAUSE_MS,
-  DEFAULT_MOVE_STAGGER_MS,
+  ANIMATION_TIMING_BOUNDS,
+  coerceAnimationTiming,
+  DEFAULT_ANIMATION_TIMINGS,
   movingCardGeometry,
   scaledPlaybackDuration,
+  type AnimationTimings,
+  type ConfigurableAnimationTiming,
 } from "./card-animation";
 import { notationMarkup, notationMoveTokens } from "./solution-notation";
 import { buildTimeline, type TimelineStep } from "./timeline";
@@ -53,13 +54,6 @@ interface SolverSettings {
   weight: number;
 }
 
-interface AnimationTimings {
-  highlightMs: number;
-  moveMs: number;
-  staggerMs: number;
-  pauseMs: number;
-}
-
 const SUIT_GLYPHS = ["♣", "♦", "♥", "♠"] as const;
 
 export class FreeCellApp {
@@ -76,10 +70,7 @@ export class FreeCellApp {
   private playbackGeneration = 0;
   private speed = 1;
   private readonly animationTimings: AnimationTimings = {
-    highlightMs: DEFAULT_HIGHLIGHT_DURATION_MS,
-    moveMs: DEFAULT_MOVE_DURATION_MS,
-    staggerMs: DEFAULT_MOVE_STAGGER_MS,
-    pauseMs: DEFAULT_MOVE_PAUSE_MS,
+    ...DEFAULT_ANIMATION_TIMINGS,
   };
   private progressFrame = 0;
   private pendingProgress: ParallelProgress | null = null;
@@ -125,6 +116,12 @@ export class FreeCellApp {
   private readonly maxExpandedInput!: HTMLInputElement;
   private readonly timeLimitInput!: HTMLInputElement;
   private readonly weightInput!: HTMLInputElement;
+  private readonly highlightDurationRange!: HTMLInputElement;
+  private readonly highlightDurationInput!: HTMLInputElement;
+  private readonly moveDurationRange!: HTMLInputElement;
+  private readonly moveDurationInput!: HTMLInputElement;
+  private readonly pauseDurationRange!: HTMLInputElement;
+  private readonly pauseDurationInput!: HTMLInputElement;
   private readonly settingsButton!: HTMLButtonElement;
   private readonly settingsDialog!: HTMLDialogElement;
   private readonly resetSettingsButton!: HTMLButtonElement;
@@ -419,15 +416,15 @@ export class FreeCellApp {
         <form method="dialog" class="settings-form">
           <div class="settings-header">
             <div>
-              <p class="eyebrow">Search configuration</p>
+              <p class="eyebrow">Search and playback</p>
               <h2>Solver settings</h2>
             </div>
             <button class="dialog-close" value="done" aria-label="Close settings">×</button>
           </div>
 
           <p class="settings-intro">
-            These settings apply to the next solve. Optimal mode waits for every root
-            branch and ignores the heuristic weight.
+            Solver settings apply to the next solve. Playback timings are configured
+            at 1&times; and scale with the selected playback speed.
           </p>
 
           <div class="settings-grid">
@@ -481,6 +478,65 @@ export class FreeCellApp {
               </span>
               <input id="optimal-solution" type="checkbox" />
             </label>
+
+            <div class="settings-section-heading">
+              <strong>Playback timing</strong>
+              <span>All durations are specified at 1&times; playback speed.</span>
+            </div>
+
+            <fieldset class="settings-field settings-range-field">
+              <legend>Highlight duration</legend>
+              <div class="settings-range-controls">
+                <input id="animation-highlight-range" type="range"
+                  min="0" max="5000" step="50" value="1000"
+                  aria-label="Highlight duration slider at 1× speed"
+                  aria-describedby="animation-highlight-help" />
+                <span class="settings-number">
+                  <input id="animation-highlight-duration" type="number"
+                    min="0" max="5000" step="50" value="1000" inputmode="numeric"
+                    aria-label="Highlight duration in milliseconds at 1× speed"
+                    aria-describedby="animation-highlight-help" />
+                  <span aria-hidden="true">ms</span>
+                </span>
+              </div>
+              <small id="animation-highlight-help">How long moving cards glow before they move.</small>
+            </fieldset>
+
+            <fieldset class="settings-field settings-range-field">
+              <legend>Card movement duration</legend>
+              <div class="settings-range-controls">
+                <input id="animation-move-range" type="range"
+                  min="50" max="5000" step="10" value="420"
+                  aria-label="Card movement duration slider at 1× speed"
+                  aria-describedby="animation-move-help" />
+                <span class="settings-number">
+                  <input id="animation-move-duration" type="number"
+                    min="50" max="5000" step="10" value="420" inputmode="numeric"
+                    aria-label="Card movement duration in milliseconds at 1× speed"
+                    aria-describedby="animation-move-help" />
+                  <span aria-hidden="true">ms</span>
+                </span>
+              </div>
+              <small id="animation-move-help">How long each moving card takes to reach its destination.</small>
+            </fieldset>
+
+            <fieldset class="settings-field settings-range-field">
+              <legend>Pause between moves</legend>
+              <div class="settings-range-controls">
+                <input id="animation-pause-range" type="range"
+                  min="0" max="5000" step="10" value="130"
+                  aria-label="Pause between moves slider at 1× speed"
+                  aria-describedby="animation-pause-help" />
+                <span class="settings-number">
+                  <input id="animation-pause-duration" type="number"
+                    min="0" max="5000" step="10" value="130" inputmode="numeric"
+                    aria-label="Pause between moves in milliseconds at 1× speed"
+                    aria-describedby="animation-pause-help" />
+                  <span aria-hidden="true">ms</span>
+                </span>
+              </div>
+              <small id="animation-pause-help">The quiet interval after one solution move finishes.</small>
+            </fieldset>
           </div>
 
           <div class="settings-actions">
@@ -533,6 +589,12 @@ export class FreeCellApp {
       maxExpandedInput: get<HTMLInputElement>("#max-expanded"),
       timeLimitInput: get<HTMLInputElement>("#solver-time-limit"),
       weightInput: get<HTMLInputElement>("#heuristic-weight"),
+      highlightDurationRange: get<HTMLInputElement>("#animation-highlight-range"),
+      highlightDurationInput: get<HTMLInputElement>("#animation-highlight-duration"),
+      moveDurationRange: get<HTMLInputElement>("#animation-move-range"),
+      moveDurationInput: get<HTMLInputElement>("#animation-move-duration"),
+      pauseDurationRange: get<HTMLInputElement>("#animation-pause-range"),
+      pauseDurationInput: get<HTMLInputElement>("#animation-pause-duration"),
       settingsButton: get<HTMLButtonElement>("#open-solver-settings"),
       settingsDialog: get<HTMLDialogElement>("#solver-settings"),
       resetSettingsButton: get<HTMLButtonElement>("#reset-solver-settings"),
@@ -679,8 +741,40 @@ export class FreeCellApp {
         this.settingsDialog.showModal();
       }
     });
+    this.bindAnimationTimingControl(
+      this.highlightDurationRange,
+      this.highlightDurationInput,
+      "highlightMs",
+    );
+    this.bindAnimationTimingControl(
+      this.moveDurationRange,
+      this.moveDurationInput,
+      "moveMs",
+    );
+    this.bindAnimationTimingControl(
+      this.pauseDurationRange,
+      this.pauseDurationInput,
+      "pauseMs",
+    );
+    this.settingsDialog.addEventListener("close", () => {
+      this.commitAnimationTimingControl(
+        this.highlightDurationRange,
+        this.highlightDurationInput,
+        "highlightMs",
+      );
+      this.commitAnimationTimingControl(
+        this.moveDurationRange,
+        this.moveDurationInput,
+        "moveMs",
+      );
+      this.commitAnimationTimingControl(
+        this.pauseDurationRange,
+        this.pauseDurationInput,
+        "pauseMs",
+      );
+    });
     this.resetSettingsButton.addEventListener("click", () =>
-      this.restoreSolverDefaults(),
+      this.restoreSettingsDefaults(),
     );
     this.solveButton.addEventListener("click", () => void this.solve());
     this.stopButton.addEventListener("click", () => this.solver.cancel());
@@ -1033,7 +1127,7 @@ export class FreeCellApp {
     }
   }
 
-  private restoreSolverDefaults(): void {
+  private restoreSettingsDefaults(): void {
     const hardwareThreads =
       typeof navigator !== "undefined" && navigator.hardwareConcurrency
         ? navigator.hardwareConcurrency
@@ -1045,6 +1139,79 @@ export class FreeCellApp {
     this.maxExpandedInput.value = "400000";
     this.timeLimitInput.value = "180000";
     this.weightInput.value = "1.28";
+    this.highlightDurationRange.value = String(
+      DEFAULT_ANIMATION_TIMINGS.highlightMs,
+    );
+    this.highlightDurationInput.value = String(
+      DEFAULT_ANIMATION_TIMINGS.highlightMs,
+    );
+    this.moveDurationRange.value = String(DEFAULT_ANIMATION_TIMINGS.moveMs);
+    this.moveDurationInput.value = String(DEFAULT_ANIMATION_TIMINGS.moveMs);
+    this.pauseDurationRange.value = String(DEFAULT_ANIMATION_TIMINGS.pauseMs);
+    this.pauseDurationInput.value = String(DEFAULT_ANIMATION_TIMINGS.pauseMs);
+    this.highlightDurationInput.removeAttribute("aria-invalid");
+    this.moveDurationInput.removeAttribute("aria-invalid");
+    this.pauseDurationInput.removeAttribute("aria-invalid");
+    Object.assign(this.animationTimings, DEFAULT_ANIMATION_TIMINGS);
+  }
+
+  private bindAnimationTimingControl(
+    rangeInput: HTMLInputElement,
+    numberInput: HTMLInputElement,
+    timingKey: ConfigurableAnimationTiming,
+  ): void {
+    const bounds = ANIMATION_TIMING_BOUNDS[timingKey];
+    const fallback = DEFAULT_ANIMATION_TIMINGS[timingKey];
+
+    rangeInput.addEventListener("input", () => {
+      const next = coerceAnimationTiming(rangeInput.value, bounds, fallback);
+      this.animationTimings[timingKey] = next;
+      numberInput.value = String(next);
+      numberInput.removeAttribute("aria-invalid");
+    });
+
+    numberInput.addEventListener("input", () => {
+      const rawValue = numberInput.value.trim();
+      const numericValue = Number(rawValue);
+      const valid =
+        rawValue !== "" &&
+        Number.isFinite(numericValue) &&
+        numericValue >= bounds.min &&
+        numericValue <= bounds.max;
+      if (valid) {
+        const next = coerceAnimationTiming(numericValue, bounds, fallback);
+        this.animationTimings[timingKey] = next;
+        rangeInput.value = String(next);
+        numberInput.removeAttribute("aria-invalid");
+      } else {
+        numberInput.setAttribute("aria-invalid", "true");
+      }
+    });
+
+    const commit = () =>
+      this.commitAnimationTimingControl(
+        rangeInput,
+        numberInput,
+        timingKey,
+      );
+    numberInput.addEventListener("change", commit);
+    numberInput.addEventListener("blur", commit);
+  }
+
+  private commitAnimationTimingControl(
+    rangeInput: HTMLInputElement,
+    numberInput: HTMLInputElement,
+    timingKey: ConfigurableAnimationTiming,
+  ): void {
+    const next = coerceAnimationTiming(
+      numberInput.value,
+      ANIMATION_TIMING_BOUNDS[timingKey],
+      DEFAULT_ANIMATION_TIMINGS[timingKey],
+    );
+    this.animationTimings[timingKey] = next;
+    rangeInput.value = String(next);
+    numberInput.value = String(next);
+    numberInput.removeAttribute("aria-invalid");
   }
 
   private readSolverSettings(): SolverSettings {

@@ -21,6 +21,65 @@ export const DEFAULT_MOVE_DURATION_MS = 420;
 export const DEFAULT_MOVE_STAGGER_MS = 45;
 export const DEFAULT_MOVE_PAUSE_MS = 130;
 
+export interface AnimationTimings {
+  highlightMs: number;
+  moveMs: number;
+  staggerMs: number;
+  pauseMs: number;
+}
+
+export type ConfigurableAnimationTiming =
+  | "highlightMs"
+  | "moveMs"
+  | "pauseMs";
+
+export interface AnimationTimingBounds {
+  readonly min: number;
+  readonly max: number;
+  readonly step: number;
+}
+
+export const DEFAULT_ANIMATION_TIMINGS: Readonly<AnimationTimings> =
+  Object.freeze({
+    highlightMs: DEFAULT_HIGHLIGHT_DURATION_MS,
+    moveMs: DEFAULT_MOVE_DURATION_MS,
+    staggerMs: DEFAULT_MOVE_STAGGER_MS,
+    pauseMs: DEFAULT_MOVE_PAUSE_MS,
+  });
+
+export const ANIMATION_TIMING_BOUNDS: Readonly<
+  Record<ConfigurableAnimationTiming, AnimationTimingBounds>
+> = Object.freeze({
+  highlightMs: Object.freeze({ min: 0, max: 5_000, step: 50 }),
+  moveMs: Object.freeze({ min: 50, max: 5_000, step: 10 }),
+  pauseMs: Object.freeze({ min: 0, max: 5_000, step: 10 }),
+});
+
+export function coerceAnimationTiming(
+  value: string | number,
+  bounds: AnimationTimingBounds,
+  fallbackMs: number,
+): number {
+  const normalize = (candidate: number): number => {
+    if (!Number.isFinite(candidate)) {
+      return bounds.min;
+    }
+    const clamped = Math.min(bounds.max, Math.max(bounds.min, candidate));
+    const step = bounds.step > 0 ? bounds.step : 1;
+    const stepped = bounds.min + Math.round((clamped - bounds.min) / step) * step;
+    return Math.min(bounds.max, Math.max(bounds.min, stepped));
+  };
+  const numeric =
+    typeof value === "string" && value.trim() === ""
+      ? Number.NaN
+      : Number(value);
+  const safeFallback = normalize(fallbackMs);
+  if (!Number.isFinite(numeric)) {
+    return safeFallback;
+  }
+  return normalize(numeric);
+}
+
 export function scaledPlaybackDuration(
   durationAtOneTimes: number,
   playbackSpeed: number,

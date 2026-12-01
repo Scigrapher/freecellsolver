@@ -1490,6 +1490,25 @@ h1 span {
   gap: 14px;
 }
 
+.settings-section-heading {
+  display: grid;
+  grid-column: 1 / -1;
+  gap: 3px;
+  margin-top: 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.settings-section-heading strong {
+  font-size: 0.78rem;
+}
+
+.settings-section-heading span {
+  color: var(--muted);
+  font-size: 0.64rem;
+  line-height: 1.4;
+}
+
 .settings-field {
   display: flex;
   flex-direction: column;
@@ -1498,6 +1517,18 @@ h1 span {
   border: 1px solid var(--line);
   border-radius: 13px;
   background: rgba(255, 253, 247, 0.52);
+}
+
+fieldset.settings-field {
+  min-inline-size: 0;
+  margin: 0;
+}
+
+.settings-field legend {
+  padding: 0;
+  color: var(--ink);
+  font-size: 0.76rem;
+  font-weight: 700;
 }
 
 .settings-field > span {
@@ -1516,6 +1547,51 @@ h1 span {
   background: var(--paper);
   color: var(--ink);
   font-size: 0.75rem;
+}
+
+.settings-range-field {
+  grid-column: 1 / -1;
+}
+
+.settings-range-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 92px;
+  align-items: center;
+  gap: 12px;
+}
+
+.settings-range-controls input[type="range"] {
+  height: 28px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  accent-color: var(--green);
+  cursor: pointer;
+}
+
+.settings-number {
+  position: relative;
+  display: block;
+}
+
+.settings-number input {
+  padding-right: 30px;
+  font-variant-numeric: tabular-nums;
+}
+
+.settings-number span {
+  position: absolute;
+  top: 50%;
+  right: 9px;
+  color: var(--muted);
+  font-size: 0.64rem;
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+
+.settings-field input[aria-invalid="true"] {
+  border-color: #b4493f;
+  box-shadow: 0 0 0 2px rgba(180, 73, 63, 0.13);
 }
 
 .settings-field small,
