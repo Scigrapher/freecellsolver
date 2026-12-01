@@ -102,6 +102,31 @@ The UI's **Move modes** selector defaults to **Both - compare**. In both mode
 it runs each selected search model and uses the shorter solution; the other
 options run only supermoves or only single-card tableau moves.
 
+## Standard notation
+
+Every solved position is also rendered in the
+[standard FreeCell notation](https://freecellgamesolutions.com/notation.html).
+Sources and destinations use:
+
+- `1` through `8` for tableau columns, numbered left to right.
+- `a` through `d` for free cells, numbered left to right.
+- `h` for the home cells (foundations).
+
+For example, `26` means move from column 2 to column 6, `5a` means move from
+column 5 to the first free cell, and `4h` means send the top card of column 4
+to its foundation. A multi-card column move uses the same two-character form
+as a single-card column move; the notation does not encode the number of cards.
+Moves are output in solution order with ten moves per line.
+
+The browser solution panel displays this notation below the playback controls
+and provides a **Copy** button. The existing numbered move instructions and
+descriptions remain unchanged. From the command line, pass
+`--print-solutions` to the benchmark to print each solved game's notation:
+
+```powershell
+npm run benchmark -- --microsoft-seeds --start-seed 1941 --games 1 --print-solutions
+```
+
 The benchmark splits each solution's root moves across the requested Node
 worker threads. `--threads` defaults to the number of CPUs reported by the
 operating system. Increasing it can reduce wall-clock solve time, but the
@@ -135,6 +160,7 @@ Benchmark definitions:
 - Run the solver continuously on random deals without a UI, using a configurable Node worker-thread pool and live solved/unbeatable counts, state counts, move counts, and timing averages.
 - Render foundation piles as persistent overlapping stacks instead of showing only the latest card.
 - Replay solutions with per-move card animation, a precise instruction list, pause/play controls, speed selection, and clickable steps.
+- View and copy the complete solution in standard FreeCell notation, or print it from the command-line benchmark.
 
 ## Architecture
 
@@ -147,6 +173,7 @@ The solver has no DOM dependencies:
 - `src/solver/benchmark.ts` - headless random-game runner and accumulated statistics
 - `src/solver/search.worker.ts` - worker-side branch search
 - `src/solver/parallel.ts` - worker pool and branch partitioning API
+- `src/solver/standard-notation.ts` - canonical two-character solution notation formatter
 - `scripts/node-parallel.ts` - Node worker-thread branch partitioning for the headless runner
 - `scripts/thread-search.worker.ts` - Node worker-side branch search
 - `src/ui/` - position editor, local screenshot recognition, board renderer, timeline, and animation

@@ -1131,8 +1131,52 @@ h1 span {
   font-size: 0.66rem;
 }
 
+.standard-notation {
+  margin: 10px 0 12px;
+  padding: 10px 11px;
+  border: 1px solid rgba(27, 77, 57, 0.14);
+  border-radius: 11px;
+  background: rgba(255, 253, 247, 0.72);
+}
+
+.standard-notation-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: #38453e;
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.notation-copy {
+  min-height: 26px;
+  padding: 4px 9px;
+  font-size: 0.61rem;
+}
+
+.standard-notation pre {
+  max-height: 104px;
+  margin: 8px 0 0;
+  overflow: auto;
+  color: var(--green);
+  font-family: "DM Mono", monospace;
+  font-size: 0.68rem;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(27, 77, 57, 0.24) transparent;
+}
+
+.standard-notation p {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 0.58rem;
+}
+
 .steps-list {
-  max-height: calc(min(620px, 100vh - 220px) - 126px);
+  max-height: calc(min(620px, 100vh - 220px) - 278px);
   margin: 0 -8px;
   padding: 10px 8px 2px;
   overflow: auto;
@@ -2063,7 +2107,8 @@ h1 span {
   }
 
   .solution-heading,
-  .playback-bar {
+  .playback-bar,
+  .standard-notation {
     flex: 0 0 auto;
   }
 

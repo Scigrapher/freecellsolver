@@ -17,6 +17,7 @@ export interface BenchmarkRunResult {
   searchStatus: "solved" | "exhausted" | "limit";
   limitReason?: SearchLimitReason | null;
   moves: number | null;
+  standardNotation?: string;
   statesSeen: number;
   timeTakenMs: number;
 }

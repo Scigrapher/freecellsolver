@@ -4,6 +4,7 @@ import {
 } from "../src/solver/cards";
 import {
   BenchmarkAccumulator,
+  type BenchmarkGameResult,
   type BenchmarkSummary,
   type DealSource,
   type MoveMode,
@@ -35,6 +36,7 @@ interface CliOptions {
   stopSeed: number;
   threads: number;
   refreshMs: number;
+  printSolutions: boolean;
   help: boolean;
 }
 
@@ -115,6 +117,9 @@ while (!skipping && gameIndex < plannedGames) {
   accumulator.add(result);
   gameIndex += 1;
   renderLive();
+  if (options.printSolutions) {
+    printGameSolutions(result);
+  }
 
   // Let Node deliver Ctrl+C and process any pending terminal events.
   await new Promise<void>((resolve) => setImmediate(resolve));
@@ -252,6 +257,28 @@ function clearLive(): void {
   }
   process.stdout.write(`\x1b[${renderedLineCount}A\x1b[0J`);
   renderedLineCount = 0;
+}
+
+function printGameSolutions(result: BenchmarkGameResult): void {
+  const runs = [
+    ["with supermoves", result.withSupermoves],
+    ["without supermoves", result.withoutSupermoves],
+  ] as const;
+  const source = options.dealSource === "microsoft"
+    ? "Microsoft seed"
+    : "Random seed";
+
+  for (const [label, run] of runs) {
+    if (
+      run?.searchStatus !== "solved" ||
+      run.standardNotation === undefined
+    ) {
+      continue;
+    }
+    console.log("");
+    console.log(`${source} ${result.seed} - ${label} (${run.moves ?? 0} moves)`);
+    console.log(run.standardNotation);
+  }
 }
 
 function printSummary(summary: BenchmarkSummary, elapsedMs: number): void {
@@ -400,6 +427,7 @@ function parseArgs(args: string[]): CliOptions {
     stopSeed: DEFAULT_MICROSOFT_STOP_SEED,
     threads: defaultThreadCount(),
     refreshMs: 250,
+    printSolutions: false,
     help: false,
   };
   let randomSeedSpecified = false;
@@ -479,6 +507,9 @@ function parseArgs(args: string[]): CliOptions {
       case "--refresh-ms":
         parsed.refreshMs = parsePositiveInteger("--refresh-ms", value);
         index += 1;
+        break;
+      case "--print-solutions":
+        parsed.printSolutions = true;
         break;
       case "--help":
       case "-h":
@@ -614,11 +645,13 @@ Options:
   --hash-bits <bits>       Zobrist hash width: 64 or 128 (default: 64)
   --weight <number>        Weighted A* heuristic weight (default: 1.28)
   --refresh-ms <ms>        Live terminal refresh interval (default: 250)
+  --print-solutions        Print every solved game in standard notation
   --help, -h               Show this help
 
 Examples:
   npm run benchmark -- --microsoft-seeds
   npm run benchmark -- --microsoft-seeds --start-seed 1000 --stop-seed 2000
+  npm run benchmark -- --microsoft-seeds --start-seed 1941 --games 1 --print-solutions
 
 Unresolved games hit --max-expanded, --time-limit-ms, or the per-branch
 transposition-table capacity before they could be proved solvable or

@@ -14,6 +14,7 @@ import {
   type ParallelProgress,
   type ParallelSolveResult,
 } from "../solver/parallel";
+import { formatStandardNotation } from "../solver/standard-notation";
 import { GameState, type PositionSnapshot } from "../solver/state";
 import type { HashBits } from "../solver/zobrist";
 import {
@@ -51,6 +52,7 @@ export class FreeCellApp {
   private initialState: GameState;
   private currentState: GameState;
   private steps: TimelineStep[] = [];
+  private solutionNotation = "";
   private stepIndex = 0;
   private isSolving = false;
   private isPlaying = false;
@@ -78,6 +80,8 @@ export class FreeCellApp {
   private readonly seedButton!: HTMLButtonElement;
   private readonly stepsSection!: HTMLElement;
   private readonly stepsList!: HTMLElement;
+  private readonly notationOutput!: HTMLElement;
+  private readonly copyNotationButton!: HTMLButtonElement;
   private readonly playbackBar!: HTMLElement;
   private readonly playButton!: HTMLButtonElement;
   private readonly previousButton!: HTMLButtonElement;
@@ -253,6 +257,16 @@ export class FreeCellApp {
                     <option value="3">3×</option>
                   </select>
                 </label>
+              </div>
+
+              <div class="standard-notation">
+                <div class="standard-notation-heading">
+                  <span>Standard notation</span>
+                  <button class="button button-quiet notation-copy" id="copy-notation"
+                    type="button" disabled>Copy</button>
+                </div>
+                <pre id="standard-notation-output" aria-label="Solution in standard notation"></pre>
+                <p>1-8 columns &middot; a-d free cells &middot; h home cell</p>
               </div>
 
               <ol class="steps-list" id="steps-list"></ol>
@@ -466,6 +480,8 @@ export class FreeCellApp {
       seedButton: get<HTMLButtonElement>("#deal-seed-button"),
       stepsSection: get<HTMLElement>("#solution-card"),
       stepsList: get<HTMLElement>("#steps-list"),
+      notationOutput: get<HTMLElement>("#standard-notation-output"),
+      copyNotationButton: get<HTMLButtonElement>("#copy-notation"),
       playbackBar: get<HTMLElement>("#playback-bar"),
       playButton: get<HTMLButtonElement>("#play-toggle"),
       previousButton: get<HTMLButtonElement>("#previous-step"),
@@ -573,6 +589,9 @@ export class FreeCellApp {
       ?.addEventListener("click", () => this.imageImportDialog.close("cancel"));
     this.imageReviewButton.addEventListener("click", () =>
       this.reviewImportedLayout(),
+    );
+    this.copyNotationButton.addEventListener("click", () =>
+      void this.copyStandardNotation(),
     );
     this.settingsButton.addEventListener("click", () => {
       if (!this.isSolving) {
@@ -1099,6 +1118,7 @@ export class FreeCellApp {
 
     if (result.status === "solved") {
       const moves = [...result.prefixMoves, ...result.moves];
+      this.solutionNotation = formatStandardNotation(moves);
       this.steps = buildTimeline(this.initialState, moves);
       this.stepIndex = 0;
       this.currentState = this.initialState.clone();
@@ -1188,6 +1208,7 @@ export class FreeCellApp {
 
   private renderSolutionHeader(result: ParallelSolveResult): void {
     this.stepsSection.hidden = false;
+    this.notationOutput.textContent = this.solutionNotation;
     const count = this.root.querySelector<HTMLElement>("#step-count");
     const time = this.root.querySelector<HTMLElement>("#solution-time");
     if (count) {
@@ -1201,12 +1222,29 @@ export class FreeCellApp {
     }
   }
 
+  private async copyStandardNotation(): Promise<void> {
+    if (!this.solutionNotation) {
+      return;
+    }
+    try {
+      await copyTextToClipboard(this.solutionNotation);
+      this.setStatus("success", "Standard notation copied");
+    } catch (error) {
+      this.setStatus(
+        "warning",
+        error instanceof Error ? error.message : "Could not copy the solution.",
+      );
+    }
+  }
+
   private clearSolution(): void {
     this.steps = [];
+    this.solutionNotation = "";
     this.stepIndex = 0;
     this.stepsSection.hidden = true;
     this.searchStats.hidden = true;
     this.stepsList.innerHTML = "";
+    this.notationOutput.textContent = "";
     this.caption.dataset.visible = "false";
     this.playbackBar.hidden = false;
   }
@@ -1622,6 +1660,7 @@ export class FreeCellApp {
     this.playButton.textContent = this.isPlaying ? "❚❚" : "▶";
     this.playButton.title = this.isPlaying ? "Pause" : "Play";
     this.playButton.disabled = !playingControls;
+    this.copyNotationButton.disabled = !this.solutionNotation;
   }
 
   private updatePositionMeta(): void {
@@ -2078,6 +2117,26 @@ function formatDuration(milliseconds: number): string {
     return `${Math.round(milliseconds)} ms`;
   }
   return `${(milliseconds / 1_000).toFixed(1)} s`;
+}
+
+async function copyTextToClipboard(text: string): Promise<void> {
+  if (navigator.clipboard?.writeText) {
+    await navigator.clipboard.writeText(text);
+    return;
+  }
+
+  const textarea = document.createElement("textarea");
+  textarea.value = text;
+  textarea.setAttribute("readonly", "");
+  textarea.style.position = "fixed";
+  textarea.style.opacity = "0";
+  document.body.append(textarea);
+  textarea.select();
+  const copied = document.execCommand("copy");
+  textarea.remove();
+  if (!copied) {
+    throw new Error("Clipboard access is unavailable in this browser.");
+  }
 }
 
 function imageFileFromClipboard(event: ClipboardEvent): File | null {

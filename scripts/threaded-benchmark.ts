@@ -6,6 +6,7 @@ import type {
   MoveMode,
   MoveSelectionMode,
 } from "../src/solver/benchmark";
+import { formatStandardNotation } from "../src/solver/standard-notation";
 import { GameState } from "../src/solver/state";
 import type { HashBits } from "../src/solver/zobrist";
 import {
@@ -85,12 +86,16 @@ async function runDeal(
 function toBenchmarkRunResult(
   result: NodeParallelResult,
 ): BenchmarkRunResult {
+  const moves = result.status === "solved"
+    ? [...result.prefixMoves, ...result.moves]
+    : [];
   return {
     searchStatus: result.status === "cancelled" ? "limit" : result.status,
     limitReason: result.limitReason,
-    moves: result.status === "solved"
-      ? result.prefixMoves.length + result.moves.length
-      : null,
+    moves: result.status === "solved" ? moves.length : null,
+    standardNotation: result.status === "solved"
+      ? formatStandardNotation(moves)
+      : undefined,
     statesSeen: result.statesSeen,
     timeTakenMs: result.elapsedMs,
   };
