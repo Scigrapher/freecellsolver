@@ -1132,17 +1132,6 @@ export class FreeCellApp {
           `${moves.length} moves in ${formatDuration(result.stats.elapsedMs)}`,
       );
       this.updateControls();
-
-      window.setTimeout(() => {
-        if (
-          !this.isSolving &&
-          !this.editorDialog.open &&
-          this.steps.length > 0 &&
-          this.stepIndex === 0
-        ) {
-          void this.play();
-        }
-      }, 420);
       return;
     }
 
