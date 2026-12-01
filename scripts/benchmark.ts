@@ -12,6 +12,7 @@ import {
 } from "../src/solver/benchmark";
 import {
   DEFAULT_MAX_TABLE_ENTRIES,
+  DEFAULT_SEARCH_WEIGHT,
   MIN_TABLE_ENTRIES,
 } from "../src/solver/search";
 import type { HashBits } from "../src/solver/zobrist";
@@ -471,7 +472,7 @@ function parseArgs(args: string[]): CliOptions {
     maxExpanded: 500_000,
     maxTableEntries: DEFAULT_MAX_TABLE_ENTRIES,
     timeLimitMs: 180_000,
-    weight: 1.28,
+    weight: DEFAULT_SEARCH_WEIGHT,
     optimal: false,
     dealSource: "random",
     moveMode: "both",
@@ -701,7 +702,7 @@ Options:
   --optimal                Prove a minimum-move solution (slower; ignores --weight)
   --move-mode <mode>       both, supermoves, or single-card (default: both)
   --hash-bits <bits>       Zobrist hash width: 64 or 128 (default: 64)
-  --weight <number>        Weighted A* heuristic weight (default: 1.28)
+  --weight <number>        Weighted A* heuristic weight (default: 1)
   --refresh-ms <ms>        Live terminal refresh interval (default: 250)
   --print-solutions        Print every solved game in standard notation
   --validate-solutions     Replay every solved game with legal single-card

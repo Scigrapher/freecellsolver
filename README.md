@@ -164,6 +164,22 @@ failure details, and exits with code 1 so the problem can be detected by
 automation. Without `--validate-solutions`, benchmark output and exit behavior
 are unchanged.
 
+## Microsoft seed coverage
+
+The PowerShell harness runs a seed range with supermoves and legal solution
+validation, preserves a full log, and fails if any game is unresolved or any
+replay is invalid:
+
+```powershell
+.\scripts\verify-microsoft-seeds.ps1 -StartSeed 1 -StopSeed 11981
+.\scripts\verify-microsoft-seeds.ps1 -StartSeed 11983 -StopSeed 32000
+```
+
+The recorded result for seeds 1-32,000 is in
+[`coverage/microsoft-seeds-1-32000.md`](coverage/microsoft-seeds-1-32000.md).
+All 31,999 other seeds were solved and legally validated; seed 11982 was
+exhaustively proved impossible.
+
 ## Features
 
 - Load any valid midgame position with the drag-and-drop editor. Move tableau stacks, free-cell cards, and the top foundation card between drop zones.

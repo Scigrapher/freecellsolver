@@ -7,6 +7,7 @@ import {
 } from "../src/solver/moves";
 import {
   DEFAULT_MAX_TABLE_ENTRIES,
+  DEFAULT_SEARCH_WEIGHT,
   type SearchLimitReason,
   type SearchProgress,
 } from "../src/solver/search";
@@ -78,7 +79,7 @@ export async function solveWithThreads(
     options.maxTableEntriesPerBranch ??
     (options.maxExpandedPerBranch === 0 ? 0 : DEFAULT_MAX_TABLE_ENTRIES);
   const optimal = options.optimal ?? false;
-  const weight = optimal ? 1 : options.weight ?? 1.28;
+  const weight = optimal ? 1 : options.weight ?? DEFAULT_SEARCH_WEIGHT;
   const supermoves = options.supermoves ?? true;
 
   if (prepared.isSolved()) {

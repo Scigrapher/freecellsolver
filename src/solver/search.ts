@@ -41,6 +41,7 @@ export interface SearchOptions {
 
 export const DEFAULT_MAX_TABLE_ENTRIES = 2_097_152;
 export const MIN_TABLE_ENTRIES = 65_536;
+export const DEFAULT_SEARCH_WEIGHT = 1;
 const MAX_INDEXABLE_TABLE_CAPACITY = 2 ** 30;
 
 export type SearchLimitReason =
@@ -373,7 +374,7 @@ export function solveFromState(
     options.maxTableEntries ??
     (options.maxExpanded === 0 ? 0 : DEFAULT_MAX_TABLE_ENTRIES);
   const optimal = options.optimal ?? false;
-  const weight = optimal ? 1 : options.weight ?? 1.28;
+  const weight = optimal ? 1 : options.weight ?? DEFAULT_SEARCH_WEIGHT;
   const heuristicForState = optimal ? remainingCardHeuristic : heuristic;
   const deadline = options.deadline ?? Number.POSITIVE_INFINITY;
   const hashBits = initialState.hashBits;

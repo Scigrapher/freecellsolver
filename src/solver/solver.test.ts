@@ -25,6 +25,7 @@ import {
 import { deadlineForTimeLimit } from "./parallel";
 import { solveFromState } from "./search";
 import { GameState, type PositionSnapshot } from "./state";
+import { validateSolution } from "./validation";
 
 function snapshot(
   columns: number[][],
@@ -436,6 +437,24 @@ describe("search", () => {
       applyMove(replay, move);
     }
     expect(replay.isSolved()).toBe(true);
+  });
+
+  it("solves Microsoft seed 3470 with the default search weight", () => {
+    const initialState = GameState.fromMicrosoftDeal(3470);
+    const startSnapshot = initialState.toSnapshot();
+    const state = initialState.clone();
+    const prefix = advanceSafeFoundations(state);
+    const result = solveFromState(state, {
+      maxExpanded: 500_000,
+      deadline: Date.now() + 10_000,
+      supermoves: true,
+    });
+
+    expect(result.status).toBe("solved");
+    expect(result.limitReason).toBeNull();
+    expect(
+      validateSolution(startSnapshot, [...prefix, ...result.moves]).valid,
+    ).toBe(true);
   });
 
   it("uses one scratch state instead of cloning each frontier child", () => {

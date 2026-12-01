@@ -3,6 +3,7 @@ import type {
   SolveWorkerRequest,
   WorkerResponse,
 } from "./protocol";
+import { DEFAULT_SEARCH_WEIGHT } from "./search";
 import { GameState, type PositionSnapshot } from "./state";
 import type { HashBits } from "./zobrist";
 
@@ -75,7 +76,7 @@ export class ParallelSolver {
     const startedAt = Date.now();
     const maxExpanded = options.maxExpandedPerBranch ?? 400_000;
     const optimal = options.optimal ?? false;
-    const weight = optimal ? 1 : options.weight ?? 1.28;
+    const weight = optimal ? 1 : options.weight ?? DEFAULT_SEARCH_WEIGHT;
     const supermoves = options.supermoves ?? true;
     const hashBits = options.hashBits ?? 64;
     const timeLimit = options.timeLimitMs ?? 180_000;
