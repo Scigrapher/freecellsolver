@@ -16,6 +16,20 @@ export interface MovingCardGeometry {
   readonly scaleY: number;
 }
 
+export const DEFAULT_HIGHLIGHT_DURATION_MS = 1_000;
+export const DEFAULT_MOVE_DURATION_MS = 420;
+export const DEFAULT_MOVE_STAGGER_MS = 45;
+export const DEFAULT_MOVE_PAUSE_MS = 130;
+
+export function scaledPlaybackDuration(
+  durationAtOneTimes: number,
+  playbackSpeed: number,
+): number {
+  const speed =
+    Number.isFinite(playbackSpeed) && playbackSpeed > 0 ? playbackSpeed : 1;
+  return Math.max(0, durationAtOneTimes) / speed;
+}
+
 export function movingCardGeometry(
   source: CardAnimationRect,
   destination: CardAnimationRect,

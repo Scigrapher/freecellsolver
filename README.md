@@ -197,7 +197,7 @@ exhaustively proved impossible.
 - Distinguish an exhaustively proved impossible position from a search that reached its node/time limit.
 - Run the solver continuously on random deals without a UI, using a configurable Node worker-thread pool and live solved/unbeatable counts, state counts, move counts, and timing averages.
 - Render foundation piles as persistent overlapping stacks instead of showing only the latest card.
-- Replay solutions on demand with per-move card animation, a precise instruction list, pause/play controls, speed selection, and clickable steps.
+- Replay solutions on demand with a pre-move glow preview, per-move card animation, a precise instruction list, pause/play controls, speed selection, and clickable steps.
 - View and copy the complete solution in standard FreeCell notation, or print it from the command-line benchmark.
 - Replay benchmark solutions through a reusable legality checker that expands supermoves into single-card moves and fails the process on an invalid result.
 
