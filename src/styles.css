@@ -1185,6 +1185,41 @@ h1 span {
   font-weight: 700;
 }
 
+.notation-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  padding: 3px 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.notation-toggle:hover {
+  color: var(--green);
+}
+
+.notation-toggle-icon {
+  width: 0;
+  height: 0;
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  border-left: 6px solid currentColor;
+  transform-origin: 50% 50%;
+  transition: transform 160ms ease;
+}
+
+.notation-toggle[aria-expanded="true"] .notation-toggle-icon {
+  transform: rotate(90deg);
+}
+
+.standard-notation-content[hidden] {
+  display: none;
+}
+
 .notation-copy {
   min-height: 26px;
   padding: 4px 9px;

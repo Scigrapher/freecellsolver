@@ -87,6 +87,8 @@ export class FreeCellApp {
   private readonly seedButton!: HTMLButtonElement;
   private readonly stepsSection!: HTMLElement;
   private readonly stepsList!: HTMLElement;
+  private readonly notationToggleButton!: HTMLButtonElement;
+  private readonly notationContent!: HTMLElement;
   private readonly notationOutput!: HTMLElement;
   private readonly copyNotationButton!: HTMLButtonElement;
   private readonly playbackBar!: HTMLElement;
@@ -268,12 +270,18 @@ export class FreeCellApp {
 
               <div class="standard-notation">
                 <div class="standard-notation-heading">
-                  <span>Standard notation</span>
+                  <button class="notation-toggle" id="toggle-notation" type="button"
+                    aria-expanded="false" aria-controls="standard-notation-content">
+                    <span class="notation-toggle-icon" aria-hidden="true"></span>
+                    <span>Standard notation</span>
+                  </button>
                   <button class="button button-quiet notation-copy" id="copy-notation"
                     type="button" disabled>Copy</button>
                 </div>
-                <pre id="standard-notation-output" aria-label="Solution in standard notation"></pre>
-                <p>1-8 columns &middot; a-d free cells &middot; h home cell</p>
+                <div class="standard-notation-content" id="standard-notation-content" hidden>
+                  <pre id="standard-notation-output" aria-label="Solution in standard notation"></pre>
+                  <p>1-8 columns &middot; a-d free cells &middot; h home cell</p>
+                </div>
               </div>
 
               <ol class="steps-list" id="steps-list"></ol>
@@ -487,6 +495,8 @@ export class FreeCellApp {
       seedButton: get<HTMLButtonElement>("#deal-seed-button"),
       stepsSection: get<HTMLElement>("#solution-card"),
       stepsList: get<HTMLElement>("#steps-list"),
+      notationToggleButton: get<HTMLButtonElement>("#toggle-notation"),
+      notationContent: get<HTMLElement>("#standard-notation-content"),
       notationOutput: get<HTMLElement>("#standard-notation-output"),
       copyNotationButton: get<HTMLButtonElement>("#copy-notation"),
       playbackBar: get<HTMLElement>("#playback-bar"),
@@ -600,6 +610,11 @@ export class FreeCellApp {
     this.copyNotationButton.addEventListener("click", () =>
       void this.copyStandardNotation(),
     );
+    this.notationToggleButton.addEventListener("click", () => {
+      this.setNotationExpanded(
+        this.notationToggleButton.getAttribute("aria-expanded") !== "true",
+      );
+    });
     this.notationOutput.addEventListener("pointerover", (event) => {
       this.updateLinkedHoverFromTarget(event.target);
     });
@@ -1242,6 +1257,7 @@ export class FreeCellApp {
 
   private renderSolutionHeader(result: ParallelSolveResult): void {
     this.stepsSection.hidden = false;
+    this.setNotationExpanded(false);
     this.notationOutput.innerHTML = notationMarkup(
       notationMoveTokens(this.steps.map((step) => step.move)),
       10,
@@ -1280,12 +1296,22 @@ export class FreeCellApp {
     this.stepIndex = 0;
     this.linkedHoverStep = null;
     this.linkedFocusStep = null;
+    this.setNotationExpanded(false);
     this.stepsSection.hidden = true;
     this.searchStats.hidden = true;
     this.stepsList.innerHTML = "";
     this.notationOutput.textContent = "";
     this.caption.dataset.visible = "false";
     this.playbackBar.hidden = false;
+  }
+
+  private setNotationExpanded(expanded: boolean): void {
+    this.notationToggleButton.setAttribute("aria-expanded", String(expanded));
+    this.notationContent.hidden = !expanded;
+    if (!expanded) {
+      this.setLinkedHoverStep(null);
+      this.setLinkedFocusStep(null);
+    }
   }
 
   private stopEverything(): void {
