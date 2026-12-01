@@ -225,10 +225,11 @@ h1 span {
 }
 
 .game-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
+  --game-status-width: 42rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
   padding: 15px 18px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.11);
   background: rgba(15, 48, 35, 0.34);
@@ -237,7 +238,7 @@ h1 span {
 .toolbar-actions {
   display: flex;
   align-items: center;
-  flex: 0 0 auto;
+  width: 100%;
   flex-wrap: nowrap;
   gap: 8px;
   min-width: 0;
@@ -336,17 +337,17 @@ h1 span {
 
 .status-pill {
   display: inline-flex;
-  align-items: flex-start;
-  flex: 1 1 0;
+  align-items: center;
+  flex: 0 0 auto;
   gap: 9px;
-  min-width: 0;
-  max-width: none;
+  width: min(var(--game-status-width), 100%);
+  min-height: 42px;
   padding: 8px 12px;
   border: 1px solid rgba(255, 255, 255, 0.13);
   border-radius: 999px;
   color: rgba(255, 253, 247, 0.72);
   font-size: 0.76rem;
-  white-space: normal;
+  white-space: nowrap;
 }
 
 .toolbar-actions .button {
@@ -354,16 +355,16 @@ h1 span {
 }
 
 .status-pill .status-text {
+  flex: 1 1 auto;
   min-width: 0;
   line-height: 1.35;
-  overflow-wrap: anywhere;
+  overflow-wrap: normal;
 }
 
 .status-dot {
   flex: 0 0 auto;
   width: 7px;
   height: 7px;
-  margin-top: 4px;
   border-radius: 50%;
   background: #9cc5ad;
   box-shadow: 0 0 0 4px rgba(156, 197, 173, 0.1);
@@ -2439,8 +2440,8 @@ fieldset.settings-field {
   }
 
   .game-toolbar {
-    align-items: flex-start;
-    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
     padding: 12px;
   }
 
@@ -2463,6 +2464,11 @@ fieldset.settings-field {
 
   .status-pill {
     width: 100%;
+    white-space: normal;
+  }
+
+  .status-pill .status-text {
+    overflow-wrap: anywhere;
   }
 
   .board-frame {
