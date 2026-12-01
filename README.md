@@ -249,16 +249,19 @@ service.
 
 ## Offline use
 
-The production build is an installable progressive web app. On the first online
-visit, `service-worker.js` precaches:
+The production build is an installable progressive web app. Service-worker
+registration starts immediately rather than waiting for `window.load`, and the
+solver waits for the shell worker to control the page before starting worker
+threads. On the first online visit, `service-worker.js` precaches:
 
 - the HTML, CSS, JavaScript, and local font files
 - the Web Worker used by the solver
 - the manifest and icon
 
 After that install completes, the app and solver can be reloaded and used with
-no network connection. A new build gets a new cache name; the next online visit
-installs the new app shell and removes the old cache.
+no network connection. Concurrent searches share cache entries and in-flight
+downloads for the versioned worker URL. A new build gets a new cache name; the
+next online visit installs the new app shell and removes the old cache.
 
 Tesseract core files are cached on first screenshot import, rather than being
 precached with the app shell. After that first import, screenshot recognition

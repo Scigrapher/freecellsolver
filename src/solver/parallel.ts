@@ -1,4 +1,5 @@
 import { advanceSafeFoundations, generateLegalMoves, type Move } from "./moves";
+import { waitForOfflineShell } from "../offline";
 import type {
   SolveWorkerRequest,
   WorkerResponse,
@@ -72,6 +73,8 @@ export class ParallelSolver {
   ): Promise<ParallelSolveResult> {
     this.cancel();
     this.cancelled = false;
+
+    await waitForOfflineShell();
 
     const startedAt = Date.now();
     const maxExpanded = options.maxExpandedPerBranch ?? 400_000;
