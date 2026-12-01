@@ -94,6 +94,7 @@ export class FreeCellApp {
   private isCapturingScreen = false;
   private linkedHoverStep: number | null = null;
   private linkedFocusStep: number | null = null;
+  private playbackHighlightStep: number | null = null;
 
   private readonly board!: HTMLElement;
   private readonly caption!: HTMLElement;
@@ -1316,6 +1317,7 @@ export class FreeCellApp {
     this.stepIndex = 0;
     this.linkedHoverStep = null;
     this.linkedFocusStep = null;
+    this.playbackHighlightStep = null;
     this.setNotationExpanded(false);
     this.stepsSection.hidden = true;
     this.searchStats.hidden = true;
@@ -1328,6 +1330,7 @@ export class FreeCellApp {
   private setNotationExpanded(expanded: boolean): void {
     this.notationToggleButton.setAttribute("aria-expanded", String(expanded));
     this.notationContent.hidden = !expanded;
+    this.updatePlaybackStepHighlight();
     if (!expanded) {
       this.setLinkedHoverStep(null);
       this.setLinkedFocusStep(null);
@@ -1387,6 +1390,7 @@ export class FreeCellApp {
         this.setStatus("success", "Solution complete");
         break;
       }
+      this.setPlaybackHighlightStep(this.stepIndex + 1);
       await this.advanceToStep(this.stepIndex + 1, true);
       if (!this.isPlaying || generation !== this.playbackGeneration) {
         break;
@@ -1399,6 +1403,7 @@ export class FreeCellApp {
 
   private stopPlayback(): void {
     this.clearMovingCardAnimation();
+    this.setPlaybackHighlightStep(null);
     this.isPlaying = false;
     this.playbackGeneration += 1;
     this.updateControls();
@@ -1762,6 +1767,7 @@ export class FreeCellApp {
   private renderSteps(): void {
     this.linkedHoverStep = null;
     this.linkedFocusStep = null;
+    this.playbackHighlightStep = null;
     this.stepsList.innerHTML = this.steps
       .map(
         (step) => `
@@ -1788,6 +1794,7 @@ export class FreeCellApp {
       });
     });
     this.updateStepSelection();
+    this.updatePlaybackStepHighlight();
   }
 
   private linkedStepFromTarget(
@@ -1835,6 +1842,35 @@ export class FreeCellApp {
     }
     this.linkedFocusStep = step;
     this.updateLinkedStepHighlight();
+  }
+
+  private setPlaybackHighlightStep(step: number | null): void {
+    this.playbackHighlightStep =
+      step !== null && Number.isInteger(step) && step > 0 ? step : null;
+    this.updatePlaybackStepHighlight();
+  }
+
+  private updatePlaybackStepHighlight(): void {
+    this.stepsList
+      .querySelectorAll<HTMLElement>(".is-playback-highlight")
+      .forEach((element) => element.classList.remove("is-playback-highlight"));
+    this.notationOutput
+      .querySelectorAll<HTMLElement>(".is-playback-highlight")
+      .forEach((element) => element.classList.remove("is-playback-highlight"));
+
+    const step = this.playbackHighlightStep;
+    if (!this.isPlaying || step === null) {
+      return;
+    }
+
+    this.stepsList
+      .querySelector<HTMLElement>(`[data-step="${step}"]`)
+      ?.classList.add("is-playback-highlight");
+    if (!this.notationContent.hidden) {
+      this.notationOutput
+        .querySelector<HTMLElement>(`[data-notation-step="${step}"]`)
+        ?.classList.add("is-playback-highlight");
+    }
   }
 
   private updateLinkedStepHighlight(): void {
@@ -1885,6 +1921,7 @@ export class FreeCellApp {
     if (activeStep) {
       this.scrollStepIntoView(activeStep);
     }
+    this.updatePlaybackStepHighlight();
   }
 
   private scrollStepIntoView(element: HTMLElement): void {

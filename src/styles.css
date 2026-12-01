@@ -1279,6 +1279,15 @@ h1 span {
   outline-offset: 1px;
 }
 
+.notation-move.is-playback-highlight {
+  background: var(--gold);
+  box-shadow:
+    0 0 0 2px var(--green),
+    0 0 0 4px rgba(217, 173, 97, 0.3);
+  color: var(--ink);
+  font-weight: 700;
+}
+
 .notation-move.is-linked-highlight {
   background: var(--green);
   box-shadow: 0 0 0 2px rgba(217, 173, 97, 0.42);
@@ -1334,6 +1343,20 @@ h1 span {
   border-color: rgba(27, 77, 57, 0.18);
   background: #fffdf7;
   box-shadow: 0 5px 13px rgba(29, 41, 35, 0.06);
+}
+
+.step-item.is-playback-highlight > button {
+  border-color: var(--green);
+  background: #eef7f1;
+  box-shadow:
+    0 0 0 3px rgba(27, 77, 57, 0.16),
+    0 5px 13px rgba(29, 41, 35, 0.08);
+}
+
+.step-item.is-playback-highlight .step-number {
+  border-color: var(--green);
+  background: var(--green);
+  color: #fff;
 }
 
 .step-item.is-linked-highlight > button {
