@@ -22,6 +22,7 @@ import {
   type ImageImportProgress,
   type ImageRecognitionResult,
 } from "./image-import";
+import { movingCardGeometry } from "./card-animation";
 import { buildTimeline, type TimelineStep } from "./timeline";
 
 type StatusTone = "idle" | "working" | "success" | "warning" | "error";
@@ -61,6 +62,9 @@ export class FreeCellApp {
   private speed = 1;
   private progressFrame = 0;
   private pendingProgress: ParallelProgress | null = null;
+  private movingCardLayer: HTMLElement | null = null;
+  private movingCardAnimations: Animation[] = [];
+  private movingCardTargets = new Set<HTMLElement>();
   private editorState: PositionSnapshot | null = null;
   private editorDragSource: EditorDragSource | null = null;
   private importedRecognition: ImageRecognitionResult | null = null;
@@ -1250,6 +1254,19 @@ export class FreeCellApp {
     }
   }
 
+  private clearMovingCardAnimation(): void {
+    for (const animation of this.movingCardAnimations) {
+      animation.cancel();
+    }
+    this.movingCardAnimations = [];
+    for (const target of this.movingCardTargets) {
+      target.classList.remove("is-animation-target");
+    }
+    this.movingCardTargets.clear();
+    this.movingCardLayer?.remove();
+    this.movingCardLayer = null;
+  }
+
   private async togglePlayback(): Promise<void> {
     if (this.isPlaying) {
       this.stopPlayback();
@@ -1287,6 +1304,7 @@ export class FreeCellApp {
   }
 
   private stopPlayback(): void {
+    this.clearMovingCardAnimation();
     this.isPlaying = false;
     this.playbackGeneration += 1;
     this.updateControls();
@@ -1344,6 +1362,7 @@ export class FreeCellApp {
   }
 
   private async animateStep(step: TimelineStep, animate: boolean): Promise<void> {
+    this.clearMovingCardAnimation();
     const oldRects = animate ? this.captureCardRects(step.cards) : new Map<string, DOMRect>();
     applyMove(this.currentState, step.move);
     this.renderBoard();
@@ -1351,6 +1370,12 @@ export class FreeCellApp {
     if (!animate || oldRects.size === 0 || typeof Element.prototype.animate !== "function") {
       return;
     }
+
+    const layer = document.createElement("div");
+    layer.className = "card-animation-layer";
+    layer.setAttribute("aria-hidden", "true");
+    document.body.append(layer);
+    this.movingCardLayer = layer;
 
     const animations: Promise<Animation>[] = [];
     this.board.querySelectorAll<HTMLElement>("[data-card-code]").forEach((element) => {
@@ -1363,19 +1388,42 @@ export class FreeCellApp {
       const index = Math.max(0, step.cards.indexOf(code));
       const dx = oldRect.left - newRect.left;
       const dy = oldRect.top - newRect.top;
-      if (Math.abs(dx) < 1 && Math.abs(dy) < 1) {
+      const geometry = movingCardGeometry(oldRect, newRect, window.scrollX, window.scrollY);
+      if (
+        Math.abs(dx) < 1 &&
+        Math.abs(dy) < 1 &&
+        Math.abs(geometry.scaleX - 1) < 0.001 &&
+        Math.abs(geometry.scaleY - 1) < 0.001
+      ) {
         return;
       }
 
-      element.classList.add("is-moving");
-      const animation = element.animate(
+      const wrapper = document.createElement("div");
+      wrapper.className = "card-animation-layer-card";
+      wrapper.style.left = `${geometry.documentLeft}px`;
+      wrapper.style.top = `${geometry.documentTop}px`;
+      wrapper.style.width = `${geometry.width}px`;
+      wrapper.style.height = `${geometry.height}px`;
+      wrapper.style.setProperty("--card-width", `${geometry.width}px`);
+
+      const movingCard = element.cloneNode(true) as HTMLElement;
+      movingCard.classList.remove("is-animation-target");
+      movingCard.classList.add("is-moving");
+      movingCard.setAttribute("aria-hidden", "true");
+      wrapper.append(movingCard);
+      layer.append(wrapper);
+
+      element.classList.add("is-animation-target");
+      this.movingCardTargets.add(element);
+
+      const animation = wrapper.animate(
         [
           {
-            transform: `translate(${dx}px, ${dy}px)`,
+            transform: "translate3d(0, 0, 0) scale(1, 1)",
             filter: "drop-shadow(0 18px 18px rgba(22, 35, 30, .2))",
           },
           {
-            transform: "translate(0, 0)",
+            transform: `translate3d(${geometry.translateX}px, ${geometry.translateY}px, 0) scale(${geometry.scaleX}, ${geometry.scaleY})`,
             filter: "drop-shadow(0 8px 12px rgba(22, 35, 30, .18))",
           },
         ],
@@ -1386,13 +1434,14 @@ export class FreeCellApp {
           fill: "both",
         },
       );
+      this.movingCardAnimations.push(animation);
       animations.push(animation.finished);
-      animation.finished.finally(() => element.classList.remove("is-moving"));
     });
 
     if (animations.length > 0) {
       await Promise.allSettled(animations);
     }
+    this.clearMovingCardAnimation();
   }
 
   private captureCardRects(codes: readonly string[]): Map<string, DOMRect> {
@@ -1409,6 +1458,7 @@ export class FreeCellApp {
   }
 
   private renderBoard(): void {
+    this.clearMovingCardAnimation();
     const state = this.currentState;
     const topRowCells = state.freeCells
       .map((card, index) => {

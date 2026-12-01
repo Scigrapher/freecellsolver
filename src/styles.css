@@ -655,8 +655,31 @@ h1 span {
     0 9px 16px rgba(7, 23, 15, 0.24);
 }
 
-.playing-card.is-moving {
-  z-index: 300 !important;
+.playing-card.is-animation-target {
+  opacity: 0;
+}
+
+.card-animation-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 2147483647;
+  width: 0;
+  height: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.card-animation-layer-card {
+  position: absolute;
+  transform-origin: top left;
+  will-change: transform, filter;
+}
+
+.card-animation-layer-card .playing-card {
+  width: 100%;
+  height: 100%;
+  aspect-ratio: auto;
 }
 
 .run-badge {
