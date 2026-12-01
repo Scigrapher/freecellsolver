@@ -7,7 +7,8 @@ import type {
   MoveSelectionMode,
 } from "../src/solver/benchmark";
 import { formatStandardNotation } from "../src/solver/standard-notation";
-import { GameState } from "../src/solver/state";
+import { GameState, type PositionSnapshot } from "../src/solver/state";
+import { validateSolution } from "../src/solver/validation";
 import type { HashBits } from "../src/solver/zobrist";
 import {
   solveWithThreads,
@@ -25,6 +26,7 @@ export interface ThreadedBenchmarkOptions {
   moveMode?: MoveSelectionMode;
   hashBits?: HashBits;
   timeLimitMs: number;
+  validateSolutions?: boolean;
   shouldStop?: () => boolean;
   onProgress?: (
     progress: NodeParallelProgress,
@@ -65,6 +67,7 @@ async function runDeal(
   const state = options.dealSource === "microsoft"
     ? GameState.fromMicrosoftDeal(seed, options.hashBits)
     : GameState.fromDeal(seed, options.hashBits);
+  const startSnapshot = state.toSnapshot();
   const result = await solveWithThreads(state.toSnapshot(), {
     threads: options.threads,
     maxExpandedPerBranch: options.maxExpanded,
@@ -80,11 +83,17 @@ async function runDeal(
       : undefined,
   });
 
-  return toBenchmarkRunResult(result);
+  return toBenchmarkRunResult(
+    result,
+    startSnapshot,
+    options.validateSolutions ?? false,
+  );
 }
 
 function toBenchmarkRunResult(
   result: NodeParallelResult,
+  startSnapshot: PositionSnapshot,
+  validateSolutions: boolean,
 ): BenchmarkRunResult {
   const moves = result.status === "solved"
     ? [...result.prefixMoves, ...result.moves]
@@ -95,6 +104,9 @@ function toBenchmarkRunResult(
     moves: result.status === "solved" ? moves.length : null,
     standardNotation: result.status === "solved"
       ? formatStandardNotation(moves)
+      : undefined,
+    solutionValidation: validateSolutions && result.status === "solved"
+      ? validateSolution(startSnapshot, moves)
       : undefined,
     statesSeen: result.statesSeen,
     timeTakenMs: result.elapsedMs,

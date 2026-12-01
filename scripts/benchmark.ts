@@ -37,6 +37,7 @@ interface CliOptions {
   threads: number;
   refreshMs: number;
   printSolutions: boolean;
+  validateSolutions: boolean;
   help: boolean;
 }
 
@@ -103,6 +104,7 @@ while (!skipping && gameIndex < plannedGames) {
     moveMode: options.moveMode,
     hashBits: options.hashBits,
     timeLimitMs: options.timeLimitMs,
+    validateSolutions: options.validateSolutions,
     shouldStop: () => skipping,
     onProgress: (progress, mode) => {
       if (process.stdout.isTTY) {
@@ -116,6 +118,10 @@ while (!skipping && gameIndex < plannedGames) {
 
   accumulator.add(result);
   gameIndex += 1;
+  if (options.validateSolutions) {
+    clearLive();
+    printInvalidSolutionValidations(result);
+  }
   renderLive();
   if (options.printSolutions) {
     printGameSolutions(result);
@@ -129,6 +135,13 @@ const summary = accumulator.summary;
 clearLive();
 console.log("");
 printSummary(summary, Date.now() - startedAt);
+if (summary.invalidSolutions > 0) {
+  console.error(
+    `Solution validation failed for ${formatInteger(summary.invalidSolutions)} ` +
+      `of ${formatInteger(summary.solutionsValidated)} solved solution(s).`,
+  );
+  process.exitCode = 1;
+}
 
 function renderLive(
   seed?: number,
@@ -206,6 +219,13 @@ function renderLive(
             ? summary.solvedWithSupermoves
             : summary.solvedWithoutSupermoves,
         )}`,
+    ...(options.validateSolutions
+      ? [
+          `Solution validation: ${formatInteger(summary.validSolutions)} passed | ` +
+            `${formatInteger(summary.invalidSolutions)} failed | ` +
+            `${formatInteger(summary.solutionsValidated)} checked`,
+        ]
+      : []),
     ...current,
   ];
 
@@ -247,6 +267,13 @@ function renderLive(
               `avg_solve_s_single=${formatSolvedSeconds(summary.averageSolveTimeWithoutSupermovesMs, summary.solvedWithoutSupermoves)}`,
             ]
           : []),
+        ...(options.validateSolutions
+          ? [
+              `solutions_validated=${summary.solutionsValidated}`,
+              `valid_solutions=${summary.validSolutions}`,
+              `invalid_solutions=${summary.invalidSolutions}`,
+            ]
+          : []),
       ].join(" "),
   );
 }
@@ -278,6 +305,26 @@ function printGameSolutions(result: BenchmarkGameResult): void {
     console.log("");
     console.log(`${source} ${result.seed} - ${label} (${run.moves ?? 0} moves)`);
     console.log(run.standardNotation);
+  }
+}
+
+function printInvalidSolutionValidations(result: BenchmarkGameResult): void {
+  const runs = [
+    ["with supermoves", result.withSupermoves],
+    ["without supermoves", result.withoutSupermoves],
+  ] as const;
+  const source = options.dealSource === "microsoft"
+    ? "Microsoft seed"
+    : "Random seed";
+
+  for (const [label, run] of runs) {
+    const validation = run?.solutionValidation;
+    if (!validation || validation.valid) {
+      continue;
+    }
+    console.error(
+      `Validation FAILED: ${source} ${result.seed} - ${label}: ${validation.message}`,
+    );
   }
 }
 
@@ -408,6 +455,13 @@ function printSummary(summary: BenchmarkSummary, elapsedMs: number): void {
             : summary.averageAttemptTimeWithoutSupermovesMs,
         )}`,
   );
+  if (options.validateSolutions) {
+    console.log(
+      `Solution validation: ${formatInteger(summary.validSolutions)} passed | ` +
+        `${formatInteger(summary.invalidSolutions)} failed | ` +
+        `${formatInteger(summary.solutionsValidated)} checked`,
+    );
+  }
   console.log(`Benchmark wall time: ${formatSeconds(elapsedMs)}`);
 }
 
@@ -428,6 +482,7 @@ function parseArgs(args: string[]): CliOptions {
     threads: defaultThreadCount(),
     refreshMs: 250,
     printSolutions: false,
+    validateSolutions: false,
     help: false,
   };
   let randomSeedSpecified = false;
@@ -510,6 +565,9 @@ function parseArgs(args: string[]): CliOptions {
         break;
       case "--print-solutions":
         parsed.printSolutions = true;
+        break;
+      case "--validate-solutions":
+        parsed.validateSolutions = true;
         break;
       case "--help":
       case "-h":
@@ -646,12 +704,15 @@ Options:
   --weight <number>        Weighted A* heuristic weight (default: 1.28)
   --refresh-ms <ms>        Live terminal refresh interval (default: 250)
   --print-solutions        Print every solved game in standard notation
+  --validate-solutions     Replay every solved game with legal single-card
+                           moves and fail with exit code 1 if any are invalid
   --help, -h               Show this help
 
 Examples:
   npm run benchmark -- --microsoft-seeds
   npm run benchmark -- --microsoft-seeds --start-seed 1000 --stop-seed 2000
   npm run benchmark -- --microsoft-seeds --start-seed 1941 --games 1 --print-solutions
+  npm run benchmark -- --microsoft-seeds --start-seed 1 --games 1 --validate-solutions
 
 Unresolved games hit --max-expanded, --time-limit-ms, or the per-branch
 transposition-table capacity before they could be proved solvable or

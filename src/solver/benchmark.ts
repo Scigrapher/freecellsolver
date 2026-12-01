@@ -6,6 +6,10 @@ import {
   type SearchProgress,
 } from "./search";
 import { GameState } from "./state";
+import {
+  validateSolution,
+  type SolutionValidationResult,
+} from "./validation";
 import type { HashBits } from "./zobrist";
 
 export type GameOutcome = "solvable" | "unbeatable" | "unresolved";
@@ -18,6 +22,7 @@ export interface BenchmarkRunResult {
   limitReason?: SearchLimitReason | null;
   moves: number | null;
   standardNotation?: string;
+  solutionValidation?: SolutionValidationResult;
   statesSeen: number;
   timeTakenMs: number;
 }
@@ -63,6 +68,9 @@ export interface BenchmarkSummary {
   totalSolveTimeWithoutSupermovesMs: number;
   totalAttemptTimeWithSupermovesMs: number;
   totalAttemptTimeWithoutSupermovesMs: number;
+  solutionsValidated: number;
+  validSolutions: number;
+  invalidSolutions: number;
 }
 
 export interface BenchmarkGameOptions extends Omit<
@@ -72,6 +80,7 @@ export interface BenchmarkGameOptions extends Omit<
   dealSource?: DealSource;
   moveMode?: MoveSelectionMode;
   hashBits?: HashBits;
+  validateSolutions?: boolean;
   onProgress?: (progress: SearchProgress, mode: MoveMode) => void;
 }
 
@@ -98,6 +107,9 @@ export class BenchmarkAccumulator {
   private totalSolveTimeWithoutSupermovesMs = 0;
   private totalAttemptTimeWithSupermovesMs = 0;
   private totalAttemptTimeWithoutSupermovesMs = 0;
+  private solutionsValidated = 0;
+  private validSolutions = 0;
+  private invalidSolutions = 0;
 
   add(result: BenchmarkGameResult): void {
     this.games += 1;
@@ -108,6 +120,16 @@ export class BenchmarkAccumulator {
     if (result.withoutSupermoves) {
       this.totalStatesSeenWithoutSupermoves += result.withoutSupermoves.statesSeen;
       this.totalAttemptTimeWithoutSupermovesMs += result.withoutSupermoves.timeTakenMs;
+    }
+    for (const run of [result.withSupermoves, result.withoutSupermoves]) {
+      if (run?.solutionValidation) {
+        this.solutionsValidated += 1;
+        if (run.solutionValidation.valid) {
+          this.validSolutions += 1;
+        } else {
+          this.invalidSolutions += 1;
+        }
+      }
     }
 
     if (result.withSupermoves?.searchStatus === "solved") {
@@ -239,6 +261,9 @@ export class BenchmarkAccumulator {
       totalSolveTimeWithoutSupermovesMs: this.totalSolveTimeWithoutSupermovesMs,
       totalAttemptTimeWithSupermovesMs: this.totalAttemptTimeWithSupermovesMs,
       totalAttemptTimeWithoutSupermovesMs: this.totalAttemptTimeWithoutSupermovesMs,
+      solutionsValidated: this.solutionsValidated,
+      validSolutions: this.validSolutions,
+      invalidSolutions: this.invalidSolutions,
     };
   }
 }
@@ -271,6 +296,7 @@ function runDeal(
   const state = options.dealSource === "microsoft"
     ? GameState.fromMicrosoftDeal(seed, options.hashBits)
     : GameState.fromDeal(seed, options.hashBits);
+  const startSnapshot = state.toSnapshot();
   const prefixMoves = advanceSafeFoundations(state);
   const mode: MoveMode = supermoves
     ? "with-supermoves"
@@ -286,13 +312,20 @@ function runDeal(
       : undefined,
     supermoves,
   });
+  const solutionMoves = result.status === "solved"
+    ? [...prefixMoves, ...result.moves]
+    : [];
 
   return {
     searchStatus: result.status,
     limitReason: result.limitReason,
     moves: result.status === "solved"
-      ? prefixMoves.length + result.moves.length
+      ? solutionMoves.length
       : null,
+    solutionValidation: options.validateSolutions &&
+      result.status === "solved"
+      ? validateSolution(startSnapshot, solutionMoves)
+      : undefined,
     statesSeen: result.statesSeen,
     timeTakenMs: now() - startedAt,
   };

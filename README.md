@@ -142,6 +142,28 @@ Benchmark definitions:
 - By default each deal is solved once with supermoves and once with only single-card tableau moves. Set `--move-mode supermoves` or `--move-mode single-card` to run one model only.
 - Solve times are monotonic wall-clock times from starting a mode's search until it finds a solution. `--time-limit-ms` applies separately to each move mode.
 
+## Solution validation
+
+Pass `--validate-solutions` to replay every solution found during a benchmark
+from the original deal:
+
+```powershell
+npm run benchmark -- --microsoft-seeds --start-seed 1 --games 1 --validate-solutions
+npm run benchmark -- --microsoft-seeds --start-seed 1941 --games 1 --validate-solutions
+```
+
+The replay facility checks every move with the ordinary legal-move rules. A
+multi-card tableau move is expanded into a sequence of legal single-card moves;
+the expanded sequence must also leave the same layout as the aggregate
+supermove. Validation succeeds only when all cards reach the foundations.
+
+The final report shows how many solutions passed and failed. Invalid moves are
+reported with their 1-based solution-move and single-card-move indexes. If any
+validated solution fails, the benchmark finishes its selected games, prints the
+failure details, and exits with code 1 so the problem can be detected by
+automation. Without `--validate-solutions`, benchmark output and exit behavior
+are unchanged.
+
 ## Features
 
 - Load any valid midgame position with the drag-and-drop editor. Move tableau stacks, free-cell cards, and the top foundation card between drop zones.
@@ -161,6 +183,7 @@ Benchmark definitions:
 - Render foundation piles as persistent overlapping stacks instead of showing only the latest card.
 - Replay solutions with per-move card animation, a precise instruction list, pause/play controls, speed selection, and clickable steps.
 - View and copy the complete solution in standard FreeCell notation, or print it from the command-line benchmark.
+- Replay benchmark solutions through a reusable legality checker that expands supermoves into single-card moves and fails the process on an invalid result.
 
 ## Architecture
 
@@ -174,6 +197,7 @@ The solver has no DOM dependencies:
 - `src/solver/search.worker.ts` - worker-side branch search
 - `src/solver/parallel.ts` - worker pool and branch partitioning API
 - `src/solver/standard-notation.ts` - canonical two-character solution notation formatter
+- `src/solver/validation.ts` - full-solution replay, legality checks, and supermove expansion
 - `scripts/node-parallel.ts` - Node worker-thread branch partitioning for the headless runner
 - `scripts/thread-search.worker.ts` - Node worker-side branch search
 - `src/ui/` - position editor, local screenshot recognition, board renderer, timeline, and animation
