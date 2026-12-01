@@ -1156,8 +1156,6 @@ h1 span {
 }
 
 .play-toggle {
-  background: var(--green);
-  color: #fff;
   font-size: 0.68rem;
 }
 
