@@ -551,14 +551,16 @@ h1 span {
 .card-corner {
   position: absolute;
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   align-items: center;
-  line-height: 0.9;
+  gap: clamp(1px, calc(var(--card-width) * 0.035), 3px);
+  line-height: 1;
+  white-space: nowrap;
 }
 
 .card-corner.top-left {
-  top: 6%;
-  left: 7%;
+  top: 4%;
+  left: 6%;
 }
 
 .card-corner.bottom-right {
@@ -575,8 +577,9 @@ h1 span {
 }
 
 .card-suit {
-  margin-top: 1px;
+  margin-top: 0;
   font-size: clamp(0.5rem, calc(var(--card-width) * 0.14), 0.86rem);
+  line-height: 1;
 }
 
 .card-center {
