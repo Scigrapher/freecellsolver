@@ -1708,8 +1708,12 @@ export class FreeCellApp {
     }
     this.movingCardTargets.clear();
 
+    // Hide the moved cards in the post-move DOM itself. Applying the class
+    // after renderBoard could let the browser paint them at their destination
+    // for one frame before the overlay animation starts.
+    const movingCardCodes = new Set(sourceElements.keys());
     applyMove(this.currentState, step.move);
-    this.renderBoard(true);
+    this.renderBoard(true, movingCardCodes);
 
     const animations: Promise<Animation>[] = [];
     movingCards.forEach(({ element, wrapper, sourceRect }, index) => {
@@ -1723,6 +1727,7 @@ export class FreeCellApp {
         wrapper.remove();
         return;
       }
+      this.movingCardTargets.add(destination);
       const newRect = destination.getBoundingClientRect();
       const dx = sourceRect.left - newRect.left;
       const dy = sourceRect.top - newRect.top;
@@ -1741,9 +1746,6 @@ export class FreeCellApp {
         wrapper.remove();
         return;
       }
-
-      destination.classList.add("is-animation-target");
-      this.movingCardTargets.add(destination);
 
       const animation = wrapper.animate(
         [
@@ -1797,7 +1799,10 @@ export class FreeCellApp {
     return elements;
   }
 
-  private renderBoard(preserveMovingCardAnimation = false): void {
+  private renderBoard(
+    preserveMovingCardAnimation = false,
+    hiddenCardCodes: ReadonlySet<string> = new Set(),
+  ): void {
     if (!preserveMovingCardAnimation) {
       this.clearMovingCardAnimation();
     }
@@ -1811,7 +1816,12 @@ export class FreeCellApp {
             </div>
           `;
         }
-        return `<div class="slot-card-wrap">${this.cardMarkup(card, "freecell-card")}</div>`;
+        return `<div class="slot-card-wrap">${this.cardMarkup(
+          card,
+          "freecell-card",
+          "",
+          hiddenCardCodes.has(cardCode(card)),
+        )}</div>`;
       })
       .join("");
 
@@ -1833,7 +1843,12 @@ export class FreeCellApp {
                   (card, rank) => `
                     <div class="foundation-card-wrap"
                          style="top:${rank * 3}px; z-index:${rank + 1}">
-                      ${this.cardMarkup(card, "foundation-card")}
+                      ${this.cardMarkup(
+                        card,
+                        "foundation-card",
+                        "",
+                        hiddenCardCodes.has(cardCode(card)),
+                      )}
                     </div>
                   `,
                 )
@@ -1855,7 +1870,12 @@ export class FreeCellApp {
             const badge = top && run > 1 ? `<span class="run-badge">×${run}</span>` : "";
             return `
               <div class="tableau-card-wrap" style="top:${cardIndex * step}px; z-index:${cardIndex + 1}">
-                ${this.cardMarkup(card, `tableau-card ${top ? "is-top" : ""}`, badge)}
+                ${this.cardMarkup(
+                  card,
+                  `tableau-card ${top ? "is-top" : ""}`,
+                  badge,
+                  hiddenCardCodes.has(cardCode(card)),
+                )}
               </div>
             `;
           })
@@ -1886,14 +1906,19 @@ export class FreeCellApp {
     this.updateCaption();
   }
 
-  private cardMarkup(card: Card, className = "", badge = ""): string {
+  private cardMarkup(
+    card: Card,
+    className = "",
+    badge = "",
+    hidden = false,
+  ): string {
     const code = cardCode(card);
     const rank = RANK_LABELS[card % 13];
     const suitIndex = Math.floor(card / 13);
     const suit = SUIT_GLYPHS[suitIndex];
     const color = isRed(card) ? "red" : "black";
     return `
-      <div class="playing-card ${color} ${className}" data-card-code="${code}" aria-label="${rank} of ${SUIT_NAMES[suitIndex]}">
+      <div class="playing-card ${color} ${className} ${hidden ? "is-animation-target" : ""}" data-card-code="${code}" aria-label="${rank} of ${SUIT_NAMES[suitIndex]}">
         <div class="card-corner top-left">
           <span class="card-rank">${rank}</span>
           <span class="card-suit">${suit}</span>
