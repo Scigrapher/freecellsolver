@@ -68,7 +68,6 @@ interface SolverSettings {
   threads: number;
   modes: boolean[];
   hashBits: HashBits;
-  optimal: boolean;
   maxExpandedPerBranch: number;
   timeLimitMs: number;
   weight: number;
@@ -141,7 +140,6 @@ export class FreeCellApp {
   private readonly threadSelect!: HTMLSelectElement;
   private readonly hashBitsSelect!: HTMLSelectElement;
   private readonly moveModeSelect!: HTMLSelectElement;
-  private readonly optimalCheckbox!: HTMLInputElement;
   private readonly maxExpandedInput!: HTMLInputElement;
   private readonly timeLimitInput!: HTMLInputElement;
   private readonly weightInput!: HTMLInputElement;
@@ -508,14 +506,6 @@ export class FreeCellApp {
               <small>Lower values search more broadly; 1.0 is unweighted A*.</small>
             </label>
 
-            <label class="settings-optimal" for="optimal-solution">
-              <span>
-                <strong>Optimal solution</strong>
-                <small>Use unweighted A* and prove the minimum move count.</small>
-              </span>
-              <input id="optimal-solution" type="checkbox" />
-            </label>
-
             <div class="settings-section-heading">
               <strong>Playback timing</strong>
               <span>All durations are specified at 1&times; playback speed.</span>
@@ -622,7 +612,6 @@ export class FreeCellApp {
       threadSelect: get<HTMLSelectElement>("#thread-count"),
       hashBitsSelect: get<HTMLSelectElement>("#hash-bits"),
       moveModeSelect: get<HTMLSelectElement>("#move-mode"),
-      optimalCheckbox: get<HTMLInputElement>("#optimal-solution"),
       maxExpandedInput: get<HTMLInputElement>("#max-expanded"),
       timeLimitInput: get<HTMLInputElement>("#solver-time-limit"),
       weightInput: get<HTMLInputElement>("#heuristic-weight"),
@@ -1188,7 +1177,6 @@ export class FreeCellApp {
     this.threadSelect.value = String(Math.max(1, Math.min(4, hardwareThreads)));
     this.hashBitsSelect.value = "64";
     this.moveModeSelect.value = DEFAULT_MOVE_MODE;
-    this.optimalCheckbox.checked = false;
     this.maxExpandedInput.value = "400000";
     this.timeLimitInput.value = "180000";
     this.weightInput.value = "1.28";
@@ -1302,7 +1290,6 @@ export class FreeCellApp {
         ? [true, false]
         : [moveMode === "supermoves"],
       hashBits,
-      optimal: this.optimalCheckbox.checked,
       maxExpandedPerBranch,
       timeLimitMs,
       weight,
@@ -1336,7 +1323,7 @@ export class FreeCellApp {
     this.initialState = solveStartState.clone();
     this.clearSolution();
     this.isSolving = true;
-    const { optimal, modes } = settings;
+    const { modes } = settings;
     const generation = ++this.solveGeneration;
     this.searchStats.hidden = false;
     this.searchStats.querySelectorAll<HTMLElement>("[data-stat]").forEach((element) => {
@@ -1344,7 +1331,7 @@ export class FreeCellApp {
     });
     this.setStatus(
       "working",
-      optimal ? "Preparing optimal search…" : "Preparing parallel search…",
+      "Preparing parallel search…",
     );
     this.updateControls();
 
@@ -1359,7 +1346,6 @@ export class FreeCellApp {
           maxExpandedPerBranch: settings.maxExpandedPerBranch,
           timeLimitMs: settings.timeLimitMs,
           weight: settings.weight,
-          optimal,
           supermoves,
           hashBits: settings.hashBits,
           onProgress: (progress) =>
@@ -1429,7 +1415,7 @@ export class FreeCellApp {
       this.renderSolutionHeader();
       this.setStatus(
         "success",
-        `${result.optimal ? "Optimal solution" : "Solution"} found` +
+        `Solution found` +
           `${formatMoveModeSuffix(result.moveMode)}: ` +
           `${moves.length} moves in ${formatDuration(result.stats.elapsedMs)}`,
       );
@@ -1441,9 +1427,7 @@ export class FreeCellApp {
       result.status === "proved-impossible" ? "warning" : "error",
       result.message ??
         (result.status === "limit"
-          ? result.optimal
-            ? "Could not prove optimality within the search limits"
-            : "Search limit reached"
+          ? "Search limit reached"
           : "No solution found"),
     );
   }
@@ -1468,7 +1452,7 @@ export class FreeCellApp {
       );
       this.setStatus(
         "working",
-        `${this.optimalCheckbox.checked ? "Optimal search" : "Searching"} ` +
+        `Searching ` +
           `${current.workers} worker${current.workers === 1 ? "" : "s"} · ` +
           `${formatNumber(current.statesSeen)} states visited · ` +
           `${formatNumber(current.expanded)} expanded · ` +
@@ -2621,7 +2605,6 @@ export class FreeCellApp {
     this.threadSelect.disabled = this.isSolving;
     this.hashBitsSelect.disabled = this.isSolving;
     this.moveModeSelect.disabled = this.isSolving;
-    this.optimalCheckbox.disabled = this.isSolving;
     this.maxExpandedInput.disabled = this.isSolving;
     this.timeLimitInput.disabled = this.isSolving;
     this.weightInput.disabled = this.isSolving;

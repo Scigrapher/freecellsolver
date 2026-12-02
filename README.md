@@ -92,11 +92,10 @@ For a controlled single-thread comparison that alternates hash-width order:
 npm run benchmark:hash -- --games 100 --rounds 3 --seed 12345
 ```
 
-The browser UI exposes the same mode with the **Optimal solution** checkbox.
-Optimal mode uses unweighted A* with an admissible lower bound and waits for
-every root branch to be solved or exhausted before reporting the shortest
-solution found. If any branch reaches a search limit, the game is reported as
-unresolved rather than claiming optimality.
+The browser UI always uses the default weighted search. Optimal mode remains
+available through the benchmark CLI's `--optimal` option, where it uses
+unweighted A* with an admissible lower bound and waits for every root branch to
+be solved or exhausted before reporting the shortest solution found.
 
 The UI's **Move modes** selector defaults to **Supermoves only**. Choosing
 **Both - compare** runs each search model and uses the shorter solution; the
