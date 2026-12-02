@@ -13,7 +13,7 @@ describe("playback animation settings", () => {
     expect(app).toContain('id="animation-pause-range"');
     expect(app).toContain('id="animation-pause-duration"');
     expect(app).toMatch(
-      /id="animation-highlight-range"[\s\S]*?min="0" max="5000" step="50" value="1000"/,
+      /id="animation-highlight-range"[\s\S]*?min="0" max="5000" step="50" value="3000"/,
     );
     expect(app).toMatch(
       /id="animation-move-range"[\s\S]*?min="50" max="5000" step="10" value="420"/,

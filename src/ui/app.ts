@@ -491,18 +491,18 @@ export class FreeCellApp {
               <legend>Highlight duration</legend>
               <div class="settings-range-controls">
                 <input id="animation-highlight-range" type="range"
-                  min="0" max="5000" step="50" value="1000"
+                  min="0" max="5000" step="50" value="3000"
                   aria-label="Highlight duration slider at 1× speed"
                   aria-describedby="animation-highlight-help" />
                 <span class="settings-number">
                   <input id="animation-highlight-duration" type="number"
-                    min="0" max="5000" step="50" value="1000" inputmode="numeric"
+                    min="0" max="5000" step="50" value="3000" inputmode="numeric"
                     aria-label="Highlight duration in milliseconds at 1× speed"
                     aria-describedby="animation-highlight-help" />
                   <span aria-hidden="true">ms</span>
                 </span>
               </div>
-              <small id="animation-highlight-help">How long moving cards glow before they move.</small>
+              <small id="animation-highlight-help">How long moving cards glow before they move (default: 3 seconds).</small>
             </fieldset>
 
             <fieldset class="settings-field settings-range-field">

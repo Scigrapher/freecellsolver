@@ -16,7 +16,7 @@ export interface MovingCardGeometry {
   readonly scaleY: number;
 }
 
-export const DEFAULT_HIGHLIGHT_DURATION_MS = 1_000;
+export const DEFAULT_HIGHLIGHT_DURATION_MS = 3_000;
 export const DEFAULT_MOVE_DURATION_MS = 420;
 export const DEFAULT_MOVE_STAGGER_MS = 45;
 export const DEFAULT_MOVE_PAUSE_MS = 130;

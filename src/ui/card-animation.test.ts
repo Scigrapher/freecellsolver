@@ -60,18 +60,18 @@ describe("moving card overlay geometry", () => {
 });
 
 describe("card animation timing", () => {
-  it("holds the move highlight for one second at normal speed", () => {
-    expect(DEFAULT_HIGHLIGHT_DURATION_MS).toBe(1_000);
+  it("holds the move highlight for three seconds at normal speed", () => {
+    expect(DEFAULT_HIGHLIGHT_DURATION_MS).toBe(3_000);
     expect(
       scaledPlaybackDuration(DEFAULT_HIGHLIGHT_DURATION_MS, 1),
-    ).toBe(1_000);
+    ).toBe(3_000);
   });
 
   it("scales configurable highlight durations by playback speed", () => {
-    expect(scaledPlaybackDuration(1_000, 0.5)).toBe(2_000);
-    expect(scaledPlaybackDuration(1_000, 2)).toBe(500);
+    expect(scaledPlaybackDuration(3_000, 0.5)).toBe(6_000);
+    expect(scaledPlaybackDuration(3_000, 2)).toBe(1_500);
     expect(scaledPlaybackDuration(750, 1.5)).toBe(500);
-    expect(scaledPlaybackDuration(1_000, 5)).toBe(200);
+    expect(scaledPlaybackDuration(3_000, 5)).toBe(600);
   });
 
   it("falls back to normal speed for invalid values", () => {
@@ -82,7 +82,7 @@ describe("card animation timing", () => {
 
   it("provides the requested one-times playback defaults", () => {
     expect(DEFAULT_ANIMATION_TIMINGS).toMatchObject({
-      highlightMs: 1_000,
+      highlightMs: 3_000,
       moveMs: 420,
       pauseMs: 130,
     });
@@ -180,7 +180,7 @@ describe("foundation-only playback ending", () => {
   it("applies five-times speed to every animation timing component", () => {
     const playbackSpeed = effectivePlaybackSpeed(1, 0, 0);
     const timings = {
-      highlightMs: 1_000,
+      highlightMs: 3_000,
       moveMs: 420,
       staggerMs: 45,
       pauseMs: 130,
@@ -188,7 +188,7 @@ describe("foundation-only playback ending", () => {
 
     expect(
       scaledPlaybackDuration(timings.highlightMs, playbackSpeed),
-    ).toBe(200);
+    ).toBe(600);
     expect(scaledPlaybackDuration(timings.moveMs, playbackSpeed)).toBe(84);
     expect(scaledPlaybackDuration(timings.staggerMs, playbackSpeed)).toBe(9);
     expect(scaledPlaybackDuration(timings.pauseMs, playbackSpeed)).toBe(26);
