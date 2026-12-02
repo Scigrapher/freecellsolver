@@ -57,6 +57,7 @@ interface SolverSettings {
 }
 
 const SUIT_GLYPHS = ["♣", "♦", "♥", "♠"] as const;
+const DEFAULT_MOVE_MODE: MoveSelectionMode = "supermoves";
 
 export class FreeCellApp {
   private readonly root: HTMLElement;
@@ -449,11 +450,11 @@ export class FreeCellApp {
             <label class="settings-field" for="move-mode">
               <span>Move modes</span>
               <select id="move-mode">
-                <option value="both" selected>Both · compare</option>
-                <option value="supermoves">Supermoves only</option>
+                <option value="both">Both · compare</option>
+                <option value="supermoves" selected>Supermoves only</option>
                 <option value="single-card">Single-card only</option>
               </select>
-              <small>Both runs each model and keeps the shorter solution.</small>
+              <small>Supermoves combine legal alternating-color runs into one move.</small>
             </label>
 
             <label class="settings-field" for="max-expanded">
@@ -632,6 +633,7 @@ export class FreeCellApp {
         ? navigator.hardwareConcurrency
         : 4;
     this.threadSelect.value = String(Math.max(1, Math.min(4, hardwareThreads)));
+    this.moveModeSelect.value = DEFAULT_MOVE_MODE;
   }
 
   private bindEvents(): void {
@@ -1137,7 +1139,7 @@ export class FreeCellApp {
         : 4;
     this.threadSelect.value = String(Math.max(1, Math.min(4, hardwareThreads)));
     this.hashBitsSelect.value = "64";
-    this.moveModeSelect.value = "both";
+    this.moveModeSelect.value = DEFAULT_MOVE_MODE;
     this.optimalCheckbox.checked = false;
     this.maxExpandedInput.value = "400000";
     this.timeLimitInput.value = "180000";

@@ -98,9 +98,9 @@ every root branch to be solved or exhausted before reporting the shortest
 solution found. If any branch reaches a search limit, the game is reported as
 unresolved rather than claiming optimality.
 
-The UI's **Move modes** selector defaults to **Both - compare**. In both mode
-it runs each selected search model and uses the shorter solution; the other
-options run only supermoves or only single-card tableau moves.
+The UI's **Move modes** selector defaults to **Supermoves only**. Choosing
+**Both - compare** runs each search model and uses the shorter solution; the
+other option runs only single-card tableau moves.
 
 ## Standard notation
 
