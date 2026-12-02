@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "benchmark": "tsx scripts/benchmark.ts",
     "benchmark:hash": "tsx scripts/hash-benchmark.ts",
+    "benchmark:recognition": "tsx scripts/recognition-benchmark.ts",
     "test": "vitest run",
     "test:watch": "vitest",
     "check": "tsc -b"

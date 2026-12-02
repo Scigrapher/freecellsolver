@@ -13,7 +13,7 @@ const imageImportSource = readFileSync(
 describe("image import failure guidance UI", () => {
   it("formats errors escaping the full board recognition boundary", () => {
     expect(imageImportSource).toMatch(
-      /export async function recognizeGameImage\([\s\S]*?try \{[\s\S]*?return await recognizeGameImageInternal\(file, progress\);[\s\S]*?\} catch \(error\) \{[\s\S]*?throw new Error\(formatImageRecognitionError\(error\), \{ cause: error \}\);/,
+      /export async function recognizeGameImage\([\s\S]*?try \{[\s\S]*?return await recognizeGameImageInternal\(file, progress, options\);[\s\S]*?\} catch \(error\) \{[\s\S]*?throw new Error\(formatImageRecognitionError\(error\), \{ cause: error \}\);/,
     );
   });
 

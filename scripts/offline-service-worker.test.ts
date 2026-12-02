@@ -129,6 +129,10 @@ describe("offline service worker generation", () => {
       [
         { fileName: "manifest.webmanifest", content: "{}" },
         { fileName: "tesseract/core/runtime.js", content: "lazy core" },
+        {
+          fileName: "recognition/corpus/images/example.jpg",
+          content: "benchmark image",
+        },
       ],
     );
 
@@ -137,6 +141,7 @@ describe("offline service worker generation", () => {
     expect(source).toContain('"./manifest.webmanifest"');
     expect(source).not.toContain("index-app.js.map");
     expect(source).not.toContain("tesseract/core/runtime.js");
+    expect(source).not.toContain("recognition/corpus/images/example.jpg");
     expect(source).toContain("cache.match(requestUrl, { ignoreVary: true })");
     expect(source).toContain("pendingFetches.get(requestUrl)");
   });

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
-import { join, relative, sep } from "node:path";
+import { join, relative, resolve, sep } from "node:path";
 import { defineConfig, type Plugin } from "vite";
 
 export interface OfflineServiceWorkerAsset {
@@ -33,7 +33,11 @@ export function createOfflineServiceWorkerSource(
     "./index.html",
     ...sortedBuiltAssets.map(({ fileName }) => `./${fileName}`),
     ...sortedPublicAssets
-      .filter(({ fileName }) => !fileName.startsWith("tesseract/core/"))
+      .filter(
+        ({ fileName }) =>
+          !fileName.startsWith("tesseract/core/") &&
+          !fileName.startsWith("recognition/corpus/"),
+      )
       .map(({ fileName }) => `./${fileName}`),
   ];
 
@@ -200,6 +204,15 @@ export default defineConfig({
   },
   build: {
     target: "es2022",
+    rollupOptions: {
+      input: {
+        main: resolve(import.meta.dirname, "index.html"),
+        recognitionBenchmark: resolve(
+          import.meta.dirname,
+          "recognition-benchmark.html",
+        ),
+      },
+    },
   },
   plugins: [offlineServiceWorker()],
 });

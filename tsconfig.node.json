@@ -14,6 +14,7 @@
   "include": [
     "vite.config.ts",
     "scripts/**/*.ts",
+    "src/recognition/corpus.ts",
     "src/solver/benchmark.ts",
     "src/solver/cards.ts",
     "src/solver/moves.ts",

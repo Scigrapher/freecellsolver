@@ -257,6 +257,35 @@ OCR worker, core, and English language assets are served from
 `public/tesseract/`. No image or recognition request goes to an external
 service.
 
+### Recognition benchmark and diagnostics
+
+Phase 0 of the recognition improvement work adds a versioned ground-truth
+corpus and a browser/runtime benchmark before replacing the existing detector
+or classifier:
+
+- `public/recognition/corpus.v1.json` contains representative Microsoft
+  desktop light/dark, Microsoft iOS portrait/landscape, Solitaired, and
+  Freecell.game screenshots.
+- `public/recognition/corpus.schema.v1.json` documents the JSON schema. Tableau
+  arrays are bottom-to-top: index 0 is the card at the bottom of the pile,
+  which appears highest in an overlapped screenshot. Foundations are
+  rank-ascending and indexed Clubs, Diamonds, Hearts, Spades.
+- `recognition-benchmark.html` is a development-only harness. It runs the
+  actual browser `recognizeGameImage` path and can show an opt-in SVG overlay
+  of detected column/top-cell rectangles, rank crops, per-crop predictions,
+  and confidence values.
+- `npm run benchmark:recognition` starts a local Vite server and headless Edge,
+  runs every corpus entry, and writes
+  `coverage/recognition-baseline.json` plus
+  `coverage/recognition-baseline.md`.
+
+The report scores exact-board/card-placement accuracy, rank and suit
+confusion, tableau-count accuracy, source-profile detection, complete
+recognition, confidence, warnings, and runtime. Image processing stays in the
+browser; the Node runner only coordinates Vite, Edge DevTools Protocol, and
+report files. It uses PowerShell-compatible Node APIs and does not require
+Python.
+
 ## Offline use
 
 The production build is an installable progressive web app. Service-worker

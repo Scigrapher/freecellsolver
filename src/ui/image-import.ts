@@ -29,6 +29,11 @@ import {
 import type { EditorPosition } from "./position-editor";
 import { RANK_TEMPLATES } from "./rank-templates";
 import { SUIT_TEMPLATES } from "./suit-templates";
+import {
+  type RecognitionDiagnosticsRecorder,
+  type RecognitionDiagnosticsSnapshot,
+  type RecognitionRect,
+} from "./recognition-diagnostics";
 
 const TABLEAU_COLUMN_COUNT = 8;
 const FREE_CELL_COUNT = 4;
@@ -59,6 +64,14 @@ export const IMAGE_WINDOW_IMPORT_GUIDANCE =
 export interface ImageImportProgress {
   label: string;
   progress: number;
+}
+
+export interface ImageRecognitionOptions {
+  /**
+   * Optional opt-in diagnostics recorder used by the recognition benchmark
+   * and development overlay. Normal imports do not collect or persist crops.
+   */
+  diagnostics?: RecognitionDiagnosticsRecorder;
 }
 
 /**
@@ -92,6 +105,7 @@ export interface ImageRecognitionResult {
   usedOpeningLayout: boolean;
   sourceProfile: SourceProfileMatch;
   warnings: string[];
+  diagnostics?: RecognitionDiagnosticsSnapshot;
 }
 
 export interface PartialReviewInput {
@@ -212,6 +226,7 @@ interface OcrSession {
   analysisHeight: number;
   sourceProfile: ImageSourceProfile;
   progress: (update: ImageImportProgress) => void;
+  diagnostics?: RecognitionDiagnosticsRecorder;
 }
 
 export function parseRecognizedGameNumber(text: string): number | null {
@@ -2803,6 +2818,76 @@ function sourceRectForTopSlot(
   };
 }
 
+function scaleAnalysisRectToSource(
+  session: OcrSession,
+  rect: RecognitionRect,
+): RecognitionRect {
+  return {
+    x: rect.x * (session.sourceWidth / session.analysisWidth),
+    y: rect.y * (session.sourceHeight / session.analysisHeight),
+    width: rect.width * (session.sourceWidth / session.analysisWidth),
+    height: rect.height * (session.sourceHeight / session.analysisHeight),
+  };
+}
+
+function recordGeometryDiagnostics(
+  session: OcrSession,
+  geometry: BoardGeometry,
+): void {
+  const diagnostics = session.diagnostics;
+  if (!diagnostics) {
+    return;
+  }
+  diagnostics.addGeometry({
+    id: "tableau-columns",
+    kind: "tableau-lattice",
+    rects: geometry.columns.map((column, columnIndex) =>
+      scaleAnalysisRectToSource(session, {
+        x: column.left,
+        y: geometry.tableauTop,
+        width: geometry.cardWidth,
+        height:
+          geometry.cardHeight +
+          Math.max(0, geometry.tableauCounts[columnIndex] - 1) *
+            geometry.stackStep,
+      }),
+    ),
+    notes: [
+      `Detected tableau counts: ${geometry.tableauCounts.join(", ")}`,
+    ],
+  });
+  diagnostics.addGeometry({
+    id: "top-cells",
+    kind: "top-slot-lattice",
+    rects: geometry.topColumns.map((column, index) => {
+      const slotTop =
+        geometry.topSlotTop +
+        (index % FOUNDATION_COUNT) * geometry.topSlotStep;
+      return scaleAnalysisRectToSource(session, {
+        x: column.left,
+        y: slotTop,
+        width: geometry.cardWidth,
+        height: geometry.topSlotHeight,
+      });
+    }),
+    notes: [
+      `Occupied top slots: ${geometry.topSlotsOccupied
+        .map((occupied) => (occupied ? "1" : "0"))
+        .join("")}`,
+    ],
+  });
+}
+
+function diagnosticCardLabel(
+  rank: number | null,
+  suit: number | null,
+): string | null {
+  if (rank === null) {
+    return null;
+  }
+  return `${RANK_LABELS[rank]}${suit === null ? "" : SUITS[suit]}`;
+}
+
 function extractRankGlyphMask(
   session: OcrSession,
   rect: { x: number; y: number; width: number; height: number },
@@ -3601,16 +3686,13 @@ async function recognizeTopRow(
     tessedit_char_whitelist: RANK_WHITELIST,
   });
   for (let index = 0; index < geometry.columns.length; index += 1) {
-    const rank = await recognizeRankCrop(
+    const cropRect = sourceRectForTopSlot(
       session,
-      sourceRectForTopSlot(
-        session,
-        geometry.topColumns[index],
-        geometry,
-        index,
-      ),
-      false,
+      geometry.topColumns[index],
+      geometry,
+      index,
     );
+    const rank = await recognizeRankCrop(session, cropRect, false);
     const templateScore = Number(
       rank.raw.split("template:")[1]?.split(":")[0] ?? 0,
     );
@@ -3657,6 +3739,24 @@ async function recognizeTopRow(
       guess.suitScores = suit.scores;
     }
     cards[index] = guess;
+    session.diagnostics?.addCrop({
+      id: `top-rank-${index}`,
+      kind: occupied ? "top-rank" : "top-slot",
+      rect: cropRect,
+      slot: index,
+      prediction: {
+        card: diagnosticCardLabel(guess.rank, guess.suit),
+        rank: guess.rank === null ? null : RANK_LABELS[guess.rank],
+        suit: guess.suit === null ? null : SUITS[guess.suit],
+        confidence: guess.confidence,
+        raw: rank.raw,
+        rankScores: guess.rankScores,
+        suitScores: guess.suitScores,
+      },
+      notes: occupied
+        ? [isFoundation ? "Classified as a foundation slot." : "Classified as a free cell."]
+        : ["No occupied card was detected in this top slot."],
+    });
   }
 
   return {
@@ -3680,11 +3780,13 @@ async function recognizeTableauCards(
   for (let columnIndex = 0; columnIndex < geometry.columns.length; columnIndex += 1) {
     const column = geometry.columns[columnIndex];
     for (let cardIndex = 0; cardIndex < geometry.tableauCounts[columnIndex]; cardIndex += 1) {
-      const rank = await recognizeRankCrop(
+      const cropRect = sourceRectForCard(
         session,
-        sourceRectForCard(session, column, cardIndex, geometry),
-        false,
+        column,
+        cardIndex,
+        geometry,
       );
+      const rank = await recognizeRankCrop(session, cropRect, false);
       const suit = classifySuit(
         session,
         column,
@@ -3692,7 +3794,7 @@ async function recognizeTableauCards(
         geometry,
         rank.rank,
       );
-      guesses.push({
+      const guess: CardGuess = {
         rank: rank.rank,
         suit: suit.suit,
         confidence: rank.confidence * 0.75 + suit.confidence * 0.25,
@@ -3701,6 +3803,23 @@ async function recognizeTableauCards(
         suitScores: suit.scores,
         column: columnIndex,
         index: cardIndex,
+      };
+      guesses.push(guess);
+      session.diagnostics?.addCrop({
+        id: `tableau-rank-${columnIndex}-${cardIndex}`,
+        kind: "tableau-rank",
+        rect: cropRect,
+        column: columnIndex,
+        row: cardIndex,
+        prediction: {
+          card: diagnosticCardLabel(guess.rank, guess.suit),
+          rank: guess.rank === null ? null : RANK_LABELS[guess.rank],
+          suit: guess.suit === null ? null : SUITS[guess.suit],
+          confidence: guess.confidence,
+          raw: [rank.raw, suit.raw].filter(Boolean).join("|"),
+          rankScores: guess.rankScores,
+          suitScores: guess.suitScores,
+        },
       });
       recognized += rank.rank === null ? 0 : 1;
       session.progress({
@@ -4226,9 +4345,10 @@ function classifyHeader(
 export async function recognizeGameImage(
   file: File,
   progress: (update: ImageImportProgress) => void = () => {},
+  options: ImageRecognitionOptions = {},
 ): Promise<ImageRecognitionResult> {
   try {
-    return await recognizeGameImageInternal(file, progress);
+    return await recognizeGameImageInternal(file, progress, options);
   } catch (error) {
     throw new Error(formatImageRecognitionError(error), { cause: error });
   }
@@ -4237,6 +4357,7 @@ export async function recognizeGameImage(
 async function recognizeGameImageInternal(
   file: File,
   progress: (update: ImageImportProgress) => void,
+  options: ImageRecognitionOptions,
 ): Promise<ImageRecognitionResult> {
   if (!file.type.startsWith("image/")) {
     throw new Error("Choose a PNG, JPEG, WebP, or another browser-supported image.");
@@ -4257,6 +4378,12 @@ async function recognizeGameImageInternal(
   analysisContext.drawImage(bitmap, 0, 0, analysisWidth, analysisHeight);
 
   const buffer = getPixelBuffer(analysisCanvas);
+  options.diagnostics?.setImage({
+    width: bitmap.width,
+    height: bitmap.height,
+    analysisWidth,
+    analysisHeight,
+  });
   const warnings: string[] = [];
 
   let worker: Worker | null = null;
@@ -4280,6 +4407,7 @@ async function recognizeGameImageInternal(
       analysisHeight,
       sourceProfile: sourceProfile.profile,
       progress,
+      diagnostics: options.diagnostics,
     };
     progress({ label: "Recognizing the game header", progress: 0.18 });
     const header = await recognizeHeader(session);
@@ -4292,6 +4420,12 @@ async function recognizeGameImageInternal(
       greenBackground: buffer.greenBackground,
     });
     session.sourceProfile = sourceProfile.profile;
+    options.diagnostics?.setSourceProfile({
+      id: sourceProfile.profile.id,
+      confidence: sourceProfile.confidence,
+      method: sourceProfile.method,
+      reason: sourceProfile.reason,
+    });
     let genericLayout: GenericOcrLayout | null = null;
     if (sourceProfile.profile.id === "generic") {
       progress({
@@ -4323,6 +4457,7 @@ async function recognizeGameImageInternal(
       0,
     );
     refineIosTableauCounts(session, geometry);
+    recordGeometryDiagnostics(session, geometry);
     const gameName = classifyHeader(
       header.text,
       header.gameNumber,
@@ -4354,6 +4489,7 @@ async function recognizeGameImageInternal(
         usedOpeningLayout: true,
         sourceProfile,
         warnings: [],
+        diagnostics: options.diagnostics?.snapshot(),
       };
     }
 
@@ -4461,6 +4597,7 @@ async function recognizeGameImageInternal(
       usedOpeningLayout: false,
       sourceProfile,
       warnings: [...warnings, ...assigned.warnings],
+      diagnostics: options.diagnostics?.snapshot(),
     };
   } finally {
     if (worker) {
