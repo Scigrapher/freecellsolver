@@ -1,7 +1,7 @@
 # Recognition baseline
 
-- Generated: 2026-12-02T19:01:22.036Z
-- Git revision: `0e125f1ffb540ac3aa3c2653a899fb7621255246`
+- Generated: 2026-12-02T19:04:46.980Z
+- Git revision: `013ee1c20cfc837d805b2a5b7a3b368fe2e1dfb8`
 - Branch: `task/recognition-phase2-onnx-classifier`
 - Corpus schema: `freecell-recognition-corpus/v1`
 - Browser: Microsoft Edge
@@ -19,20 +19,20 @@
 | Source-profile accuracy | 100.0% |
 | Complete recognition | 100.0% |
 | Entries with warnings | 0 / 6 |
-| Mean runtime | 2,169 ms |
-| Median runtime | 946 ms |
-| P95 runtime | 4,831 ms |
+| Mean runtime | 2,185 ms |
+| Median runtime | 1,026 ms |
+| P95 runtime | 4,472 ms |
 
 ## Per image
 
 | Entry | Exact | Cards | Rank | Suit | Tableau counts | Profile | Complete | Confidence | Runtime |
 |---|---:|---:|---:|---:|---:|---|---:|---:|---:|
-| microsoft-desktop-light-4885659 | yes | 52/52 (100.0%) | 100.0% | 100.0% | exact | correct | yes | 98.0% | 946 ms |
-| microsoft-desktop-dark-4885659 | yes | 52/52 (100.0%) | 100.0% | 100.0% | exact | correct | yes | 98.0% | 677 ms |
-| microsoft-ios-portrait-8446073 | yes | 52/52 (100.0%) | 100.0% | 100.0% | exact | correct | yes | 81.0% | 4,831 ms |
-| microsoft-ios-landscape-8446073 | yes | 52/52 (100.0%) | 100.0% | 100.0% | 8·7·7·7·6·6·6·6 | correct | yes | 98.0% | 755 ms |
-| solitaired-opening | yes | 52/52 (100.0%) | 100.0% | 100.0% | exact | correct | yes | 90.0% | 3,481 ms |
-| freecell-game-opening | yes | 52/52 (100.0%) | 100.0% | 100.0% | exact | correct | yes | 89.2% | 2,325 ms |
+| microsoft-desktop-light-4885659 | yes | 52/52 (100.0%) | 100.0% | 100.0% | exact | correct | yes | 98.0% | 884 ms |
+| microsoft-desktop-dark-4885659 | yes | 52/52 (100.0%) | 100.0% | 100.0% | exact | correct | yes | 98.0% | 754 ms |
+| microsoft-ios-portrait-8446073 | yes | 52/52 (100.0%) | 100.0% | 100.0% | exact | correct | yes | 81.0% | 4,472 ms |
+| microsoft-ios-landscape-8446073 | yes | 52/52 (100.0%) | 100.0% | 100.0% | 8·7·7·7·6·6·6·6 | correct | yes | 98.0% | 1,026 ms |
+| solitaired-opening | yes | 52/52 (100.0%) | 100.0% | 100.0% | exact | correct | yes | 90.0% | 3,684 ms |
+| freecell-game-opening | yes | 52/52 (100.0%) | 100.0% | 100.0% | exact | correct | yes | 89.2% | 2,288 ms |
 
 ## Notes
 

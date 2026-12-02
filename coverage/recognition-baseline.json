@@ -1,6 +1,6 @@
 {
   "runSchemaVersion": "freecell-recognition-baseline-run/v1",
-  "revision": "0e125f1ffb540ac3aa3c2653a899fb7621255246",
+  "revision": "013ee1c20cfc837d805b2a5b7a3b368fe2e1dfb8",
   "branch": "task/recognition-phase2-onnx-classifier",
   "corpusPath": "public/recognition/corpus.v1.json",
   "corpusSchema": {
@@ -693,7 +693,7 @@
   "report": {
     "reportSchemaVersion": "freecell-recognition-baseline/v1",
     "corpusSchemaVersion": "freecell-recognition-corpus/v1",
-    "generatedAt": "2026-12-02T19:01:22.036Z",
+    "generatedAt": "2026-12-02T19:04:46.980Z",
     "environment": {
       "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
       "browser": "Microsoft Edge"
@@ -713,9 +713,9 @@
       "warningEntries": 0,
       "warnings": 0,
       "averageConfidence": 0.9236846066278438,
-      "meanRuntimeMs": 2169.133333404859,
-      "medianRuntimeMs": 946.4000000953674,
-      "p95RuntimeMs": 4831.100000143051,
+      "meanRuntimeMs": 2184.600000023842,
+      "medianRuntimeMs": 1025.7999999523163,
+      "p95RuntimeMs": 4472.299999952316,
       "rankConfusion": [
         [
           24,
@@ -1151,7 +1151,7 @@
           "profileId": "microsoft-solitaire-desktop",
           "confidence": 0.98,
           "warnings": [],
-          "runtimeMs": 946.4000000953674,
+          "runtimeMs": 883.5,
           "complete": true,
           "usedOpeningLayout": true,
           "error": null
@@ -1178,7 +1178,7 @@
           "detectedProfileId": "microsoft-solitaire-desktop",
           "confidence": 0.98,
           "warnings": [],
-          "runtimeMs": 946.4000000953674,
+          "runtimeMs": 883.5,
           "completeRecognition": true,
           "usedOpeningLayout": true,
           "rankConfusion": [
@@ -1617,7 +1617,7 @@
           "profileId": "microsoft-solitaire-desktop",
           "confidence": 0.98,
           "warnings": [],
-          "runtimeMs": 676.7999999523163,
+          "runtimeMs": 754.3000001907349,
           "complete": true,
           "usedOpeningLayout": true,
           "error": null
@@ -1644,7 +1644,7 @@
           "detectedProfileId": "microsoft-solitaire-desktop",
           "confidence": 0.98,
           "warnings": [],
-          "runtimeMs": 676.7999999523163,
+          "runtimeMs": 754.3000001907349,
           "completeRecognition": true,
           "usedOpeningLayout": true,
           "rankConfusion": [
@@ -2083,7 +2083,7 @@
           "profileId": "microsoft-solitaire-ios-portrait",
           "confidence": 0.8098649010090182,
           "warnings": [],
-          "runtimeMs": 4831.100000143051,
+          "runtimeMs": 4472.299999952316,
           "complete": true,
           "usedOpeningLayout": false,
           "error": null
@@ -2110,7 +2110,7 @@
           "detectedProfileId": "microsoft-solitaire-ios-portrait",
           "confidence": 0.8098649010090182,
           "warnings": [],
-          "runtimeMs": 4831.100000143051,
+          "runtimeMs": 4472.299999952316,
           "completeRecognition": true,
           "usedOpeningLayout": false,
           "rankConfusion": [
@@ -2549,7 +2549,7 @@
           "profileId": "microsoft-solitaire-ios-landscape",
           "confidence": 0.98,
           "warnings": [],
-          "runtimeMs": 755.2999999523163,
+          "runtimeMs": 1025.7999999523163,
           "complete": true,
           "usedOpeningLayout": true,
           "error": null
@@ -2576,7 +2576,7 @@
           "detectedProfileId": "microsoft-solitaire-ios-landscape",
           "confidence": 0.98,
           "warnings": [],
-          "runtimeMs": 755.2999999523163,
+          "runtimeMs": 1025.7999999523163,
           "completeRecognition": true,
           "usedOpeningLayout": true,
           "rankConfusion": [
@@ -3014,7 +3014,7 @@
           "profileId": "solitaired",
           "confidence": 0.9,
           "warnings": [],
-          "runtimeMs": 3480.600000143051,
+          "runtimeMs": 3683.7000000476837,
           "complete": true,
           "usedOpeningLayout": false,
           "error": null
@@ -3041,7 +3041,7 @@
           "detectedProfileId": "solitaired",
           "confidence": 0.9,
           "warnings": [],
-          "runtimeMs": 3480.600000143051,
+          "runtimeMs": 3683.7000000476837,
           "completeRecognition": true,
           "usedOpeningLayout": false,
           "rankConfusion": [
@@ -3479,7 +3479,7 @@
           "profileId": "freecell-game",
           "confidence": 0.8922427387580443,
           "warnings": [],
-          "runtimeMs": 2324.600000143051,
+          "runtimeMs": 2288,
           "complete": true,
           "usedOpeningLayout": false,
           "error": null
@@ -3506,7 +3506,7 @@
           "detectedProfileId": "freecell-game",
           "confidence": 0.8922427387580443,
           "warnings": [],
-          "runtimeMs": 2324.600000143051,
+          "runtimeMs": 2288,
           "completeRecognition": true,
           "usedOpeningLayout": false,
           "rankConfusion": [
