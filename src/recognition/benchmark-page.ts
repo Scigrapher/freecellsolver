@@ -179,7 +179,7 @@ function renderCropTable(
       <div class="table-scroll">
         <table>
           <thead>
-            <tr><th>Kind</th><th>Cell</th><th>Prediction</th><th>Confidence</th></tr>
+            <tr><th>Kind</th><th>Cell</th><th>Prediction</th><th>Confidence</th><th>Decision</th><th>Top alternatives</th></tr>
           </thead>
           <tbody>
             ${diagnostics.crops
@@ -204,6 +204,19 @@ function renderCropTable(
                     )}</td>
                     <td>${escapeHtml(crop.prediction?.card ?? "unknown")}</td>
                     <td>${crop.prediction ? percent(crop.prediction.confidence) : "—"}</td>
+                    <td>${escapeHtml(
+                      crop.prediction?.decision
+                        ? `${crop.prediction.decision.status}: ${crop.prediction.decision.reason}`
+                        : "not decoded",
+                    )}</td>
+                    <td>${escapeHtml(
+                      crop.prediction?.candidates
+                        ?.map(
+                          (candidate) =>
+                            `${candidate.card} ${percent(candidate.score)} (${candidate.status}: ${candidate.reason})`,
+                        )
+                        .join("; ") || "none",
+                    )}</td>
                   </tr>
                 `,
               )

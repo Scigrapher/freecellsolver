@@ -45,6 +45,26 @@ describe("recognition diagnostics", () => {
         suit: "S",
         confidence: 1.5,
         rankScores: [0.9],
+        decision: {
+          status: "accepted",
+          reason: "selected by the global constrained decoder",
+          confidence: 0.8,
+          margin: 0.2,
+        },
+        candidates: [
+          {
+            card: "AS",
+            score: 0.8,
+            status: "accepted",
+            reason: "selected",
+          },
+          {
+            card: "AH",
+            score: 0.4,
+            status: "rejected",
+            reason: "already selected for tableau-0-1",
+          },
+        ],
       },
     });
 
@@ -61,6 +81,18 @@ describe("recognition diagnostics", () => {
     expect(snapshot.anchors[0].notes).toEqual(["registered"]);
     expect(snapshot.crops[0].prediction?.confidence).toBe(1);
     expect(snapshot.crops[0].prediction?.rankScores).toEqual([0.9]);
+    expect(snapshot.crops[0].prediction?.decision).toEqual({
+      status: "accepted",
+      reason: "selected by the global constrained decoder",
+      confidence: 0.8,
+      margin: 0.2,
+    });
+    expect(snapshot.crops[0].prediction?.candidates?.[1]).toEqual({
+      card: "AH",
+      score: 0.4,
+      status: "rejected",
+      reason: "already selected for tableau-0-1",
+    });
   });
 
   it("normalizes and projects crop rectangles for an overlay", () => {

@@ -1,8 +1,8 @@
 # Recognition baseline
 
-- Generated: 2026-12-02T19:04:46.980Z
-- Git revision: `013ee1c20cfc837d805b2a5b7a3b368fe2e1dfb8`
-- Branch: `task/recognition-phase2-onnx-classifier`
+- Generated: 2026-12-02T19:19:09.187Z
+- Git revision: `cfff61fce4dd5c115b5701ba6ae9bd7afd7c97cb`
+- Branch: `task/recognition-phase3-decoding`
 - Corpus schema: `freecell-recognition-corpus/v1`
 - Browser: Microsoft Edge
 
@@ -19,20 +19,20 @@
 | Source-profile accuracy | 100.0% |
 | Complete recognition | 100.0% |
 | Entries with warnings | 0 / 6 |
-| Mean runtime | 2,185 ms |
-| Median runtime | 1,026 ms |
-| P95 runtime | 4,472 ms |
+| Mean runtime | 2,301 ms |
+| Median runtime | 840 ms |
+| P95 runtime | 5,051 ms |
 
 ## Per image
 
 | Entry | Exact | Cards | Rank | Suit | Tableau counts | Profile | Complete | Confidence | Runtime |
 |---|---:|---:|---:|---:|---:|---|---:|---:|---:|
-| microsoft-desktop-light-4885659 | yes | 52/52 (100.0%) | 100.0% | 100.0% | exact | correct | yes | 98.0% | 884 ms |
-| microsoft-desktop-dark-4885659 | yes | 52/52 (100.0%) | 100.0% | 100.0% | exact | correct | yes | 98.0% | 754 ms |
-| microsoft-ios-portrait-8446073 | yes | 52/52 (100.0%) | 100.0% | 100.0% | exact | correct | yes | 81.0% | 4,472 ms |
-| microsoft-ios-landscape-8446073 | yes | 52/52 (100.0%) | 100.0% | 100.0% | 8·7·7·7·6·6·6·6 | correct | yes | 98.0% | 1,026 ms |
-| solitaired-opening | yes | 52/52 (100.0%) | 100.0% | 100.0% | exact | correct | yes | 90.0% | 3,684 ms |
-| freecell-game-opening | yes | 52/52 (100.0%) | 100.0% | 100.0% | exact | correct | yes | 89.2% | 2,288 ms |
+| microsoft-desktop-light-4885659 | yes | 52/52 (100.0%) | 100.0% | 100.0% | exact | correct | yes | 98.0% | 840 ms |
+| microsoft-desktop-dark-4885659 | yes | 52/52 (100.0%) | 100.0% | 100.0% | exact | correct | yes | 98.0% | 673 ms |
+| microsoft-ios-portrait-8446073 | yes | 52/52 (100.0%) | 100.0% | 100.0% | exact | correct | yes | 49.0% | 5,051 ms |
+| microsoft-ios-landscape-8446073 | yes | 52/52 (100.0%) | 100.0% | 100.0% | 8·7·7·7·6·6·6·6 | correct | yes | 98.0% | 764 ms |
+| solitaired-opening | yes | 52/52 (100.0%) | 100.0% | 100.0% | exact | correct | yes | 53.2% | 4,067 ms |
+| freecell-game-opening | yes | 52/52 (100.0%) | 100.0% | 100.0% | exact | correct | yes | 50.3% | 2,408 ms |
 
 ## Notes
 

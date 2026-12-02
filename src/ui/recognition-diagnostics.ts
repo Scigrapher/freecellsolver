@@ -26,6 +26,22 @@ export interface RecognitionPredictionDiagnostic {
   raw?: string;
   rankScores?: number[];
   suitScores?: number[];
+  decision?: RecognitionDecisionDiagnostic;
+  candidates?: RecognitionCandidateDiagnostic[];
+}
+
+export interface RecognitionCandidateDiagnostic {
+  card: string;
+  score: number;
+  status: "accepted" | "ambiguous" | "rejected";
+  reason: string;
+}
+
+export interface RecognitionDecisionDiagnostic {
+  status: "accepted" | "ambiguous" | "rejected";
+  reason: string;
+  confidence: number;
+  margin: number;
 }
 
 export interface RecognitionCropDiagnostic {
@@ -163,6 +179,14 @@ export class RecognitionDiagnosticsCollector
             suitScores: crop.prediction.suitScores
               ? [...crop.prediction.suitScores]
               : undefined,
+            decision: crop.prediction.decision
+              ? { ...crop.prediction.decision }
+              : undefined,
+            candidates: crop.prediction.candidates
+              ? crop.prediction.candidates.map((candidate) => ({
+                  ...candidate,
+                }))
+              : undefined,
           }
         : undefined,
     });
@@ -195,6 +219,14 @@ export class RecognitionDiagnosticsCollector
                 : undefined,
               suitScores: crop.prediction.suitScores
                 ? [...crop.prediction.suitScores]
+                : undefined,
+              decision: crop.prediction.decision
+                ? { ...crop.prediction.decision }
+                : undefined,
+              candidates: crop.prediction.candidates
+                ? crop.prediction.candidates.map((candidate) => ({
+                    ...candidate,
+                  }))
                 : undefined,
             }
           : undefined,

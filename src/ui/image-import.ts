@@ -32,6 +32,13 @@ import {
   fuseCandidateScores,
 } from "../recognition/card-model-scoring";
 import {
+  decodeCardsGlobally,
+  type CardDecoderDecision,
+  type CardDecoderNode,
+  type FoundationDecoderDecision,
+  type FoundationDecoderObservation,
+} from "../recognition/card-decoder";
+import {
   classifyOcrTopCells,
   countOcrTableauRows,
   estimateOcrPairStackStep,
@@ -245,6 +252,7 @@ interface CardGuess {
   suitScores?: number[];
   column?: number;
   index?: number;
+  cropRect?: RecognitionRect;
 }
 
 interface TopRowGuess {
@@ -4541,6 +4549,7 @@ async function recognizeTopRow(
       kind: isFoundation ? "foundation" : "freecell",
       index: slotIndex,
       rankScores: rank.scores,
+      cropRect: rank.cropRect ?? cropRect,
     };
     const suit = classifyTopSlotSuit(
       session,
@@ -4782,6 +4791,7 @@ async function recognizeTableauCards(
       suitScores,
       column: columnIndex,
       index: cardIndex,
+      cropRect: rank.cropRect ?? cropRect,
     };
     guesses.push(guess);
     session.diagnostics?.addCrop({
@@ -4935,126 +4945,6 @@ function deckForGame(gameNumber: number | null): Card[] {
   return gameNumber === null ? sortedDeck() : microsoftFreeCellDeck(gameNumber);
 }
 
-function assignUniqueRanks(
-  guesses: CardGuess[],
-  allowedRanks: number[],
-): Map<CardGuess, number> | null {
-  if (guesses.length > allowedRanks.length) {
-    return null;
-  }
-  const memo = new Map<string, { score: number; ranks: number[] }>();
-
-  const search = (
-    index: number,
-    usedMask: number,
-  ): { score: number; ranks: number[] } => {
-    if (index >= guesses.length) {
-      return { score: 0, ranks: [] };
-    }
-    const key = `${index}:${usedMask}`;
-    const cached = memo.get(key);
-    if (cached) {
-      return cached;
-    }
-    const guess = guesses[index];
-    let best = { score: Number.NEGATIVE_INFINITY, ranks: [] as number[] };
-    for (let bit = 0; bit < allowedRanks.length; bit += 1) {
-      if ((usedMask & (1 << bit)) !== 0) {
-        continue;
-      }
-      const rank = allowedRanks[bit];
-      const candidate = search(index + 1, usedMask | (1 << bit));
-      const score =
-        candidate.score +
-        (guess.rankScores?.[rank] ?? 0) +
-        (guess.rank === rank ? 0.12 : 0);
-      if (score > best.score) {
-        best = { score, ranks: [rank, ...candidate.ranks] };
-      }
-    }
-    memo.set(key, best);
-    return best;
-  };
-
-  const result = search(0, 0);
-  if (!Number.isFinite(result.score)) {
-    return null;
-  }
-  return new Map(guesses.map((guess, index) => [guess, result.ranks[index]]));
-}
-
-function hungarianMax(weights: number[][]): number[] | null {
-  const rowCount = weights.length;
-  if (rowCount === 0) {
-    return [];
-  }
-  const columnCount = weights[0].length;
-  if (columnCount !== rowCount) {
-    return null;
-  }
-  const maximum = Math.max(...weights.flat());
-  const costs = weights.map((row) =>
-    row.map((weight) => maximum - weight),
-  );
-  const u = Array<number>(rowCount + 1).fill(0);
-  const v = Array<number>(columnCount + 1).fill(0);
-  const p = Array<number>(columnCount + 1).fill(0);
-  const way = Array<number>(columnCount + 1).fill(0);
-
-  for (let row = 1; row <= rowCount; row += 1) {
-    p[0] = row;
-    let column0 = 0;
-    const minimum = Array<number>(columnCount + 1).fill(Number.POSITIVE_INFINITY);
-    const used = Array<boolean>(columnCount + 1).fill(false);
-    do {
-      used[column0] = true;
-      const currentRow = p[column0];
-      let delta = Number.POSITIVE_INFINITY;
-      let column1 = 0;
-      for (let column = 1; column <= columnCount; column += 1) {
-        if (used[column]) {
-          continue;
-        }
-        const reduced =
-          costs[currentRow - 1][column - 1] -
-          u[currentRow] -
-          v[column];
-        if (reduced < minimum[column]) {
-          minimum[column] = reduced;
-          way[column] = column0;
-        }
-        if (minimum[column] < delta) {
-          delta = minimum[column];
-          column1 = column;
-        }
-      }
-      for (let column = 0; column <= columnCount; column += 1) {
-        if (used[column]) {
-          u[p[column]] += delta;
-          v[column] -= delta;
-        } else {
-          minimum[column] -= delta;
-        }
-      }
-      column0 = column1;
-    } while (p[column0] !== 0);
-
-    do {
-      const column1 = way[column0];
-      p[column0] = p[column1];
-      column0 = column1;
-    } while (column0 !== 0);
-  }
-
-  const assignment = Array<number>(rowCount).fill(-1);
-  for (let column = 1; column <= columnCount; column += 1) {
-    if (p[column] > 0) {
-      assignment[p[column] - 1] = column - 1;
-    }
-  }
-  return assignment.every((value) => value >= 0) ? assignment : null;
-}
-
 function assignCards(
   guesses: CardGuess[],
   topRow: TopRowGuess,
@@ -5067,16 +4957,16 @@ function assignCards(
   recognizedCards: number;
   confidence: number;
   warnings: string[];
+  decisions: CardDecoderDecision[];
+  foundationDecisions: FoundationDecoderDecision[];
 } {
-  const remaining = new Set(deck);
   const warnings: string[] = [];
-  const foundations = [0, 0, 0, 0];
-  const freeCells: Array<Card | null> = Array(FREE_CELL_COUNT).fill(null);
   const byPosition = new Map<string, CardGuess>();
   for (const guess of guesses) {
     byPosition.set(`${guess.column}:${guess.index}`, guess);
   }
 
+  const foundationNodes: FoundationDecoderObservation[] = [];
   for (let slot = 0; slot < FOUNDATION_COUNT; slot += 1) {
     const topIndex = geometry.foundationsFirst ? slot : FREE_CELL_COUNT + slot;
     const cardGuess = topRow.cards[topIndex];
@@ -5084,11 +4974,16 @@ function assignCards(
       continue;
     }
     const suit = geometry.foundationOrder[slot];
-    const count = cardGuess.rank + 1;
-    foundations[suit] = count;
-    for (let rank = 0; rank < count; rank += 1) {
-      remaining.delete(cardFromParts(rank, suit));
-    }
+    foundationNodes.push({
+      id: `foundation-${slot}`,
+      slot,
+      suit,
+      observedRank: cardGuess.rank,
+      observedSuit: suit,
+      rankScores: cardGuess.rankScores,
+      suitScores: cardGuess.suitScores,
+      confidence: cardGuess.confidence,
+    });
   }
 
   const freeCellGuesses: CardGuess[] = [];
@@ -5105,6 +5000,36 @@ function assignCards(
     });
   }
 
+  const decoderNodes: CardDecoderNode[] = [
+    ...guesses.map((guess): CardDecoderNode => ({
+      id: `tableau-${guess.column}-${guess.index}`,
+      kind: "tableau",
+      column: guess.column,
+      row: guess.index,
+      observedRank: guess.rank,
+      observedSuit: guess.suit,
+      rankScores: guess.rankScores,
+      suitScores: guess.suitScores,
+      confidence: guess.confidence,
+    })),
+    ...freeCellGuesses.map((guess): CardDecoderNode => ({
+      id: `freecell-${guess.index}`,
+      kind: "freecell",
+      slot: guess.index,
+      observedRank: guess.rank,
+      observedSuit: guess.suit,
+      rankScores: guess.rankScores,
+      suitScores: guess.suitScores,
+      confidence: guess.confidence,
+    })),
+  ];
+  const decoded = decodeCardsGlobally({
+    deck,
+    nodes: decoderNodes,
+    foundationNodes,
+  });
+  const foundations = [...decoded.foundationCounts];
+  const freeCells: Array<Card | null> = Array(FREE_CELL_COUNT).fill(null);
   const columnLengths = Array.from({ length: TABLEAU_COLUMN_COUNT }, (_, columnIndex) => {
     let length = 0;
     while (byPosition.has(`${columnIndex}:${length}`)) {
@@ -5117,146 +5042,60 @@ function assignCards(
     (_, columnIndex) => Array<Card>(columnLengths[columnIndex]).fill(-1),
   );
 
-  const positionGuesses = [...guesses, ...freeCellGuesses];
-  const placeGuess = (guess: CardGuess, card: Card): void => {
-    if (
-      guess.kind === "freecell" &&
-      guess.index !== undefined
-    ) {
-      freeCells[guess.index] = card;
-    } else if (
-      guess.column !== undefined &&
-      guess.index !== undefined
-    ) {
-      columns[guess.column][guess.index] = card;
-    }
-  };
-
-  const assignmentCards = [...remaining];
-  const weights = positionGuesses.map((guess) =>
-    assignmentCards.map((card) => {
-      const rank = card % 13;
-      const suit = Math.floor(card / 13);
-      const rankScore = guess.rankScores?.[rank] ?? 0;
-      const suitScore = guess.suitScores?.[suit] ?? 0;
-      return (
-        rankScore * 1.8 +
-        suitScore * 0.8 +
-        (guess.rank === rank ? 0.05 : 0) +
-        (guess.suit === suit ? 0.03 : 0)
-      );
-    }),
+  const acceptedPlacements = decoded.placements.filter(
+    (decision) => decision.status === "accepted",
   );
-  const deckAssignment = hungarianMax(weights);
-  let assignedFromDeck = false;
-  if (deckAssignment) {
-    assignedFromDeck = true;
-    for (let index = 0; index < positionGuesses.length; index += 1) {
-      const guess = positionGuesses[index];
-      const card = assignmentCards[deckAssignment[index]];
-      if (card !== undefined && remaining.delete(card)) {
-        placeGuess(guess, card);
-      }
+  for (const decision of acceptedPlacements) {
+    if (decision.kind === "freecell" && decision.slot !== undefined) {
+      freeCells[decision.slot] = decision.selectedCard!;
+    } else if (
+      decision.kind === "tableau" &&
+      decision.column !== undefined &&
+      decision.row !== undefined
+    ) {
+      columns[decision.column][decision.row] = decision.selectedCard!;
     }
   }
 
-  for (let suit = 0; suit < 4 && !assignedFromDeck; suit += 1) {
-    const group = positionGuesses.filter((guess) => guess.suit === suit);
-    if (group.length === 0) {
-      continue;
-    }
-    const allowedRanks = [
-      ...new Set(
-        [...remaining]
-          .filter((card) => Math.floor(card / 13) === suit)
-          .map((card) => card % 13),
-      ),
-    ];
-    const assignment = assignUniqueRanks(group, allowedRanks);
-    if (!assignment) {
-      continue;
-    }
-    for (const [guess, rank] of assignment) {
-      const card = cardFromParts(rank, suit);
-      if (remaining.delete(card)) {
-        placeGuess(guess, card);
-      }
-    }
-  }
-
-  const unresolved = positionGuesses.filter((guess) => {
-    if (guess.kind === "freecell" && guess.index !== undefined) {
-      return freeCells[guess.index] === null;
-    }
-    return (
-      guess.column !== undefined &&
-      guess.index !== undefined &&
-      columns[guess.column][guess.index] === -1
+  const acceptedCardValues = new Set<Card>(
+    acceptedPlacements.flatMap((decision) =>
+      decision.selectedCard === null ? [] : [decision.selectedCard],
+    ),
+  );
+  const acceptedFoundationCounts = decoded.foundations
+    .filter((decision) => decision.status === "accepted")
+    .reduce(
+      (counts, decision) => {
+        counts[decision.suit] = Math.max(
+          counts[decision.suit],
+          decision.selectedTopRank + 1,
+        );
+        return counts;
+      },
+      [0, 0, 0, 0],
     );
-  });
-  for (const guess of unresolved) {
-    let bestCard: Card | undefined;
-    let bestScore = Number.NEGATIVE_INFINITY;
-    for (const candidate of remaining) {
-      const suit = Math.floor(candidate / 13);
-      const rank = candidate % 13;
-      if (guess.suit !== null && suit !== guess.suit) {
-        continue;
-      }
-      const score =
-        (guess.rankScores?.[rank] ?? 0) +
-        (guess.rank === rank ? 0.12 : 0) +
-        (guess.suit === suit ? 0.04 : 0);
-      if (score > bestScore) {
-        bestScore = score;
-        bestCard = candidate;
-      }
-    }
-    if (bestCard === undefined) {
-      bestCard = [...remaining][0];
-    }
-    if (bestCard === undefined) {
-      break;
-    }
-    remaining.delete(bestCard);
-    placeGuess(guess, bestCard);
-  }
-
-  let recognizedCards = foundations.reduce((sum, count) => sum + count, 0);
-  const uncertainCards: CardGuess[] = [];
-  for (const guess of positionGuesses) {
-    const card =
-      guess.kind === "freecell" && guess.index !== undefined
-        ? freeCells[guess.index] ?? -1
-        : guess.column !== undefined && guess.index !== undefined
-          ? columns[guess.column][guess.index]
-          : -1;
-    if (card < 0) {
-      continue;
-    }
-    if (guess.rank === card % 13 && guess.suit === Math.floor(card / 13)) {
-      recognizedCards += 1;
-    } else {
-      uncertainCards.push(guess);
+  for (let suit = 0; suit < 4; suit += 1) {
+    for (let rank = 0; rank < foundations[suit]; rank += 1) {
+      acceptedCardValues.add(cardFromParts(rank, suit));
     }
   }
+  const remainingCards = deck.filter((card) => !acceptedCardValues.has(card));
+  const recognizedCards =
+    acceptedFoundationCounts.reduce((sum, count) => sum + count, 0) +
+    acceptedPlacements.length;
 
-  if (remaining.size > 0) {
+  if (remainingCards.length > 0) {
     warnings.push(
-      `${remaining.size} card${remaining.size === 1 ? "" : "s"} could not be placed from the image.`,
+      `${remainingCards.length} card${remainingCards.length === 1 ? "" : "s"} could not be placed from the image.`,
     );
   }
-  if (uncertainCards.length > 0) {
-    warnings.push(
-      `${uncertainCards.length} card label${uncertainCards.length === 1 ? " was" : "s were"} corrected using the suit and rank constraints and ${uncertainCards.length === 1 ? "is" : "are"} marked unknown for review.`,
-    );
-  }
+  warnings.push(...decoded.warnings);
 
   const snapshot = { columns, freeCells, foundations };
   let structurallyComplete = false;
   try {
     GameState.fromSnapshot(snapshot);
-    structurallyComplete = remaining.size === 0;
+    structurallyComplete = remainingCards.length === 0;
   } catch (error) {
     warnings.push(
       error instanceof Error
@@ -5265,16 +5104,16 @@ function assignCards(
     );
   }
 
-  const uncertainCardValues = uncertainCards.flatMap((guess): Card[] => {
-    const card =
-      guess.kind === "freecell" && guess.index !== undefined
-        ? freeCells[guess.index]
-        : guess.column !== undefined && guess.index !== undefined
-          ? columns[guess.column][guess.index]
-          : null;
-    return card === null || card === undefined || card < 0 ? [] : [card];
-  });
-  const complete = structurallyComplete && recognizedCards === CARD_COUNT;
+  const uncertainCardValues = decoded.unknownCards.filter(
+    (card) =>
+      !acceptedPlacements.some(
+        (decision) => decision.selectedCard === card,
+      ),
+  );
+  const complete =
+    decoded.complete &&
+    structurallyComplete &&
+    recognizedCards === CARD_COUNT;
   const reviewPosition = buildPartialReviewPosition({
     deck,
     columns,
@@ -5291,7 +5130,10 @@ function assignCards(
     );
   }
 
-  const confidenceValues = positionGuesses.map((guess) => guess.confidence);
+  const confidenceValues = [
+    ...decoded.placements.map((decision) => decision.confidence),
+    ...decoded.foundations.map((decision) => decision.confidence),
+  ];
   const averageConfidence =
     confidenceValues.length === 0
       ? 0.55
@@ -5304,7 +5146,170 @@ function assignCards(
     recognizedCards,
     confidence: clamp(averageConfidence, 0.25, 0.9),
     warnings,
+    decisions: decoded.placements,
+    foundationDecisions: decoded.foundations,
   };
+}
+
+function recordCardDecoderDiagnostics(
+  session: OcrSession,
+  guesses: readonly CardGuess[],
+  topRow: TopRowGuess,
+  geometry: BoardGeometry,
+  placements: readonly CardDecoderDecision[],
+  foundations: readonly FoundationDecoderDecision[],
+): void {
+  if (!session.diagnostics) {
+    return;
+  }
+  const allDecisionCrops: Array<{
+    id: string;
+    kind: "tableau-rank" | "top-rank";
+    rect: RecognitionRect;
+    column?: number;
+    row?: number;
+    slot?: number;
+    decision:
+      | CardDecoderDecision
+      | FoundationDecoderDecision;
+    proposedRank: number | null;
+    proposedSuit: number | null;
+  }> = [];
+  const guessById = new Map<string, CardGuess>();
+  for (const guess of guesses) {
+    guessById.set(`tableau-${guess.column}-${guess.index}`, guess);
+  }
+  for (const decision of placements) {
+    const guess = guessById.get(decision.id);
+    if (!guess?.cropRect) {
+      continue;
+    }
+    allDecisionCrops.push({
+      id: decision.id,
+      kind: "tableau-rank",
+      rect: guess.cropRect,
+      column: decision.column,
+      row: decision.row,
+      slot: decision.slot,
+      decision,
+      proposedRank:
+        decision.proposedCard === null
+          ? null
+          : decision.proposedCard % 13,
+      proposedSuit:
+        decision.proposedCard === null
+          ? null
+          : Math.floor(decision.proposedCard / 13),
+    });
+  }
+  for (let cell = 0; cell < FREE_CELL_COUNT; cell += 1) {
+    const topIndex = geometry.foundationsFirst ? FOUNDATION_COUNT + cell : cell;
+    const guess = topRow.cards[topIndex];
+    const decision = placements.find(
+      (candidate) => candidate.id === `freecell-${cell}`,
+    );
+    if (!guess?.cropRect || !decision) {
+      continue;
+    }
+    allDecisionCrops.push({
+      id: decision.id,
+      kind: "top-rank",
+      rect: guess.cropRect,
+      slot: cell,
+      decision,
+      proposedRank:
+        decision.proposedCard === null
+          ? null
+          : decision.proposedCard % 13,
+      proposedSuit:
+        decision.proposedCard === null
+          ? null
+          : Math.floor(decision.proposedCard / 13),
+    });
+  }
+  for (let slot = 0; slot < FOUNDATION_COUNT; slot += 1) {
+    const topIndex = geometry.foundationsFirst ? slot : FREE_CELL_COUNT + slot;
+    const guess = topRow.cards[topIndex];
+    const decision = foundations.find(
+      (candidate) => candidate.id === `foundation-${slot}`,
+    );
+    if (!guess?.cropRect || !decision) {
+      continue;
+    }
+    allDecisionCrops.push({
+      id: decision.id,
+      kind: "top-rank",
+      rect: guess.cropRect,
+      slot,
+      decision,
+      proposedRank: decision.selectedTopRank,
+      proposedSuit: decision.suit,
+    });
+  }
+
+  for (const crop of allDecisionCrops) {
+    const candidates =
+      "alternatives" in crop.decision
+        ? crop.decision.alternatives.map((candidate) => ({
+            card:
+              "card" in candidate
+                ? diagnosticCardLabel(
+                    candidate.card % 13,
+                    Math.floor(candidate.card / 13),
+                  ) ?? "unknown"
+                : diagnosticCardLabel(
+                    candidate.rank,
+                    crop.decision.suit ?? crop.proposedSuit,
+                  ) ?? "unknown",
+            score: candidate.score,
+            status:
+              "rank" in candidate
+                ? crop.decision.status
+                : candidate.status,
+            reason:
+              "rank" in candidate
+                ? crop.decision.status === "accepted"
+                  ? "selected foundation top rank"
+                  : "foundation top rank left unknown for review"
+                : candidate.reason,
+          }))
+        : [];
+    session.diagnostics.addCrop({
+      id: `decode-${crop.id}`,
+      kind: crop.kind,
+      rect: crop.rect,
+      column: crop.column,
+      row: crop.row,
+      slot: crop.slot,
+      prediction: {
+        card: diagnosticCardLabel(crop.proposedRank, crop.proposedSuit),
+        rank:
+          crop.proposedRank === null
+            ? null
+            : RANK_LABELS[crop.proposedRank],
+        suit:
+          crop.proposedSuit === null ? null : SUITS[crop.proposedSuit],
+        confidence: crop.decision.confidence,
+        raw: "global-constrained-decoder",
+        decision: {
+          status: crop.decision.status,
+          reason: crop.decision.reason,
+          confidence: crop.decision.confidence,
+          margin: crop.decision.margin,
+        },
+        candidates,
+      },
+      notes: [
+        crop.decision.reason,
+        ...candidates
+          .slice(0, 4)
+          .map(
+            (candidate) =>
+              `${candidate.card} (${candidate.score.toFixed(3)}): ${candidate.reason}`,
+          ),
+      ],
+    });
+  }
 }
 
 function classifyHeader(
@@ -5567,8 +5572,18 @@ async function recognizeGameImageInternal(
             : "Card assignment was incomplete.",
           "Unresolved cards are staged as unknown in the foundations for review.",
         ],
+        decisions: [],
+        foundationDecisions: [],
       };
     }
+    recordCardDecoderDiagnostics(
+      session,
+      cardGuesses,
+      topRow,
+      geometry,
+      assigned.decisions,
+      assigned.foundationDecisions,
+    );
     const detectedAnyCards =
       cardGuesses.length > 0 || topRow.occupied.some(Boolean);
     if (assigned.recognizedCards === 0 && !detectedAnyCards) {

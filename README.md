@@ -254,8 +254,12 @@ and never uploaded. The recognizer:
    The classifier prefers WebGPU and falls back to the bundled WASM runtime
    when WebGPU is unavailable. Weak corner crops are locally translated and
    rescaled to the detected glyph bounds before fallback classification.
-6. Uses the one-of-each-card rule in a FreeCell deck to correct ambiguous rank
-   labels, then opens the detected position in the editor for review.
+6. Decodes the complete board with a constrained beam search over rank, suit,
+   and candidate-card scores. The decoder assigns every deck card exactly once,
+   materializes contiguous foundation prefixes, keeps one card per detected
+   free cell, and respects the detected tableau positions and counts. It retains
+   top alternatives for diagnostics and leaves genuinely ambiguous cards
+   unknown instead of forcing a confident label.
 7. If only part of the layout is readable, opens the position editor with every
    unresolved card staged and clearly marked as unknown in the foundations.
 8. If recognition fails completely, preserves the detector or OCR error and
@@ -292,7 +296,9 @@ the browser/runtime path directly:
 - `recognition-benchmark.html` is a development-only harness. It runs the
   actual browser `recognizeGameImage` path and can show an opt-in SVG overlay
   of detected column/top-cell rectangles, registered anchor evidence,
-  refined rank crops, per-crop predictions, and confidence values.
+  refined rank crops, per-crop predictions, confidence values, and the
+  constrained decoder's selected candidate, alternatives, margins, and
+  accepted/rejected reasons.
 - `npm run benchmark:recognition` starts a local Vite server and headless Edge,
   runs every corpus entry, and writes
   `coverage/recognition-baseline.json` plus
