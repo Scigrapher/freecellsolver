@@ -225,7 +225,6 @@ h1 span {
 }
 
 .game-toolbar {
-  --game-status-width: 42rem;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-items: start;
@@ -250,7 +249,7 @@ h1 span {
   flex: 0 0 auto;
   flex-wrap: nowrap;
   gap: 7px;
-  margin-left: 3px;
+  margin-left: auto;
   padding-left: 11px;
   border-left: 1px solid rgba(255, 255, 255, 0.12);
 }
@@ -339,15 +338,18 @@ h1 span {
   display: inline-flex;
   align-items: center;
   flex: 0 0 auto;
+  justify-self: stretch;
   gap: 9px;
-  width: min(var(--game-status-width), 100%);
+  width: 100%;
+  min-width: 0;
+  max-width: none;
   min-height: 42px;
   padding: 8px 12px;
   border: 1px solid rgba(255, 255, 255, 0.13);
   border-radius: 999px;
   color: rgba(255, 253, 247, 0.72);
   font-size: 0.76rem;
-  white-space: nowrap;
+  white-space: normal;
 }
 
 .toolbar-actions .button {
@@ -358,7 +360,7 @@ h1 span {
   flex: 1 1 auto;
   min-width: 0;
   line-height: 1.35;
-  overflow-wrap: normal;
+  overflow-wrap: anywhere;
 }
 
 .status-dot {

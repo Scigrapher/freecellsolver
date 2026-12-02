@@ -39,25 +39,33 @@ describe("game status layout", () => {
     const toolbar = ruleFor(styles, ".game-toolbar");
     const actions = ruleFor(styles, ".toolbar-actions");
 
-    expect(toolbar).toContain("--game-status-width: 42rem");
     expect(toolbar).toContain("display: grid");
     expect(toolbar).toContain("grid-template-columns: minmax(0, 1fr)");
     expect(actions).toContain("width: 100%");
   });
 
-  it("keeps the status pill at a stable size without shrinking, clipping, or wrapping", () => {
+  it("stretches the status pill across the toolbar content width", () => {
     const pill = ruleFor(styles, ".status-pill");
     const text = ruleFor(styles, ".status-pill .status-text");
 
     expect(pill).toContain("flex: 0 0 auto");
-    expect(pill).toContain("width: min(var(--game-status-width), 100%)");
+    expect(pill).toContain("justify-self: stretch");
+    expect(pill).toContain("width: 100%");
+    expect(pill).toContain("min-width: 0");
+    expect(pill).toContain("max-width: none");
     expect(pill).toContain("min-height: 42px");
-    expect(pill).toContain("white-space: nowrap");
+    expect(pill).toContain("white-space: normal");
     expect(pill).not.toMatch(/(?:^|\s)overflow(?:-x|-y)?\s*:\s*hidden/);
-    expect(text).toContain("overflow-wrap: normal");
+    expect(text).toContain("overflow-wrap: anywhere");
   });
 
-  it("uses the full row at narrow responsive widths while keeping status text visible", () => {
+  it("right-aligns the Microsoft deal seed group in the toolbar", () => {
+    const seedGroup = ruleFor(styles, ".seed-deal");
+
+    expect(seedGroup).toContain("margin-left: auto");
+  });
+
+  it("keeps the full-width responsive behavior at narrow widths", () => {
     const narrow = mediaBlock("max-width: 720px");
 
     expect(ruleFor(narrow, ".game-toolbar")).toContain("align-items: stretch");
