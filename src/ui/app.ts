@@ -38,6 +38,7 @@ import {
   transitionArrowGeometry,
   unionCardRects,
 } from "./move-transition";
+import { createPlaybackWait, type PlaybackWait } from "./playback-wait";
 import { notationMarkup, notationMoveTokens } from "./solution-notation";
 import { buildTimeline, type TimelineStep } from "./timeline";
 import {
@@ -89,6 +90,7 @@ export class FreeCellApp {
   private movingCardAnimations: Animation[] = [];
   private movingCardTargets = new Set<HTMLElement>();
   private activePlaybackAdvance: Promise<void> | null = null;
+  private activePlaybackWait: PlaybackWait | null = null;
   private transitionLayer: HTMLElement | null = null;
   private transitionResizeFrame = 0;
   private editorState: EditorPosition | null = null;
@@ -1536,6 +1538,7 @@ export class FreeCellApp {
   }
 
   private clearMovingCardAnimation(): void {
+    this.cancelPlaybackWait();
     for (const animation of this.movingCardAnimations) {
       animation.cancel();
     }
@@ -1546,6 +1549,22 @@ export class FreeCellApp {
     this.movingCardTargets.clear();
     this.movingCardLayer?.remove();
     this.movingCardLayer = null;
+  }
+
+  private waitForPlayback(milliseconds: number): Promise<boolean> {
+    this.cancelPlaybackWait();
+    const wait = createPlaybackWait(milliseconds);
+    this.activePlaybackWait = wait;
+    return wait.promise.finally(() => {
+      if (this.activePlaybackWait === wait) {
+        this.activePlaybackWait = null;
+      }
+    });
+  }
+
+  private cancelPlaybackWait(): void {
+    this.activePlaybackWait?.cancel();
+    this.activePlaybackWait = null;
   }
 
   private clearTransitionOverlay(): void {
@@ -1762,12 +1781,15 @@ export class FreeCellApp {
       if (!this.isPlaying || generation !== this.playbackGeneration) {
         break;
       }
-      await delay(
+      const paused = await this.waitForPlayback(
         scaledPlaybackDuration(
           this.animationTimings.pauseMs,
           playbackSpeed,
         ),
       );
+      if (!paused) {
+        break;
+      }
     }
   }
 
@@ -1800,7 +1822,10 @@ export class FreeCellApp {
 
   private async previousStep(): Promise<void> {
     if (this.isPlaying) {
-      await this.pausePlaybackForManualStep();
+      const paused = await this.pausePlaybackForManualStep();
+      if (!paused) {
+        return;
+      }
       if (this.stepIndex === 0) {
         return;
       }
@@ -1831,7 +1856,10 @@ export class FreeCellApp {
 
   private async nextStep(): Promise<void> {
     if (this.isPlaying) {
-      await this.pausePlaybackForManualStep();
+      const paused = await this.pausePlaybackForManualStep();
+      if (!paused) {
+        return;
+      }
       if (this.stepIndex < this.steps.length) {
         await this.advanceToStep(
           this.stepIndex + 1,
@@ -1847,12 +1875,14 @@ export class FreeCellApp {
     }
   }
 
-  private async pausePlaybackForManualStep(): Promise<void> {
+  private async pausePlaybackForManualStep(): Promise<boolean> {
     const activeAdvance = this.activePlaybackAdvance;
     this.stopPlayback();
+    const pausedGeneration = this.playbackGeneration;
     if (activeAdvance) {
       await activeAdvance;
     }
+    return !this.isPlaying && this.playbackGeneration === pausedGeneration;
   }
 
   private commitManualStep(stepIndex: number): void {
@@ -1969,13 +1999,13 @@ export class FreeCellApp {
       return true;
     }
 
-    await delay(
+    const highlighted = await this.waitForPlayback(
       scaledPlaybackDuration(
         this.animationTimings.highlightMs,
         playbackSpeed,
       ),
     );
-    if (this.movingCardLayer !== layer) {
+    if (!highlighted || this.movingCardLayer !== layer) {
       return false;
     }
 

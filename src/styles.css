@@ -675,6 +675,11 @@ h1 span {
   pointer-events: none;
 }
 
+.card-animation-layer *,
+.move-transition-layer * {
+  pointer-events: none;
+}
+
 .card-animation-layer-card {
   position: absolute;
   transform-origin: top left;

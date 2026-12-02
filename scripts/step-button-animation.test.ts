@@ -42,7 +42,7 @@ describe("solution step button animation", () => {
       /const advancing = this\.advanceToStep\([\s\S]*?this\.activePlaybackAdvance = advancing;[\s\S]*?await advancing;/,
     );
     expect(pauseForStep).toMatch(
-      /const activeAdvance = this\.activePlaybackAdvance;\s*this\.stopPlayback\(\);\s*if \(activeAdvance\) \{\s*await activeAdvance;\s*\}/,
+      /const activeAdvance = this\.activePlaybackAdvance;\s*this\.stopPlayback\(\);\s*const pausedGeneration = this\.playbackGeneration;\s*if \(activeAdvance\) \{\s*await activeAdvance;\s*\}\s*return !this\.isPlaying && this\.playbackGeneration === pausedGeneration;/,
     );
   });
 
