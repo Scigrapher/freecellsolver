@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  countRankRowsFromBlocks,
+  estimateStackStepFromRankBlockTops,
   inferTableauColumnGrid,
   normalizeRankText,
   parseRecognizedGameNumber,
@@ -59,7 +61,7 @@ describe("image import recognition helpers", () => {
 
     expect(inferred).toHaveLength(8);
     expect(inferred[4].score).toBe(0);
-    expect(inferred[4].left).toBeCloseTo(516.5, 0);
+    expect(inferred[4].left).toBeCloseTo(516, 0);
     expect(inferred[4].width).toBeCloseTo(76, 0);
     expect(inferred.filter((column) => column.score > 0).map((column) => column.left))
       .toEqual(observed.map((column) => column.left));
@@ -140,6 +142,58 @@ describe("image import recognition helpers", () => {
     expect(inferred.map((column) => Math.round(column.left))).toEqual(
       observed.map((column) => Math.round(column.left)),
     );
+  });
+
+  it("fits an eight-column lattice that is not centered in the image", () => {
+    const width = 76;
+    const pitch = 109;
+    const baseLeft = 47.5;
+    const grid = Array.from(
+      { length: 8 },
+      (_, slot) => columnRun(baseLeft + slot * pitch, width),
+    );
+    const observed = [grid[0], grid[2], grid[5], grid[7]];
+
+    const inferred = inferTableauColumnGrid(observed, 1000);
+
+    expect(inferred.map((column) => Math.round(column.left))).toEqual(
+      grid.map((column) => Math.round(column.left)),
+    );
+    expect(inferred.map((column) => column.score > 0)).toEqual([
+      true,
+      false,
+      true,
+      false,
+      false,
+      true,
+      false,
+      true,
+    ]);
+  });
+
+  it("estimates a compact theme's repeating stack step from rank rows", () => {
+    const tops: number[] = [];
+    const counts = [7, 7, 7, 7, 6, 6, 6, 6];
+    counts.forEach((count, column) => {
+      for (let row = 0; row < count; row += 1) {
+        tops.push(120 + row * 23 + column * 89);
+        tops.push(126 + row * 23 + column * 89);
+      }
+    });
+
+    expect(estimateStackStepFromRankBlockTops(tops, 88, 700)).toBe(23);
+  });
+
+  it("counts tableau rows from per-column rank and suit glyph blocks", () => {
+    const counts = [7, 7, 7, 7, 6, 6, 6, 6];
+    const blocks = counts.flatMap((count, column) =>
+      Array.from({ length: count }, (_, row) => [
+        { column, top: 120 + row * 23 },
+        { column, top: 126 + row * 23 },
+      ]).flat(),
+    );
+
+    expect(countRankRowsFromBlocks(blocks, 8, 23)).toEqual(counts);
   });
 
   it("ignores iOS landscape side slots when locating the tableau cluster", () => {

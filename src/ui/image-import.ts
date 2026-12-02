@@ -67,6 +67,9 @@ interface BoardGeometry {
   topSlotHeight: number;
   topSlotStep: number;
   foundationsFirst: boolean;
+  compactColumns: boolean;
+  foundationOrder: readonly number[];
+  greenBackground: boolean;
   tableauTop: number;
   cardWidth: number;
   cardHeight: number;
@@ -78,6 +81,7 @@ interface BoardGeometry {
     nextScore: number;
   }>;
   topSlotsOccupied: boolean[];
+  topSlotScores: number[];
 }
 
 interface PixelBuffer {
@@ -103,6 +107,11 @@ interface RankTemplate {
 interface SymbolMask {
   mask: Uint8Array;
   color: "red" | "black";
+}
+
+interface RankCornerBlock {
+  column: number;
+  top: number;
 }
 
 interface SuitGuess {
@@ -147,9 +156,13 @@ export function parseRecognizedGameNumber(text: string): number | null {
       .replace(/[Ss]/g, "5")
       .replace(/[Bb]/g, "8");
 
-  const hashed = text.match(/#\s*([0-9OoIlSsBb|]{1,12})/);
+  const hashedMatch = text.match(/#\s*([0-9OoIlSsBb|]{1,12})/);
+  const hashed =
+    hashedMatch && /[0-9]/.test(hashedMatch[1])
+      ? hashedMatch
+      : null;
   const labelled = text.match(
-    /\b(?:game|deal)\b[\s\S]{0,32}?[:#]?\s*([0-9OoIlSsBb|]{1,12})/i,
+    /\b(?:game|deal)\b\s*(?:(?:number|no\.?)\s*)?[:#]\s*[:#]?\s*(?:\r?\n\s*)?([0-9OoIlSsBb|]{1,12})/i,
   );
   const rawDigits = hashed?.[1] ?? labelled?.[1];
   const digits = rawDigits ? normalizeDigits(rawDigits) : null;
@@ -343,7 +356,10 @@ function isCardPixel(
   const maximum = Math.max(r, g, b);
   const minimum = Math.min(r, g, b);
   const red = r > 90 && r - g > 14 && r - b > 12;
-  return average > 96 ||
+  const neutralCardFace =
+    average >= 132 &&
+    maximum - minimum <= 108;
+  return neutralCardFace ||
     red ||
     (average < 92 && maximum - minimum < 58);
 }
@@ -450,7 +466,10 @@ function cardDensityAt(
     const index = (y * buffer.width + x) * 4;
     const [r, g, b] = pixelAt(buffer.pixels, index);
     total += 1;
-    if (isCardPixel(r, g, b, buffer.background, buffer.greenBackground)) {
+    const occupied = buffer.greenBackground
+      ? !isBackground(r, g, b, buffer.background, buffer.greenBackground)
+      : isCardPixel(r, g, b, buffer.background, buffer.greenBackground);
+    if (occupied) {
       cardPixels += 1;
     }
   }
@@ -465,6 +484,350 @@ function denseColumnCount(buffer: PixelBuffer, columns: ColumnBox[], y: number):
     }
   }
   return count;
+}
+
+function rankCornerBlockTops(
+  buffer: PixelBuffer,
+  columns: ColumnBox[],
+  top: number,
+): RankCornerBlock[] {
+  const blocks: RankCornerBlock[] = [];
+  for (let columnIndex = 0; columnIndex < columns.length; columnIndex += 1) {
+    const column = columns[columnIndex];
+    if (column.score === 0) {
+      continue;
+    }
+    const startX = Math.round(column.left + column.width * 0.035);
+    const endX = Math.round(column.left + column.width * 0.28);
+    const startY = Math.max(0, Math.floor(top));
+    const endY = Math.floor(buffer.height * 0.95);
+    const width = endX - startX;
+    const height = endY - startY;
+    const mask = new Uint8Array(width * height);
+    for (let y = startY; y < endY; y += 1) {
+      for (let x = startX; x < endX; x += 1) {
+        const index = (y * buffer.width + x) * 4;
+        const [r, g, b] = pixelAt(buffer.pixels, index);
+        const average = (r + g + b) / 3;
+        const maximum = Math.max(r, g, b);
+        const minimum = Math.min(r, g, b);
+        const red = r > 88 && r - g > 18 && r - b > 15;
+        const blue = b > 90 && b - r > 22 && b - g > 18;
+        const dark = average < 108 && maximum - minimum < 90;
+        if (red || blue || dark) {
+          mask[(y - startY) * width + (x - startX)] = 1;
+        }
+      }
+    }
+
+    const visited = new Uint8Array(mask.length);
+    for (let start = 0; start < mask.length; start += 1) {
+      if (mask[start] === 0 || visited[start] !== 0) {
+        continue;
+      }
+      const queue = [start];
+      visited[start] = 1;
+      let minX = width;
+      let maxX = -1;
+      let minY = height;
+      let maxY = -1;
+      let count = 0;
+      for (let cursor = 0; cursor < queue.length; cursor += 1) {
+        const point = queue[cursor];
+        const x = point % width;
+        const y = Math.floor(point / width);
+        count += 1;
+        minX = Math.min(minX, x);
+        maxX = Math.max(maxX, x);
+        minY = Math.min(minY, y);
+        maxY = Math.max(maxY, y);
+        for (let dy = -1; dy <= 1; dy += 1) {
+          for (let dx = -1; dx <= 1; dx += 1) {
+            if (dx === 0 && dy === 0) {
+              continue;
+            }
+            const nextX = x + dx;
+            const nextY = y + dy;
+            if (
+              nextX < 0 ||
+              nextX >= width ||
+              nextY < 0 ||
+              nextY >= height
+            ) {
+              continue;
+            }
+            const next = nextY * width + nextX;
+            if (mask[next] !== 0 && visited[next] === 0) {
+              visited[next] = 1;
+              queue.push(next);
+            }
+          }
+        }
+      }
+      const blockWidth = maxX - minX + 1;
+      const blockHeight = maxY - minY + 1;
+      if (
+        count >= 7 &&
+        blockWidth >= 2 &&
+        blockHeight >= 3 &&
+        blockWidth <= column.width * 0.32 &&
+        blockHeight <= column.width * 0.3
+      ) {
+        blocks.push({ column: columnIndex, top: startY + minY });
+      }
+    }
+  }
+  return blocks.sort((a, b) => a.top - b.top);
+}
+
+function detectDesktopTopSlots(
+  buffer: PixelBuffer,
+  top: number,
+  height: number,
+  cardWidth: number,
+): { columns: ColumnBox[]; occupied: boolean[] } | null {
+  const startY = Math.max(0, Math.round(top + height * 0.15));
+  const endY = Math.min(buffer.height, Math.round(top + height * 0.75));
+  const profile = new Uint16Array(buffer.width);
+  let samples = 0;
+  for (let y = startY; y < endY; y += 3) {
+    samples += 1;
+    for (let x = 0; x < buffer.width; x += 1) {
+      const index = (y * buffer.width + x) * 4;
+      const [r, g, b] = pixelAt(buffer.pixels, index);
+      const average = (r + g + b) / 3;
+      const chroma = Math.max(r, g, b) - Math.min(r, g, b);
+      const occupied = buffer.greenBackground
+        ? !isBackground(r, g, b, buffer.background, buffer.greenBackground)
+        : average >= 190 && chroma <= 60;
+      if (occupied) {
+        profile[x] += 1;
+      }
+    }
+  }
+  if (samples === 0) {
+    return null;
+  }
+  const threshold = Math.max(
+    2,
+    Math.floor(samples * (buffer.greenBackground ? 0.58 : 0.42)),
+  );
+  const runs: Array<{ left: number; right: number }> = [];
+  let runStart = -1;
+  for (let x = 0; x <= buffer.width; x += 1) {
+    const active = x < buffer.width && profile[x] >= threshold;
+    if (active && runStart < 0) {
+      runStart = x;
+    } else if (!active && runStart >= 0) {
+      if (x - runStart >= cardWidth * 0.3) {
+        runs.push({ left: runStart, right: x });
+      }
+      runStart = -1;
+    }
+  }
+  if (runs.length === 0) {
+    return null;
+  }
+  const mergedRuns: Array<{ left: number; right: number }> = [];
+  for (const run of runs) {
+    const previous = mergedRuns.at(-1);
+    if (
+      previous &&
+      run.left - previous.right <= cardWidth * 0.15 &&
+      run.right - previous.left <= cardWidth * 1.05
+    ) {
+      previous.right = Math.max(previous.right, run.right);
+    } else {
+      mergedRuns.push({ ...run });
+    }
+  }
+  const groups: Array<Array<{ left: number; right: number }>> = [];
+  for (const run of mergedRuns) {
+    const group = groups.at(-1);
+    const previous = group?.at(-1);
+    if (group && previous && run.left - previous.right <= cardWidth * 0.35) {
+      group.push(run);
+    } else {
+      groups.push([run]);
+    }
+  }
+  const usedGroups = groups
+    .map((group) => ({
+      group,
+      left: Math.min(...group.map((run) => run.left)),
+      right: Math.max(...group.map((run) => run.right)),
+    }))
+    .sort((a, b) => a.left - b.left)
+    .slice(0, 2);
+  const columns: ColumnBox[] = [];
+  const occupied: boolean[] = [];
+  for (let groupIndex = 0; groupIndex < 2; groupIndex += 1) {
+    const group = usedGroups[groupIndex];
+    const slotBase = groupIndex === 0 ? 0 : FREE_CELL_COUNT;
+    const cards: Array<{ left: number; right: number }> = [];
+    if (group) {
+      for (const run of group.group) {
+        const cardCount = clamp(
+          Math.round(runWidth(run) / cardWidth),
+          1,
+          4,
+        );
+        for (let card = 0; card < cardCount; card += 1) {
+          const left =
+            cardCount === 1
+              ? run.left
+              : run.left +
+                ((run.right - run.left - cardWidth) * card) /
+                  (cardCount - 1);
+          cards.push({ left, right: left + cardWidth });
+        }
+      }
+    }
+    for (let slot = 0; slot < FREE_CELL_COUNT; slot += 1) {
+      const card = cards[slot];
+      if (card) {
+        columns[slotBase + slot] = {
+          left: card.left,
+          right: card.right,
+          width: cardWidth,
+          score: 1,
+        };
+        occupied[slotBase + slot] = true;
+      }
+    }
+  }
+  return columns.some(Boolean)
+    ? { columns, occupied }
+    : null;
+}
+
+function runWidth(run: { left: number; right: number }): number {
+  return run.right - run.left;
+}
+
+function inferTableauTopFromRankBlocks(
+  buffer: PixelBuffer,
+  blocks: RankCornerBlock[],
+  columns: ColumnBox[],
+  cardWidth: number,
+): number | null {
+  const visibleColumns = columns.filter((column) => column.score > 0).length;
+  if (visibleColumns < 3) {
+    return null;
+  }
+  const requiredDense = Math.min(6, visibleColumns);
+  let best: { top: number; columns: number } | null = null;
+  const clusters: Array<{ top: number; columns: number }> = [];
+  for (let index = 0; index < blocks.length; index += 1) {
+    const start = blocks[index].top;
+    const seen = new Set<number>();
+    for (let cursor = index; cursor < blocks.length; cursor += 1) {
+      const block = blocks[cursor];
+      if (block.top > start + cardWidth * 0.32) {
+        break;
+      }
+      seen.add(block.column);
+    }
+    if (
+      seen.size >= 4 &&
+      denseColumnCount(
+        buffer,
+        columns,
+        Math.round(start + cardWidth * 0.35),
+      ) >= requiredDense &&
+      (!best || start < best.top)
+    ) {
+      best = { top: start, columns: seen.size };
+    }
+    if (seen.size >= 3) {
+      clusters.push({ top: start, columns: seen.size });
+    }
+  }
+  return best ? Math.max(0, best.top - cardWidth * 0.04) : null;
+}
+
+export function estimateStackStepFromRankBlockTops(
+  blockTops: Array<number | RankCornerBlock>,
+  cardWidth: number,
+  imageHeight: number,
+): number | null {
+  if (blockTops.length < 3) {
+    return null;
+  }
+  const profile = new Uint16Array(imageHeight + 1);
+  for (const block of blockTops) {
+    const top = typeof block === "number" ? block : block.top;
+    if (top >= 0 && top < profile.length) {
+      profile[top] += 1;
+    }
+  }
+  const minimumStep = Math.max(8, Math.ceil(cardWidth * 0.18));
+  const maximumStep = Math.max(minimumStep, Math.floor(cardWidth * 0.65));
+  const scores = new Map<number, number>();
+  for (let step = minimumStep; step <= maximumStep; step += 1) {
+    let score = 0;
+    for (let y = 0; y < profile.length - step; y += 1) {
+      score += profile[y] * profile[y + step];
+    }
+    scores.set(step, score);
+  }
+  const ranked = [...scores.entries()]
+    .filter(([, score]) => score > 0)
+    .sort((a, b) => b[1] - a[1]);
+  const strongest = ranked[0];
+  if (!strongest) {
+    return null;
+  }
+
+  for (let divisor = 2; divisor <= 4; divisor += 1) {
+    const fundamental = Math.round(strongest[0] / divisor);
+    const fundamentalScore = scores.get(fundamental) ?? 0;
+    if (
+      fundamental >= minimumStep &&
+      Math.abs(strongest[0] - fundamental * divisor) <= 1 &&
+      fundamentalScore >= strongest[1] * 0.55
+    ) {
+      return fundamental;
+    }
+  }
+  return strongest[0];
+}
+
+export function countRankRowsFromBlocks(
+  blocks: Array<number | RankCornerBlock>,
+  columnCount: number,
+  stackStep: number,
+): number[] {
+  const normalized = blocks
+    .map((block) =>
+      typeof block === "number"
+        ? { column: 0, top: block }
+        : block,
+    )
+    .filter(
+      (block) =>
+        block.column >= 0 &&
+        block.column < columnCount &&
+        stackStep > 0,
+    );
+  const rowsByColumn = Array.from({ length: columnCount }, () => new Set<number>());
+  const firstTopByColumn = new Map<number, number>();
+  for (const block of normalized) {
+    if (!firstTopByColumn.has(block.column)) {
+      firstTopByColumn.set(block.column, block.top);
+    }
+  }
+  for (const block of normalized) {
+    const firstTop = firstTopByColumn.get(block.column);
+    if (firstTop === undefined) {
+      continue;
+    }
+    const row = Math.round((block.top - firstTop) / stackStep);
+    if (row >= 0 && row < 14) {
+      rowsByColumn[block.column].add(row);
+    }
+  }
+  return rowsByColumn.map((rows) => rows.size);
 }
 
 /**
@@ -492,198 +855,384 @@ export function inferTableauColumnGrid(
     );
   }
 
-  const roughWidth = median(sortedRuns.map((column) => column.width));
-  const clusters: ColumnBox[][] = [];
-  for (const run of sortedRuns) {
-    const current = clusters[clusters.length - 1];
-    const previous = current?.[current.length - 1];
-    if (
-      current &&
-      previous &&
-      run.left - previous.right <= roughWidth * 2.1
-    ) {
-      current.push(run);
-    } else {
-      clusters.push([run]);
-    }
-  }
-  clusters.sort((a, b) => {
-    const score = (cluster: ColumnBox[]): number =>
-      cluster.length * 1_000_000 +
-      cluster.reduce((sum, column) => sum + column.score, 0);
-    return score(b) - score(a);
-  });
-  const tableauRuns = clusters[0].length > 1 ? clusters[0] : sortedRuns;
-
-  const narrowRuns = tableauRuns.filter(
-    (column) => column.width <= imageWidth * 0.15,
-  );
-  const widthBasis = narrowRuns.length > 0 ? narrowRuns : tableauRuns;
-  const medianWidth = median(widthBasis.map((column) => column.width));
-  const widthCompatible = widthBasis.filter(
-    (column) =>
-      column.width >= medianWidth * 0.72 &&
-      column.width <= medianWidth * 1.28,
-  );
-  const highestScore = Math.max(...widthCompatible.map((column) => column.score));
-  const observed = [...widthCompatible]
-    .filter((column) => column.score >= Math.max(1, highestScore * 0.08))
-    .sort((a, b) => b.score - a.score)
-    .slice(0, TABLEAU_COLUMN_COUNT)
-    .sort((a, b) => a.left - b.left);
-
-  if (observed.length === 0) {
-    throw new Error(
-      "I could not find any tableau cards. Crop the screenshot to the FreeCell board and try again.",
-    );
-  }
-
-  const cardWidth = median(observed.map((column) => column.width));
-  const centeredLeft = (imageWidth - cardWidth) / 2;
-  const minimumPitch = cardWidth * 1.05;
-  const maximumPitch = cardWidth * 1.75;
-  const pitchCandidates = new Set<number>([cardWidth * 1.42]);
-
-  // A gap between visible columns is one or more grid pitches apart. Dividing
-  // it by every possible slot interval recovers the spacing without assuming
-  // that the visible columns are adjacent.
-  for (let first = 0; first < observed.length; first += 1) {
-    for (let second = first + 1; second < observed.length; second += 1) {
-      const gap = observed[second].left - observed[first].left;
-      for (let slotsApart = 1; slotsApart < TABLEAU_COLUMN_COUNT; slotsApart += 1) {
-        const pitch = gap / slotsApart;
-        if (pitch >= minimumPitch && pitch <= maximumPitch) {
-          pitchCandidates.add(pitch);
-        }
+  if (sortedRuns.length === 1) {
+    const run = sortedRuns[0];
+    const cardWidth = run.width;
+    const centeredLeft = (imageWidth - cardWidth) / 2;
+    const pitchCandidates = [1.04, 1.1, 1.22, 1.32, 1.42, 1.55, 1.7]
+      .map((factor) => cardWidth * factor);
+    let pitch = pitchCandidates[0];
+    let bestResidual = Number.POSITIVE_INFINITY;
+    for (const candidate of pitchCandidates) {
+      const slot = clamp(
+        Math.round((run.left - centeredLeft) / candidate + 3.5),
+        0,
+        TABLEAU_COLUMN_COUNT - 1,
+      );
+      const residual = Math.abs(
+        centeredLeft + (slot - 3.5) * candidate - run.left,
+      );
+      if (residual < bestResidual) {
+        bestResidual = residual;
+        pitch = candidate;
       }
     }
+    const occupiedSlot = clamp(
+      Math.round((run.left - centeredLeft) / pitch + 3.5),
+      0,
+      TABLEAU_COLUMN_COUNT - 1,
+    );
+    return Array.from({ length: TABLEAU_COLUMN_COUNT }, (_, slot) => {
+      if (slot === occupiedSlot) {
+        return { ...run };
+      }
+      const left = centeredLeft + (slot - 3.5) * pitch;
+      return {
+        left,
+        right: left + cardWidth,
+        width: cardWidth,
+        score: 0,
+      };
+    });
+  }
+
+  const plausibleWidthRuns = sortedRuns.filter(
+    (run) =>
+      run.width >= imageWidth * 0.03 &&
+      run.width <= imageWidth * 0.16,
+  );
+  const widthBasis = plausibleWidthRuns.length > 0 ? plausibleWidthRuns : sortedRuns;
+  const widthClusters = widthBasis
+    .map((seedRun) => {
+      const matchingRuns = widthBasis.filter(
+        (run) =>
+          run.width >= seedRun.width * 0.92 &&
+          run.width <= seedRun.width * 1.08,
+      );
+      return {
+        width: median(matchingRuns.map((run) => run.width)),
+        count: matchingRuns.length,
+        score: matchingRuns.reduce((sum, run) => sum + run.score, 0),
+      };
+    })
+    .sort((a, b) => b.count - a.count || b.score - a.score);
+  const selectedWidth = widthClusters[0]?.width;
+  const usableWidths = [...new Set(
+    widthBasis
+      .filter(
+        (run) =>
+          selectedWidth !== undefined &&
+          run.width >= selectedWidth * 0.92 &&
+          run.width <= selectedWidth * 1.08,
+      )
+      .map((run) => run.width),
+  )]
+    .filter((width) => width >= imageWidth * 0.02 && width <= imageWidth * 0.18)
+    .sort((a, b) => a - b);
+  if (usableWidths.length === 0) {
+    throw new Error(
+      "The tableau columns could not be aligned to an eight-column grid. Make sure the full game board is visible.",
+    );
   }
 
   interface LatticeFit {
+    cardWidth: number;
     pitch: number;
-    slots: number[];
-    error: number;
-    matched: number;
+    baseLeft: number;
+    occupiedSlots: number[];
+    coverage: number;
+    boundaryMatches: number;
+    explainedRuns: number;
+    score: number;
   }
 
-  const alignmentTolerance = Math.max(4, cardWidth * 0.16);
-  const evaluatePitch = (pitch: number): LatticeFit | null => {
-    const slots = observed.map((column) =>
-      clamp(
-        Math.round((column.left - centeredLeft) / pitch + 3.5),
-        0,
-        TABLEAU_COLUMN_COUNT - 1,
-      ),
-    );
-    if (new Set(slots).size !== slots.length) {
-      return null;
+  const bestFit = usableWidths.reduce<LatticeFit | null>((best, cardWidth) => {
+    const minimumPitch = cardWidth * 1.025;
+    const maximumPitch = cardWidth * 1.75;
+    const latticeRuns = [...sortedRuns]
+      .filter(
+        (run) =>
+          run.width >= cardWidth * 0.25 &&
+          run.width <= cardWidth * TABLEAU_COLUMN_COUNT,
+      )
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 16)
+      .sort((a, b) => a.left - b.left);
+    const pitchCandidates = new Map<number, number>();
+    const addPitchCandidate = (pitch: number, support = 1): void => {
+      if (pitch < minimumPitch || pitch > maximumPitch) {
+        return;
+      }
+      const key = Math.round(pitch * 10);
+      pitchCandidates.set(key, (pitchCandidates.get(key) ?? 0) + support);
+    };
+    for (const factor of [1.04, 1.07, 1.1, 1.15, 1.22, 1.32, 1.42, 1.55, 1.7]) {
+      addPitchCandidate(cardWidth * factor, 2);
     }
-
-    let error = 0;
-    let matched = 0;
-    for (let index = 0; index < observed.length; index += 1) {
-      const expectedLeft = centeredLeft + (slots[index] - 3.5) * pitch;
-      const residual = Math.abs(observed[index].left - expectedLeft);
-      error += residual;
-      if (residual <= alignmentTolerance) {
-        matched += 1;
+    for (let first = 0; first < latticeRuns.length; first += 1) {
+      for (let second = first + 1; second < latticeRuns.length; second += 1) {
+        for (const firstEdge of [latticeRuns[first].left, latticeRuns[first].right]) {
+          for (const secondEdge of [latticeRuns[second].left, latticeRuns[second].right]) {
+            const gap = Math.abs(secondEdge - firstEdge);
+            for (let slotsApart = 1; slotsApart < TABLEAU_COLUMN_COUNT; slotsApart += 1) {
+              addPitchCandidate(gap / slotsApart);
+            }
+          }
+        }
       }
     }
-    return { pitch, slots, error, matched };
-  };
+    for (const run of latticeRuns) {
+      for (let columns = 2; columns <= TABLEAU_COLUMN_COUNT; columns += 1) {
+        addPitchCandidate((run.width - cardWidth) / (columns - 1));
+      }
+    }
 
-  let bestFit: LatticeFit | null = null;
-  for (const pitch of pitchCandidates) {
-    if (pitch < minimumPitch || pitch > maximumPitch) {
-      continue;
+    const refinedPitchCandidates = [...pitchCandidates.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 48)
+      .map(([key]) => key / 10);
+    for (const pitch of refinedPitchCandidates) {
+      const baseCandidates = new Set<number>([(imageWidth - cardWidth) / 2]);
+      for (const run of latticeRuns) {
+        for (let slot = 0; slot < TABLEAU_COLUMN_COUNT; slot += 1) {
+          baseCandidates.add(run.left - slot * pitch);
+          baseCandidates.add(run.right - cardWidth - slot * pitch);
+        }
+      }
+
+      for (const baseLeft of baseCandidates) {
+        if (
+          baseLeft < -cardWidth * 0.3 ||
+          baseLeft > imageWidth - cardWidth * 0.7
+        ) {
+          continue;
+        }
+        const expected = Array.from(
+          { length: TABLEAU_COLUMN_COUNT },
+          (_, slot) => ({
+            left: baseLeft + slot * pitch,
+            right: baseLeft + slot * pitch + cardWidth,
+          }),
+        );
+        const singleRunSlots = new Map<ColumnBox, number>();
+        for (const run of sortedRuns) {
+          if (run.width > cardWidth * 1.2) {
+            continue;
+          }
+          const runCenter = (run.left + run.right) / 2;
+          let nearestSlot = 0;
+          let nearestDistance = Number.POSITIVE_INFINITY;
+          expected.forEach((column, slot) => {
+            const distance = Math.abs(
+              (column.left + column.right) / 2 - runCenter,
+            );
+            if (distance < nearestDistance) {
+              nearestDistance = distance;
+              nearestSlot = slot;
+            }
+          });
+          singleRunSlots.set(run, nearestSlot);
+        }
+        const alignmentTolerance = Math.max(4, cardWidth * 0.2);
+        let coverage = 0;
+        let boundaryMatches = 0;
+        const occupiedSlots: number[] = [];
+
+        expected.forEach((column, slotIndex) => {
+          let bestCoverage = 0;
+          for (const run of sortedRuns) {
+            const assignedSingleSlot = singleRunSlots.get(run);
+            if (
+              assignedSingleSlot !== undefined &&
+              assignedSingleSlot !== slotIndex
+            ) {
+              continue;
+            }
+            const overlap = Math.max(
+              0,
+              Math.min(column.right, run.right) - Math.max(column.left, run.left),
+            );
+            bestCoverage += overlap / cardWidth;
+          }
+          bestCoverage = Math.min(1, bestCoverage);
+          coverage += bestCoverage;
+          if (bestCoverage >= 0.25) {
+            occupiedSlots.push(slotIndex);
+          }
+          for (const edge of [column.left, column.right]) {
+            if (
+              sortedRuns.some(
+                (run) =>
+                  Math.abs(run.left - edge) <= alignmentTolerance ||
+                  Math.abs(run.right - edge) <= alignmentTolerance,
+              )
+            ) {
+              boundaryMatches += 1;
+            }
+          }
+        });
+
+        if (occupiedSlots.length === 0) {
+          continue;
+        }
+
+        let explainedRuns = 0;
+        for (const run of sortedRuns) {
+          let explainedWidth = 0;
+          for (const slot of expected) {
+            explainedWidth += Math.max(
+              0,
+              Math.min(slot.right, run.right) - Math.max(slot.left, run.left),
+            );
+          }
+          if (run.width > 0) {
+            explainedRuns += Math.min(1, explainedWidth / run.width);
+          }
+        }
+
+        const centerBias =
+          sortedRuns.length === 1
+            ? Math.abs(baseLeft - (imageWidth - cardWidth) / 2) * 4
+            : 0;
+        const score =
+          occupiedSlots.length * 1_000_000 +
+          Math.round(coverage * 100) * 1_000 +
+          boundaryMatches * 1_000 +
+          Math.round(explainedRuns * 1_000) -
+          centerBias;
+        if (!best || score > best.score) {
+          best = {
+            cardWidth,
+            pitch,
+            baseLeft,
+            occupiedSlots,
+            coverage,
+            boundaryMatches,
+            explainedRuns,
+            score,
+          };
+        }
+      }
     }
-    const fit = evaluatePitch(pitch);
-    if (!fit) {
-      continue;
-    }
-    const score =
-      fit.matched * 10_000 -
-      fit.error * 40 -
-      Math.abs(pitch / cardWidth - 1.42) * 25;
-    const bestScore = bestFit
-      ? bestFit.matched * 10_000 -
-        bestFit.error * 40 -
-        Math.abs(bestFit.pitch / cardWidth - 1.42) * 25
-      : Number.NEGATIVE_INFINITY;
-    if (score > bestScore) {
-      bestFit = fit;
-    }
-  }
+    return best;
+  }, null);
 
   if (!bestFit) {
     throw new Error(
       "The tableau columns could not be aligned to an eight-column grid. Make sure the full game board is visible.",
     );
   }
-
-  // Refine spacing with a least-squares fit to the centered lattice. This
-  // keeps OCR crops aligned to sub-pixel column edges instead of the nearest
-  // coarse candidate.
-  const slots = bestFit.slots;
-  const numerator = slots.reduce(
-    (sum, slot, index) =>
-      sum + (slot - 3.5) * (observed[index].left - centeredLeft),
-    0,
-  );
-  const denominator = slots.reduce(
-    (sum, slot) => sum + (slot - 3.5) ** 2,
-    0,
-  );
-  const pitch =
-    denominator > 0
-      ? clamp(numerator / denominator, minimumPitch, maximumPitch)
-      : bestFit.pitch;
   const fittedBySlot = new Map<number, ColumnBox>();
-  slots.forEach((slot, index) => fittedBySlot.set(slot, observed[index]));
-
-  for (const run of sortedRuns) {
-    if (
-      run.width < cardWidth * 0.6 ||
-      run.width > cardWidth * 2.5
-    ) {
+  const latticeAnchors: Array<{ slot: number; left: number }> = [];
+  for (const slot of bestFit.occupiedSlots) {
+    const expectedLeft = bestFit.baseLeft + slot * bestFit.pitch;
+    const expectedRight = expectedLeft + bestFit.cardWidth;
+    let sourceRun: ColumnBox | null = null;
+    let bestCoverage = 0;
+    for (const run of sortedRuns) {
+      const overlap = Math.max(
+        0,
+        Math.min(expectedRight, run.right) - Math.max(expectedLeft, run.left),
+      );
+      bestCoverage += overlap;
+      if (overlap > 0 && (!sourceRun || run.score > sourceRun.score)) {
+        sourceRun = run;
+      }
+    }
+    bestCoverage = Math.min(1, bestCoverage / bestFit.cardWidth);
+    if (!sourceRun) {
       continue;
     }
-    for (let slot = 0; slot < TABLEAU_COLUMN_COUNT; slot += 1) {
-      if (fittedBySlot.has(slot)) {
-        continue;
-      }
-      const expectedLeft = centeredLeft + (slot - 3.5) * pitch;
-      const expectedRight = expectedLeft + cardWidth;
+    const singleColumnRun =
+      sourceRun.width <= bestFit.cardWidth * 1.3 &&
+      Math.abs(sourceRun.left - expectedLeft) <= bestFit.cardWidth * 0.25;
+    const left = singleColumnRun ? sourceRun.left : expectedLeft;
+    const width = singleColumnRun ? sourceRun.width : bestFit.cardWidth;
+    if (singleColumnRun) {
+      latticeAnchors.push({ slot, left: sourceRun.left });
+    }
+    fittedBySlot.set(slot, {
+      left,
+      right: left + width,
+      width,
+      score: Math.max(
+        1,
+        Math.round(sourceRun.score * (width / Math.max(1, sourceRun.width)) * Math.min(1, bestCoverage)),
+      ),
+    });
+  }
+
+  if (latticeAnchors.length >= 2) {
+    const meanSlot =
+      latticeAnchors.reduce((sum, anchor) => sum + anchor.slot, 0) /
+      latticeAnchors.length;
+    const meanLeft =
+      latticeAnchors.reduce((sum, anchor) => sum + anchor.left, 0) /
+      latticeAnchors.length;
+    const numerator = latticeAnchors.reduce(
+      (sum, anchor) =>
+        sum + (anchor.slot - meanSlot) * (anchor.left - meanLeft),
+      0,
+    );
+    const denominator = latticeAnchors.reduce(
+      (sum, anchor) => sum + (anchor.slot - meanSlot) ** 2,
+      0,
+    );
+    if (denominator > 0) {
+      const pitch = numerator / denominator;
+      const baseLeft = meanLeft - pitch * meanSlot;
+      const residual = Math.max(
+        ...latticeAnchors.map((anchor) =>
+          Math.abs(baseLeft + pitch * anchor.slot - anchor.left),
+        ),
+      );
       if (
-        expectedLeft >= run.left - alignmentTolerance &&
-        expectedRight <= run.right + alignmentTolerance
+        pitch >= bestFit.cardWidth * 1.025 &&
+        pitch <= bestFit.cardWidth * 1.75 &&
+        residual <= bestFit.cardWidth * 0.18
       ) {
-        fittedBySlot.set(slot, {
-          left: expectedLeft,
-          right: expectedRight,
-          width: cardWidth,
-          score: Math.max(1, run.score * (cardWidth / run.width)),
-        });
+        bestFit.pitch = pitch;
+        bestFit.baseLeft = baseLeft;
       }
     }
   }
 
+  const inferredLeftForSlot = (slot: number): number => {
+    const anchors = latticeAnchors
+      .filter((anchor) => anchor.slot !== slot)
+      .sort((a, b) => a.slot - b.slot);
+    const lower = anchors.filter((anchor) => anchor.slot < slot).at(-1);
+    const upper = anchors.find((anchor) => anchor.slot > slot);
+    if (lower && upper) {
+      const ratio = (slot - lower.slot) / (upper.slot - lower.slot);
+      return lower.left + (upper.left - lower.left) * ratio;
+    }
+    if (anchors.length >= 2) {
+      const first = lower ? anchors[anchors.length - 2] : anchors[0];
+      const second = lower ? anchors[anchors.length - 1] : anchors[1];
+      const slope = (second.left - first.left) / (second.slot - first.slot);
+      return (lower?.left ?? upper?.left ?? bestFit.baseLeft) +
+        slope * (slot - (lower?.slot ?? upper?.slot ?? 0));
+    }
+    return bestFit.baseLeft + slot * bestFit.pitch;
+  };
+
   return Array.from({ length: TABLEAU_COLUMN_COUNT }, (_, slot) => {
     const observedColumn = fittedBySlot.get(slot);
     if (observedColumn) {
-      return { ...observedColumn };
+      return observedColumn;
     }
-    const left = centeredLeft + (slot - 3.5) * pitch;
+    const left = inferredLeftForSlot(slot);
     return {
       left,
-      right: left + cardWidth,
-      width: cardWidth,
+      right: left + bestFit.cardWidth,
+      width: bestFit.cardWidth,
       score: 0,
     };
   });
 }
 
-function detectColumns(buffer: PixelBuffer): ColumnBox[] {
+function columnActivityProfile(buffer: PixelBuffer): Uint32Array {
   const startY = Math.floor(buffer.height * 0.08);
   const endY = Math.floor(buffer.height * 0.92);
   const columnPixels = new Uint32Array(buffer.width);
@@ -697,8 +1246,19 @@ function detectColumns(buffer: PixelBuffer): ColumnBox[] {
       }
     }
   }
+  return columnPixels;
+}
 
-  const minimumCount = Math.max(8, Math.floor(((endY - startY) / 2) * 0.1));
+function detectColumnRuns(buffer: PixelBuffer): ColumnBox[] {
+  const startY = Math.floor(buffer.height * 0.08);
+  const endY = Math.floor(buffer.height * 0.92);
+  const columnPixels = columnActivityProfile(buffer);
+  const nonzeroActivity = Array.from(columnPixels).filter((count) => count > 0);
+  const minimumCount = Math.max(
+    8,
+    Math.floor(((endY - startY) / 2) * 0.1),
+    Math.floor(median(nonzeroActivity) * 0.8),
+  );
   const runs: ColumnBox[] = [];
   let start = -1;
   let gap = 0;
@@ -737,6 +1297,11 @@ function detectColumns(buffer: PixelBuffer): ColumnBox[] {
     );
   }
 
+  return runs;
+}
+
+function detectColumns(buffer: PixelBuffer): ColumnBox[] {
+  const runs = detectColumnRuns(buffer);
   return inferTableauColumnGrid(runs, buffer.width);
 }
 
@@ -795,6 +1360,7 @@ function findColumnBottom(
 ): number {
   let bottom = top;
   let lowRows = 0;
+  const gapTolerance = Math.max(8, Math.round(cardHeight * 0.22));
   const finalY = Math.floor(buffer.height * 0.95);
   for (let y = top; y < finalY; y += 1) {
     const density = cardDensityAt(buffer, column, y);
@@ -804,7 +1370,7 @@ function findColumnBottom(
       lowRows = 0;
       bottom = y;
     }
-    if (lowRows >= 5) {
+    if (lowRows >= gapTolerance) {
       break;
     }
   }
@@ -863,6 +1429,23 @@ function buildTopColumns(columns: ColumnBox[], cardWidth: number): ColumnBox[] {
 function detectBoardGeometry(buffer: PixelBuffer): BoardGeometry {
   const columns = detectColumns(buffer);
   const candidates = bandStartCandidates(buffer, columns);
+  const evidenceTop = inferTableauTopFromRankBlocks(
+    buffer,
+    rankCornerBlockTops(buffer, columns, 0),
+    columns,
+    columns.reduce(
+      (sum, column) => sum + column.width,
+      0,
+    ) / columns.length,
+  );
+  const bandCandidates = evidenceTop === null
+    ? candidates
+    : candidates.filter(
+        (candidate) => Math.abs(candidate - evidenceTop) <= columns[0].width * 0.5,
+      );
+  if (evidenceTop !== null && bandCandidates.length === 0) {
+    bandCandidates.push(evidenceTop);
+  }
   const cardWidths = columns.map((column) => column.width).sort((a, b) => a - b);
   const cardWidth = cardWidths[Math.floor(cardWidths.length / 2)];
   const pitches = columns
@@ -871,11 +1454,14 @@ function detectBoardGeometry(buffer: PixelBuffer): BoardGeometry {
     .filter((pitch) => pitch > 0)
     .sort((a, b) => a - b);
   const columnPitch = pitches[Math.floor(pitches.length / 2)] ?? cardWidth * 1.42;
-  const iosLayout = columnPitch / cardWidth < 1.25;
-  const cardAspectRatio = iosLayout
+  const tightColumns = columnPitch / cardWidth < 1.25;
+  const iosPortrait = tightColumns && buffer.height > buffer.width * 1.4;
+  const iosLandscape = tightColumns && buffer.height < buffer.width * 0.6;
+  const tightDesktop = tightColumns && !iosPortrait && !iosLandscape;
+  const cardAspectRatio = tightColumns
     ? IOS_CARD_ASPECT_RATIO
     : CARD_ASPECT_RATIO;
-  const stackStepRatio = iosLayout
+  const stackStepRatio = tightColumns
     ? IOS_STACK_STEP_RATIO
     : STACK_STEP_RATIO;
 
@@ -890,7 +1476,7 @@ function detectBoardGeometry(buffer: PixelBuffer): BoardGeometry {
       }
     | null = null;
 
-  for (const top of candidates) {
+  for (const top of bandCandidates) {
     const measured = measureBoardAt(
       buffer,
       columns,
@@ -918,8 +1504,80 @@ function detectBoardGeometry(buffer: PixelBuffer): BoardGeometry {
     );
   }
 
-  const iosPortrait = iosLayout && buffer.height > buffer.width;
-  const iosLandscape = iosLayout && buffer.width >= buffer.height;
+  const blockTops = rankCornerBlockTops(
+    buffer,
+    columns,
+    Math.max(0, best.top - cardWidth * 0.15),
+  );
+  const estimatedStackStep = estimateStackStepFromRankBlockTops(
+    blockTops,
+    cardWidth,
+    buffer.height,
+  );
+  if (estimatedStackStep !== null) {
+    const candidateSteps = new Set<number>();
+    for (let multiple = 1; multiple <= 4; multiple += 1) {
+      const center = Math.round(estimatedStackStep * multiple);
+      for (const offset of [-1, 0, 1]) {
+        const candidate = center + offset;
+        if (
+          candidate >= estimatedStackStep &&
+          candidate <= cardWidth * 0.65
+        ) {
+          candidateSteps.add(candidate);
+        }
+      }
+    }
+    let bestEstimatedMeasure:
+      | Pick<
+          BoardGeometry,
+          "tableauCounts" | "columnBottoms" | "cardHeight" | "stackStep"
+        >
+      | null = null;
+    let bestEstimatedTotal = 0;
+    let bestEstimatedDistance = Number.POSITIVE_INFINITY;
+    for (const candidateStep of candidateSteps) {
+      const measured = measureBoardAt(
+        buffer,
+        columns,
+        best.top,
+        cardWidth,
+        cardAspectRatio,
+        candidateStep / cardWidth,
+      );
+      const totalCards = measured.tableauCounts.reduce(
+        (sum, count) => sum + count,
+        0,
+      );
+      if (
+        totalCards > 52 ||
+        Math.max(...measured.tableauCounts) > 13
+      ) {
+        continue;
+      }
+      const distance = Math.abs(candidateStep - estimatedStackStep);
+      if (
+        distance < bestEstimatedDistance ||
+        (distance === bestEstimatedDistance &&
+          totalCards > bestEstimatedTotal)
+      ) {
+        bestEstimatedTotal = totalCards;
+        bestEstimatedDistance = distance;
+        bestEstimatedMeasure = measured;
+      }
+    }
+    if (bestEstimatedMeasure) {
+      best = {
+        ...best,
+        totalCards: bestEstimatedTotal,
+        counts: bestEstimatedMeasure.tableauCounts,
+        columnBottoms: bestEstimatedMeasure.columnBottoms,
+        cardHeight: bestEstimatedMeasure.cardHeight,
+        stackStep: bestEstimatedMeasure.stackStep,
+      };
+    }
+  }
+
   const slotTop = iosPortrait
     ? best.top - cardWidth * 1.8
     : iosLandscape
@@ -943,10 +1601,12 @@ function detectBoardGeometry(buffer: PixelBuffer): BoardGeometry {
             score: 0,
           };
         })
-      : buildTopColumns(columns, cardWidth);
-  const topSlotsOccupied = topColumns.map((column, index) => {
+      : tightDesktop
+        ? columns.map((column) => ({ ...column }))
+        : buildTopColumns(columns, cardWidth);
+  const topSlotScores = topColumns.map((column, index) => {
     if (slotTop < 0) {
-      return false;
+      return 0;
     }
     const insetX = Math.round(column.width * 0.16);
     const startX = Math.round(column.left + insetX);
@@ -960,14 +1620,26 @@ function detectBoardGeometry(buffer: PixelBuffer): BoardGeometry {
       for (let x = startX; x < endX; x += 3) {
         const index = (y * buffer.width + x) * 4;
         const [r, g, b] = pixelAt(buffer.pixels, index);
+        const average = (r + g + b) / 3;
+        const maximum = Math.max(r, g, b);
+        const minimum = Math.min(r, g, b);
+        const red = r > 88 && r - g > 18 && r - b > 15;
+        const cardFace =
+          (average >= 165 && maximum - minimum <= 80) ||
+          (average < 80 && maximum - minimum <= 60) ||
+          red;
         total += 1;
-        if (isCardPixel(r, g, b, buffer.background, buffer.greenBackground)) {
+        if (
+          !isBackground(r, g, b, buffer.background, buffer.greenBackground) &&
+          cardFace
+        ) {
           cardPixels += 1;
         }
       }
     }
-    return total > 0 && cardPixels / total > 0.42;
+    return total > 0 ? cardPixels / total : 0;
   });
+  const topSlotsOccupied = topSlotScores.map((score) => score > 0.65);
   const tableauCounts = reconcileEmptyTopCounts(
     best.counts,
     topSlotsOccupied,
@@ -979,7 +1651,13 @@ function detectBoardGeometry(buffer: PixelBuffer): BoardGeometry {
     topSlotTop: slotTop,
     topSlotHeight: slotHeight,
     topSlotStep: slotStep,
-    foundationsFirst: iosLayout,
+    foundationsFirst: iosPortrait || iosLandscape,
+    compactColumns: tightColumns,
+    foundationOrder:
+      buffer.greenBackground && !(iosPortrait || iosLandscape)
+        ? [0, 1, 2, 3]
+        : MICROSOFT_FOUNDATION_ORDER,
+    greenBackground: buffer.greenBackground,
     tableauTop: best.top,
     cardWidth,
     cardHeight: best.cardHeight,
@@ -988,6 +1666,7 @@ function detectBoardGeometry(buffer: PixelBuffer): BoardGeometry {
     columnBottoms: best.columnBottoms,
     countEvidence: [],
     topSlotsOccupied,
+    topSlotScores,
   };
 }
 
@@ -1152,11 +1831,20 @@ function sourceRectForCard(
   const scaleX = session.sourceWidth / session.analysisWidth;
   const scaleY = session.sourceHeight / session.analysisHeight;
   const top = geometry.tableauTop + cardIndex * geometry.stackStep;
+  const wideRank =
+    !geometry.foundationsFirst &&
+    !geometry.greenBackground;
   return {
     x: (column.left + geometry.cardWidth * 0.025) * scaleX,
     y: (top + geometry.cardWidth * 0.025) * scaleY,
-    width: geometry.cardWidth * (geometry.foundationsFirst ? 0.48 : 0.23) * scaleX,
-    height: geometry.cardWidth * (geometry.foundationsFirst ? 0.42 : 0.23) * scaleY,
+    width:
+      geometry.cardWidth *
+      (geometry.foundationsFirst ? 0.48 : wideRank ? 0.38 : 0.23) *
+      scaleX,
+    height:
+      geometry.cardWidth *
+      (geometry.foundationsFirst ? 0.42 : wideRank ? 0.32 : 0.23) *
+      scaleY,
   };
 }
 
@@ -1171,11 +1859,21 @@ function sourceRectForTopSlot(
   const slotTop =
     geometry.topSlotTop + (index % FOUNDATION_COUNT) * geometry.topSlotStep;
   const landscape = geometry.topSlotStep > 0;
+  const rankWidth = geometry.foundationsFirst
+    ? landscape
+      ? 0.55
+      : 0.42
+    : 0.23;
+  const rankHeight = geometry.foundationsFirst
+    ? landscape
+      ? 0.45
+      : 0.36
+    : 0.23;
   return {
     x: (column.left + geometry.cardWidth * 0.025) * scaleX,
     y: (slotTop + geometry.cardWidth * 0.015) * scaleY,
-    width: geometry.cardWidth * (landscape ? 0.55 : 0.42) * scaleX,
-    height: geometry.cardWidth * (landscape ? 0.45 : 0.36) * scaleY,
+    width: geometry.cardWidth * rankWidth * scaleX,
+    height: geometry.cardWidth * rankHeight * scaleY,
   };
 }
 
@@ -1447,9 +2145,9 @@ function extractLargestSymbolMask(
       (componentHeight > height * 0.8 &&
         componentWidth <= Math.max(2, width * 0.18));
     if (
-      component.length >= 12 &&
+      component.length >= 6 &&
       !thinBorder &&
-      component.length <= raw.length * 0.98 &&
+      component.length <= raw.length * 0.45 &&
       componentWidth >= 3 &&
       componentHeight >= 3 &&
       component.length > bestArea
@@ -1554,19 +2252,45 @@ function classifySuitTemplate(
   column: ColumnBox,
   cardIndex: number,
   geometry: BoardGeometry,
+  rank: number | null,
 ): SuitGuess {
   const top = geometry.tableauTop + cardIndex * geometry.stackStep;
+  const faceOrTen = rank !== null && rank >= 9;
+  const nearRankStart = rank === 9 ? 0.32 : faceOrTen ? 0.18 : 0.22;
+  const nearRankSuitZone = {
+    left: column.left + geometry.cardWidth * nearRankStart,
+    right: column.left + geometry.cardWidth * (nearRankStart + 0.16),
+    top: top + geometry.cardWidth * 0.02,
+    bottom: top + geometry.cardWidth * 0.3,
+  };
   const suitZone = {
       left: column.left + geometry.cardWidth * 0.64,
       right: column.right - geometry.cardWidth * 0.02,
       top: top + geometry.cardWidth * 0.025,
-      bottom: Math.min(top + geometry.stackStep - 1, top + geometry.cardWidth * 0.3),
+      bottom: top + geometry.cardWidth * 0.34,
   };
+  if (!geometry.foundationsFirst) {
+    const nearRank = classifySuitZones(session, [nearRankSuitZone]);
+    if (
+      faceOrTen &&
+      nearRank.suit !== null &&
+      nearRank.confidence >= 0.55
+    ) {
+      return nearRank;
+    }
+    if (!faceOrTen) {
+      const upperRight = classifySuitZones(session, [suitZone]);
+      if (upperRight.suit !== null) {
+        return upperRight;
+      }
+    }
+  }
   return classifySuitZones(
     session,
     geometry.foundationsFirst
       ? [suitZone]
       : [
+          nearRankSuitZone,
           {
             left: column.left + geometry.cardWidth * 0.04,
             right: column.left + geometry.cardWidth * 0.24,
@@ -1583,10 +2307,24 @@ function classifyTopSlotSuit(
   column: ColumnBox,
   geometry: BoardGeometry,
   index: number,
+  _rank: number | null,
 ): SuitGuess {
   const top =
     geometry.topSlotTop + (index % FOUNDATION_COUNT) * geometry.topSlotStep;
+  const nearRankZone = {
+    left: column.left + geometry.cardWidth * 0.18,
+    right: column.left + geometry.cardWidth * 0.5,
+    top: top + geometry.cardWidth * 0.02,
+    bottom: top + geometry.cardWidth * 0.3,
+  };
+  if (!geometry.foundationsFirst) {
+    const nearRank = classifySuitZones(session, [nearRankZone]);
+    if (nearRank.suit !== null && nearRank.confidence >= 0.55) {
+      return nearRank;
+    }
+  }
   return classifySuitZones(session, [
+    nearRankZone,
     {
       left: column.left + geometry.cardWidth * 0.04,
       right: column.left + geometry.cardWidth * 0.24,
@@ -1823,8 +2561,15 @@ function classifySuit(
   column: ColumnBox,
   cardIndex: number,
   geometry: BoardGeometry,
+  rank: number | null = null,
 ): SuitGuess {
-  const templateGuess = classifySuitTemplate(session, column, cardIndex, geometry);
+  const templateGuess = classifySuitTemplate(
+    session,
+    column,
+    cardIndex,
+    geometry,
+    rank,
+  );
   if (templateGuess.suit !== null) {
     return templateGuess;
   }
@@ -1896,9 +2641,62 @@ async function recognizeTopRow(
   session: OcrSession,
   geometry: BoardGeometry,
 ): Promise<TopRowGuess> {
-  const cards: Array<CardGuess | null> = geometry.columns.map((_column, index) => {
-    if (!geometry.topSlotsOccupied[index]) {
-      return null;
+  if (!geometry.foundationsFirst) {
+    const detected = session.buffer.greenBackground
+      ? detectDesktopTopSlots(
+          session.buffer,
+          geometry.topSlotTop,
+          geometry.topSlotHeight,
+          geometry.cardWidth,
+        )
+      : null;
+    geometry.topSlotsOccupied.fill(false);
+    geometry.topSlotScores.fill(0);
+    if (!session.buffer.greenBackground && geometry.compactColumns) {
+      return {
+        occupied: geometry.topSlotsOccupied,
+        cards: geometry.columns.map(() => null),
+      };
+    }
+    if (detected) {
+      for (let index = 0; index < geometry.columns.length; index += 1) {
+        const column = detected.columns[index];
+        if (column) {
+          geometry.topColumns[index] = column;
+          geometry.topSlotsOccupied[index] = detected.occupied[index] ?? false;
+        }
+      }
+    }
+  }
+  const cards: Array<CardGuess | null> = geometry.columns.map(() => null);
+
+  await session.worker.setParameters({
+    tessedit_pageseg_mode: PSM.RAW_LINE,
+    tessedit_char_whitelist: RANK_WHITELIST,
+  });
+  for (let index = 0; index < geometry.columns.length; index += 1) {
+    const rank = await recognizeRankCrop(
+      session,
+      sourceRectForTopSlot(
+        session,
+        geometry.topColumns[index],
+        geometry,
+        index,
+      ),
+      false,
+    );
+    const templateScore = Number(
+      rank.raw.split("template:")[1]?.split(":")[0] ?? 0,
+    );
+    const occupied =
+      rank.rank !== null &&
+      templateScore >= 0.4;
+    geometry.topSlotsOccupied[index] = occupied;
+    geometry.topSlotScores[index] = occupied
+      ? Math.max(templateScore, rank.confidence)
+      : Math.min(templateScore, rank.confidence);
+    if (!occupied) {
+      continue;
     }
     const isFoundation = geometry.foundationsFirst
       ? index < FOUNDATION_COUNT
@@ -1908,60 +2706,31 @@ async function recognizeTopRow(
       : isFoundation
         ? index - FREE_CELL_COUNT
         : index;
-    return {
-      rank: null,
+    const guess: CardGuess = {
+      rank: rank.rank,
       suit: null,
-      confidence: 0,
+      confidence: rank.confidence,
       kind: isFoundation ? "foundation" : "freecell",
       index: slotIndex,
+      rankScores: rank.scores,
     };
-  });
-
-  await session.worker.setParameters({
-    tessedit_pageseg_mode: PSM.RAW_LINE,
-    tessedit_char_whitelist: RANK_WHITELIST,
-  });
-  for (let index = 0; index < geometry.columns.length; index += 1) {
-    if (!geometry.topSlotsOccupied[index]) {
-      continue;
-    }
-    const guess = cards[index];
-    if (!guess) {
-      continue;
-    }
-    const rank = await recognizeRankCrop(
+    const suit = classifyTopSlotSuit(
       session,
-      sourceRectForTopSlot(
-        session,
-        geometry.topColumns[index],
-        geometry,
-        index,
-      ),
-      true,
+      geometry.topColumns[index],
+      geometry,
+      index,
+      rank.rank,
     );
-    guess.rank = rank.rank;
-    const isFoundation = geometry.foundationsFirst
-      ? index < FOUNDATION_COUNT
-      : index >= FREE_CELL_COUNT;
     if (!isFoundation) {
-      const suit = classifyTopSlotSuit(
-        session,
-        geometry.topColumns[index],
-        geometry,
-        index,
-      );
       guess.suit = suit.suit;
       guess.confidence = rank.confidence * 0.75 + suit.confidence * 0.25;
       guess.rankScores = rank.scores;
       guess.suitScores = suit.scores;
     } else {
-      const slotIndex = geometry.foundationsFirst
-        ? index
-        : index - FREE_CELL_COUNT;
-      guess.suit = MICROSOFT_FOUNDATION_ORDER[slotIndex];
-      guess.confidence = rank.confidence;
-      guess.rankScores = rank.scores;
+      guess.suit = geometry.foundationOrder[slotIndex];
+      guess.suitScores = suit.scores;
     }
+    cards[index] = guess;
   }
 
   return {
@@ -1988,9 +2757,15 @@ async function recognizeTableauCards(
       const rank = await recognizeRankCrop(
         session,
         sourceRectForCard(session, column, cardIndex, geometry),
-        true,
+        false,
       );
-      const suit = classifySuit(session, column, cardIndex, geometry);
+      const suit = classifySuit(
+        session,
+        column,
+        cardIndex,
+        geometry,
+        rank.rank,
+      );
       guesses.push({
         rank: rank.rank,
         suit: suit.suit,
@@ -2030,17 +2805,18 @@ function refineIosTableauCounts(
     const columnScores: Array<{ rank: number | null; score: number }> = [];
     scores.push(columnScores);
     let count = 0;
-    for (let cardIndex = 0; cardIndex < 30; cardIndex += 1) {
+    for (let cardIndex = 0; cardIndex < 13; cardIndex += 1) {
       const guess = classifyRankTemplate(
         session,
         sourceRectForCard(session, column, cardIndex, geometry),
       );
       const score = Number(guess.raw.split(":")[1] ?? 0);
       columnScores.push({ rank: guess.rank, score });
-      if (guess.rank === null || score < 0.68) {
+      if (guess.rank !== null && score >= 0.8) {
+        count = cardIndex + 1;
+      } else {
         break;
       }
-      count += 1;
     }
     countByColumn.push(count);
     return Math.max(measuredCount, count);
@@ -2061,19 +2837,22 @@ function reconcileTableauCardTotal(
   geometry: BoardGeometry,
   topRow: TopRowGuess,
 ): void {
-  if (!geometry.foundationsFirst) {
-    return;
-  }
   let foundationCards = 0;
   let freeCellCards = 0;
   for (let slot = 0; slot < FOUNDATION_COUNT; slot += 1) {
-    const card = topRow.cards[slot];
+    const topIndex = geometry.foundationsFirst
+      ? slot
+      : FREE_CELL_COUNT + slot;
+    const card = topRow.cards[topIndex];
     if (card?.rank != null) {
       foundationCards += card.rank + 1;
     }
   }
   for (let cell = 0; cell < FREE_CELL_COUNT; cell += 1) {
-    if (topRow.occupied[FOUNDATION_COUNT + cell]) {
+    const topIndex = geometry.foundationsFirst
+      ? FOUNDATION_COUNT + cell
+      : cell;
+    if (topRow.occupied[topIndex]) {
       freeCellCards += 1;
     }
   }
@@ -2263,7 +3042,7 @@ function assignCards(
     if (cardGuess?.rank == null) {
       continue;
     }
-    const suit = MICROSOFT_FOUNDATION_ORDER[slot];
+    const suit = geometry.foundationOrder[slot];
     const count = cardGuess.rank + 1;
     foundations[suit] = count;
     for (let rank = 0; rank < count; rank += 1) {
@@ -2459,7 +3238,17 @@ function assignCards(
 
 function classifyHeader(text: string, gameNumber: number | null): string {
   const lower = text.toLowerCase();
-  if (/solitaire|casual games|microsoft/.test(lower) || gameNumber !== null) {
+  if (/solitaired/.test(lower)) {
+    return gameNumber === null
+      ? "Solitaired FreeCell"
+      : `Solitaired FreeCell #${gameNumber}`;
+  }
+  if (/freecell\.game|freecell game/.test(lower)) {
+    return gameNumber === null
+      ? "Freecell.game FreeCell"
+      : `Freecell.game FreeCell #${gameNumber}`;
+  }
+  if (/casual games|microsoft/.test(lower) || gameNumber !== null) {
     return gameNumber === null
       ? "Microsoft Solitaire Collection FreeCell"
       : `Microsoft Solitaire Collection FreeCell #${gameNumber}`;
