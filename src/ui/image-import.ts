@@ -53,9 +53,29 @@ const RANK_FALLBACKS: Record<string, string> = {
 
 const MICROSOFT_FOUNDATION_ORDER = [2, 0, 1, 3] as const;
 
+export const IMAGE_WINDOW_IMPORT_GUIDANCE =
+  "Import just the game window, not the whole screen.";
+
 export interface ImageImportProgress {
   label: string;
   progress: number;
+}
+
+/**
+ * Preserve the specific recognition failure while giving every total import
+ * failure the same actionable framing guidance.
+ */
+export function formatImageRecognitionError(
+  error: unknown,
+  fallback = "The screenshot could not be recognized.",
+): string {
+  const context =
+    error instanceof Error && error.message.trim()
+      ? error.message.trim()
+      : fallback;
+  return context.includes(IMAGE_WINDOW_IMPORT_GUIDANCE)
+    ? context
+    : `${context} ${IMAGE_WINDOW_IMPORT_GUIDANCE}`;
 }
 
 export interface ImageRecognitionResult {
@@ -4206,6 +4226,17 @@ function classifyHeader(
 export async function recognizeGameImage(
   file: File,
   progress: (update: ImageImportProgress) => void = () => {},
+): Promise<ImageRecognitionResult> {
+  try {
+    return await recognizeGameImageInternal(file, progress);
+  } catch (error) {
+    throw new Error(formatImageRecognitionError(error), { cause: error });
+  }
+}
+
+async function recognizeGameImageInternal(
+  file: File,
+  progress: (update: ImageImportProgress) => void,
 ): Promise<ImageRecognitionResult> {
   if (!file.type.startsWith("image/")) {
     throw new Error("Choose a PNG, JPEG, WebP, or another browser-supported image.");

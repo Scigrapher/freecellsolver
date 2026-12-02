@@ -18,6 +18,7 @@ import { formatStandardNotation } from "../solver/standard-notation";
 import { GameState, type PositionSnapshot } from "../solver/state";
 import type { HashBits } from "../solver/zobrist";
 import {
+  formatImageRecognitionError,
   recognizeGameImage,
   type ImageImportProgress,
   type ImageRecognitionResult,
@@ -1045,10 +1046,7 @@ export class FreeCellApp {
     } catch (error) {
       this.importedRecognition = null;
       this.imageImportStatus.dataset.tone = "error";
-      this.imageImportStatus.textContent =
-        error instanceof Error
-          ? error.message
-          : "The screenshot could not be recognized.";
+      this.imageImportStatus.textContent = formatImageRecognitionError(error);
       this.imageImportProgressText.textContent = "Recognition failed";
     } finally {
       this.isImportingImage = false;

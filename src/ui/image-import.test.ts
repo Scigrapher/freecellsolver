@@ -3,7 +3,9 @@ import {
   buildPartialReviewPosition,
   countRankRowsFromBlocks,
   estimateStackStepFromRankBlockTops,
+  formatImageRecognitionError,
   inferTableauColumnGrid,
+  IMAGE_WINDOW_IMPORT_GUIDANCE,
   normalizeRankText,
   parseRecognizedGameNumber,
   reconcileEmptyTopCounts,
@@ -18,6 +20,37 @@ function columnRun(left: number, width: number, score = 10_000): ColumnBox {
 }
 
 describe("image import recognition helpers", () => {
+  it("adds game-window guidance to thrown recognition errors without losing context", () => {
+    let caught: unknown;
+    try {
+      throw new Error(
+        "The tableau columns could not be aligned to an eight-column grid.",
+      );
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(formatImageRecognitionError(caught)).toBe(
+      `The tableau columns could not be aligned to an eight-column grid. ${IMAGE_WINDOW_IMPORT_GUIDANCE}`,
+    );
+  });
+
+  it("uses the fallback while still adding guidance for an opaque failure", () => {
+    expect(formatImageRecognitionError({ reason: "not an Error" })).toBe(
+      `The screenshot could not be recognized. ${IMAGE_WINDOW_IMPORT_GUIDANCE}`,
+    );
+  });
+
+  it("does not duplicate game-window guidance", () => {
+    expect(
+      formatImageRecognitionError(
+        new Error(`The game board could not be recognized. ${IMAGE_WINDOW_IMPORT_GUIDANCE}`),
+      ),
+    ).toBe(
+      `The game board could not be recognized. ${IMAGE_WINDOW_IMPORT_GUIDANCE}`,
+    );
+  });
+
   it("stages unresolved cards in foundations for partial import review", () => {
     const deck = Array.from({ length: CARD_COUNT }, (_, card) => card);
     const aceOfClubs = parseCard("AC");

@@ -251,6 +251,8 @@ and never uploaded. The recognizer:
    labels, then opens the detected position in the editor for review.
 7. If only part of the layout is readable, opens the position editor with every
    unresolved card staged and clearly marked as unknown in the foundations.
+8. If recognition fails completely, preserves the detector or OCR error and
+   advises importing just the game window rather than the whole screen.
 
 OCR worker, core, and English language assets are served from
 `public/tesseract/`. No image or recognition request goes to an external
