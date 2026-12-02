@@ -1991,9 +1991,23 @@ export class FreeCellApp {
     this.linkedHoverStep = null;
     this.linkedFocusStep = null;
     this.playbackHighlightStep = null;
-    this.stepsList.innerHTML = this.steps
-      .map(
-        (step) => `
+    const initialStep = `
+      <li class="step-item step-item-initial" data-step="0">
+        <button type="button" aria-label="Initial state">
+          <span class="step-number">00</span>
+          <span class="step-copy">
+            <span class="step-short">Initial state</span>
+            <span class="step-description">Starting position</span>
+          </span>
+          <span class="step-cards"></span>
+        </button>
+      </li>
+    `;
+    this.stepsList.innerHTML =
+      initialStep +
+      this.steps
+        .map(
+          (step) => `
           <li class="step-item" data-step="${step.number}">
             <button type="button">
               <span class="step-number">${String(step.number).padStart(2, "0")}</span>
@@ -2007,8 +2021,8 @@ export class FreeCellApp {
             </button>
           </li>
         `,
-      )
-      .join("");
+        )
+        .join("");
     this.stepsList.querySelectorAll<HTMLButtonElement>("li > button").forEach((button) => {
       button.addEventListener("click", () => {
         const item = button.closest<HTMLElement>("[data-step]");
@@ -2038,7 +2052,7 @@ export class FreeCellApp {
       const item = target.closest<HTMLElement>("[data-step]");
       if (item && this.stepsList.contains(item)) {
         const step = Number(item.dataset.step);
-        return Number.isInteger(step) && step > 0 ? step : null;
+        return Number.isInteger(step) && step >= 0 ? step : null;
       }
     }
     return null;
@@ -2119,6 +2133,10 @@ export class FreeCellApp {
   private async jumpToStep(target: number): Promise<void> {
     this.stopPlayback();
     const clamped = Math.max(0, Math.min(this.steps.length, target));
+    if (clamped === 0) {
+      this.setLinkedHoverStep(null);
+      this.setLinkedFocusStep(null);
+    }
     this.currentState = this.initialState.clone();
     for (let index = 0; index < clamped; index += 1) {
       applyMove(this.currentState, this.steps[index].move);
