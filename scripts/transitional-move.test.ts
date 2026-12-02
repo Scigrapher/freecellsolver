@@ -40,6 +40,7 @@ describe("paused solution move transition", () => {
     expect(app).toContain("transitionArrowGeometry(localSource, localDestination)");
     expect(app).toContain('class="move-transition-arrow"');
     expect(app).toContain('marker-end="url(#move-transition-arrowhead)"');
+    expect(app).not.toContain('class="move-transition-arrow-origin"');
   });
 
   it("keeps previous and next selection non-animated", () => {
@@ -73,8 +74,30 @@ describe("paused solution move transition", () => {
     expect(styles).toMatch(
       /\.move-transition-source-card \.playing-card\s*\{[^}]*box-shadow:[^}]*rgba\(255, 209, 78/,
     );
+  });
+
+  it("draws a raised, outlined yellow arrow above the cards", () => {
+    expect(app).toMatch(
+      /markerWidth="30" markerHeight="30" refX="27" refY="15"[\s\S]*?overflow="visible"/,
+    );
+    expect(app).toMatch(
+      /class="move-transition-arrowhead"[\s\S]*?d="M 2 2 L 27 15 L 2 28 L 7 15 Z"/,
+    );
+    expect(app).not.toContain("move-transition-arrow-gradient");
     expect(styles).toMatch(
-      /\.move-transition-arrow-line\s*\{[^}]*stroke:\s*url\("#move-transition-arrow-gradient"\)/,
+      /\.move-transition-arrow\s*\{[^}]*z-index:\s*100;/,
+    );
+    expect(styles).toMatch(
+      /\.move-transition-arrow-halo\s*\{[^}]*stroke:\s*rgba\(20, 17, 8, 0\.94\);[^}]*stroke-width:\s*10;/,
+    );
+    expect(styles).toMatch(
+      /\.move-transition-arrow-halo,\s*\.move-transition-arrow-line\s*\{[^}]*stroke-linecap:\s*butt;/,
+    );
+    expect(styles).toMatch(
+      /\.move-transition-arrow-line\s*\{[^}]*stroke:\s*#ffd84d;[^}]*drop-shadow/,
+    );
+    expect(styles).toMatch(
+      /\.move-transition-arrowhead\s*\{[^}]*fill:\s*#ffd84d;[^}]*stroke:\s*#201d15;[^}]*stroke-width:\s*2\.8;/,
     );
   });
 });

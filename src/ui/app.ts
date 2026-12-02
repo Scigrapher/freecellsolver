@@ -1687,26 +1687,16 @@ export class FreeCellApp {
            viewBox="0 0 ${this.board.clientWidth} ${this.board.clientHeight}"
            preserveAspectRatio="none" aria-hidden="true">
         <defs>
-          <linearGradient id="move-transition-arrow-gradient"
-            gradientUnits="userSpaceOnUse"
-            x1="${arrow.start.x}" y1="${arrow.start.y}"
-            x2="${arrow.end.x}" y2="${arrow.end.y}">
-            <stop offset="0" stop-color="#f4d992"></stop>
-            <stop offset="0.55" stop-color="#e4b85c"></stop>
-            <stop offset="1" stop-color="#9bd7b3"></stop>
-          </linearGradient>
           <marker id="move-transition-arrowhead"
-            markerWidth="16" markerHeight="16" refX="13" refY="8"
-            orient="auto" markerUnits="userSpaceOnUse">
-            <path d="M2 2 L14 8 L2 14 L4.4 8 Z"
-              fill="url(#move-transition-arrow-gradient)"></path>
+            markerWidth="30" markerHeight="30" refX="27" refY="15"
+            orient="auto" markerUnits="userSpaceOnUse" overflow="visible">
+            <path class="move-transition-arrowhead"
+              d="M 2 2 L 27 15 L 2 28 L 7 15 Z"></path>
           </marker>
         </defs>
         <path class="move-transition-arrow-halo" d="${arrow.path}"></path>
         <path class="move-transition-arrow-line" d="${arrow.path}"
           marker-end="url(#move-transition-arrowhead)"></path>
-        <circle class="move-transition-arrow-origin"
-          cx="${arrow.start.x}" cy="${arrow.start.y}" r="5.5"></circle>
       </svg>
     `;
 

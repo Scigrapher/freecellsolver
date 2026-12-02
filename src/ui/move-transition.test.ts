@@ -17,18 +17,38 @@ describe("paused move transition geometry", () => {
     });
   });
 
-  it("starts and ends outside the card groups", () => {
+  it("starts and ends at the centers of the card groups", () => {
     const geometry = transitionArrowGeometry(
       { left: 10, top: 20, width: 80, height: 112 },
       { left: 300, top: 180, width: 80, height: 112 },
-      12,
     );
 
-    expect(geometry.start.x).toBeGreaterThan(90);
-    expect(geometry.start.y).toBeLessThan(180);
-    expect(geometry.end.x).toBeLessThan(300);
-    expect(geometry.end.y).toBeGreaterThan(76);
-    expect(geometry.path).toMatch(/^M .* C .*, .*, .*$/);
+    expect(geometry.start).toEqual({ x: 50, y: 76 });
+    expect(geometry.end).toEqual({ x: 340, y: 236 });
+    expect(geometry.path).toBe("M 50.00 76.00 Q 195.00 108.00 340.00 236.00");
+  });
+
+  it("keeps the curve midpoint above the straight chord", () => {
+    const destinations = [
+      { left: 300, top: 180, width: 80, height: 112 },
+      { left: -180, top: -120, width: 80, height: 112 },
+      { left: 300, top: -20, width: 80, height: 112 },
+    ];
+
+    for (const destination of destinations) {
+      const geometry = transitionArrowGeometry(
+        { left: 10, top: 20, width: 80, height: 112 },
+        destination,
+      );
+      const chordMidpointY = (geometry.start.y + geometry.end.y) / 2;
+      const curveMidpointY =
+        geometry.start.y * 0.25 +
+        geometry.control.y * 0.5 +
+        geometry.end.y * 0.25;
+
+      expect(geometry.control.y).toBeLessThanOrEqual(chordMidpointY);
+      expect(curveMidpointY).toBeLessThanOrEqual(chordMidpointY);
+    }
   });
 
   it("returns a finite curved path when source and destination overlap", () => {
