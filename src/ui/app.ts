@@ -1596,6 +1596,8 @@ export class FreeCellApp {
   private resetPlayback(render = true): void {
     this.stopPlayback();
     this.stepIndex = 0;
+    this.setLinkedHoverStep(null);
+    this.setLinkedFocusStep(null);
     this.currentState = this.initialState.clone();
     if (render) {
       this.renderBoard();
@@ -1605,6 +1607,7 @@ export class FreeCellApp {
         this.setStatus("idle", "Playback reset");
       }
     }
+    this.updateStepSelection();
     this.updateControls();
   }
 
