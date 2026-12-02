@@ -227,7 +227,6 @@ export class FreeCellApp {
             </div>
 
             <div class="board-note">
-              <span><strong>Columns</strong> are shown bottom → top.</span>
               <span><strong>Stack badge</strong> marks a movable alternating run.</span>
             </div>
           </section>
