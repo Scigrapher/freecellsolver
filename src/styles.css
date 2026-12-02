@@ -1834,8 +1834,8 @@ fieldset.settings-field {
 
 .foundation-editor {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 8px;
+  grid-template-columns: 1fr;
+  gap: 9px;
 }
 
 .editor-dialog {
@@ -1845,8 +1845,8 @@ fieldset.settings-field {
 
 .editor-top-row {
   display: grid;
-  grid-template-columns: 1.15fr 1fr;
-  gap: 24px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
 }
 
 .column-editor {
@@ -1871,16 +1871,16 @@ fieldset.settings-field {
 }
 
 .editor-column-zone {
-  min-height: 250px;
+  min-height: max(
+    280px,
+    calc(
+      18px + var(--editor-card-count) * 22px + var(--card-height) + 12px
+    )
+  );
 }
 
 .editor-freecell-zone {
   height: calc(var(--card-height) + 12px);
-}
-
-.editor-foundation-zone {
-  height: calc(var(--card-height) + 56px);
-  overflow: hidden;
 }
 
 .editor-zone-label {
@@ -1918,21 +1918,31 @@ fieldset.settings-field {
   z-index: calc(var(--card-index) + 2);
 }
 
+.editor-card-wrap.is-preview-shifted {
+  top: calc(18px + var(--card-index) * 22px + 22px);
+}
+
 .editor-cell-card {
   top: 10px;
   z-index: 2;
 }
 
 .editor-foundation-card {
-  position: absolute;
-  left: 50%;
-  width: calc(var(--card-width) - 6px);
-  transform: translateX(-50%);
-  cursor: default;
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  cursor: grab;
 }
 
-.editor-foundation-card.is-top {
-  cursor: grab;
+.editor-insertion-preview {
+  position: absolute;
+  top: calc(18px + var(--preview-index) * 22px);
+  left: 50%;
+  z-index: 40;
+  width: var(--card-width);
+  opacity: 0.5;
+  transform: translateX(-50%);
+  pointer-events: none;
 }
 
 .editor-card {
@@ -1945,43 +1955,66 @@ fieldset.settings-field {
 }
 
 .editor-suit {
-  position: absolute;
-  top: 10px;
-  left: 50%;
-  z-index: 1;
-  color: rgba(29, 41, 35, 0.2);
+  position: static;
+  color: rgba(29, 41, 35, 0.58);
   font-family: Georgia, serif;
-  font-size: calc(var(--card-width) * 0.44);
-  transform: translateX(-50%);
-  pointer-events: none;
+  font-size: 1rem;
+  line-height: 1;
 }
 
 .editor-suit.red {
-  color: rgba(189, 60, 54, 0.2);
+  color: var(--red);
 }
 
-.editor-foundation-stack {
-  position: absolute;
-  inset: 8px 3px 0;
+.editor-foundation-row {
+  padding: 8px 10px 10px;
 }
 
-.editor-foundation-zone.is-complete {
+.editor-foundation-row.is-complete {
   border-color: rgba(217, 173, 97, 0.52);
   box-shadow: inset 0 0 18px rgba(217, 173, 97, 0.12);
 }
 
-.editor-foundation-count {
-  position: absolute;
-  right: 5px;
-  bottom: 4px;
-  z-index: 20;
-  padding: 1px 5px;
-  border-radius: 999px;
-  background: rgba(17, 52, 38, 0.78);
-  color: rgba(255, 255, 255, 0.78);
+.editor-foundation-heading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 7px;
+  color: rgba(29, 41, 35, 0.6);
   font-family: "DM Mono", monospace;
-  font-size: 0.55rem;
-  pointer-events: none;
+  font-size: 0.58rem;
+}
+
+.editor-foundation-heading.red {
+  color: rgba(156, 48, 43, 0.78);
+}
+
+.editor-foundation-heading strong {
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.editor-foundation-heading > span:last-child {
+  margin-left: auto;
+}
+
+.editor-foundation-cards {
+  display: grid;
+  grid-template-columns: repeat(13, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.editor-foundation-slot {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 5 / 7;
+  border: 1px dashed rgba(29, 41, 35, 0.14);
+  border-radius: 5px;
+  background: rgba(29, 41, 35, 0.035);
+  color: rgba(29, 41, 35, 0.24);
+  font-family: "DM Mono", monospace;
+  font-size: 0.52rem;
 }
 
 .foundation-input > span b {
@@ -2029,6 +2062,10 @@ fieldset.settings-field {
   border-color: var(--line);
   background: rgba(255, 255, 255, 0.4);
   color: var(--ink);
+}
+
+.editor-actions .editor-clear {
+  margin-right: auto;
 }
 
 .visually-hidden {
