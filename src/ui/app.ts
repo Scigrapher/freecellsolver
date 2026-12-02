@@ -1079,6 +1079,10 @@ export class FreeCellApp {
         <strong>${escapeHtml(result.gameName)}</strong>
       </div>
       <div>
+        <span>App layout</span>
+        <strong>${escapeHtml(result.sourceProfile.profile.label)}</strong>
+      </div>
+      <div>
         <span>Image</span>
         <strong>${result.imageWidth} × ${result.imageHeight}</strong>
       </div>

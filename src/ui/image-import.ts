@@ -9,6 +9,14 @@ import {
   type Card,
 } from "../solver/cards";
 import { GameState, type PositionSnapshot } from "../solver/state";
+import {
+  detectImageSourceProfile,
+  IMAGE_SOURCE_PROFILES,
+  profileColumnLattice,
+  type ImageSourceProfile,
+  type ImageSourceTheme,
+  type SourceProfileMatch,
+} from "./image-source-profiles";
 import type { EditorPosition } from "./position-editor";
 import { RANK_TEMPLATES } from "./rank-templates";
 import { SUIT_TEMPLATES } from "./suit-templates";
@@ -53,6 +61,7 @@ export interface ImageRecognitionResult {
   confidence: number;
   recognizedCards: number;
   usedOpeningLayout: boolean;
+  sourceProfile: SourceProfileMatch;
   warnings: string[];
 }
 
@@ -156,6 +165,7 @@ interface OcrSession {
   sourceHeight: number;
   analysisWidth: number;
   analysisHeight: number;
+  sourceProfile: ImageSourceProfile;
   progress: (update: ImageImportProgress) => void;
 }
 
@@ -329,8 +339,8 @@ function makeCanvas(width: number, height: number): HTMLCanvasElement {
   return canvas;
 }
 
-let decodedRankTemplates: RankTemplate[] | null = null;
-let decodedSuitTemplates: RankTemplate[] | null = null;
+const decodedRankTemplates = new Map<string, RankTemplate[]>();
+const decodedSuitTemplates = new Map<string, RankTemplate[]>();
 
 function decodeBase64(base64: string): Uint8Array {
   const binary = atob(base64);
@@ -341,40 +351,73 @@ function decodeBase64(base64: string): Uint8Array {
   return bytes;
 }
 
-function getRankTemplates(): RankTemplate[] {
-  if (decodedRankTemplates) {
-    return decodedRankTemplates;
+function templatePrefixesForKey(key: string): string[] {
+  return key.split("|");
+}
+
+function templatesForProfile(
+  templates: Record<string, string[]>,
+  profile: ImageSourceProfile,
+): Record<string, string[]> {
+  const prefixes = profile.layout?.templatePrefixes;
+  if (!prefixes || prefixes.length === 0) {
+    return templates;
   }
-  decodedRankTemplates = [];
-  for (const [key, values] of Object.entries(RANK_TEMPLATES)) {
+  const allowed = new Set(prefixes);
+  const entries = Object.entries(templates);
+  const preferred = entries.filter(([key]) =>
+    allowed.has(templatePrefixesForKey(key)[0]),
+  );
+  if (preferred.length === 0) {
+    return templates;
+  }
+  const preferredKeys = new Set(preferred.map(([key]) => key));
+  return Object.fromEntries([
+    ...preferred,
+    ...entries.filter(([key]) => !preferredKeys.has(key)),
+  ]);
+}
+
+function getRankTemplates(profile: ImageSourceProfile): RankTemplate[] {
+  const cached = decodedRankTemplates.get(profile.id);
+  if (cached) {
+    return cached;
+  }
+  const decoded: RankTemplate[] = [];
+  const templates = templatesForProfile(RANK_TEMPLATES, profile);
+  for (const [key, values] of Object.entries(templates)) {
     const rankLabel = key.split("|")[1];
     const rank = rankIndex(rankLabel);
     if (rank < 0) {
       continue;
     }
     for (const value of values) {
-      decodedRankTemplates.push({ rank, pixels: decodeBase64(value) });
+      decoded.push({ rank, pixels: decodeBase64(value) });
     }
   }
-  return decodedRankTemplates;
+  decodedRankTemplates.set(profile.id, decoded);
+  return decoded;
 }
 
-function getSuitTemplates(): RankTemplate[] {
-  if (decodedSuitTemplates) {
-    return decodedSuitTemplates;
+function getSuitTemplates(profile: ImageSourceProfile): RankTemplate[] {
+  const cached = decodedSuitTemplates.get(profile.id);
+  if (cached) {
+    return cached;
   }
-  decodedSuitTemplates = [];
-  for (const [key, values] of Object.entries(SUIT_TEMPLATES)) {
+  const decoded: RankTemplate[] = [];
+  const templates = templatesForProfile(SUIT_TEMPLATES, profile);
+  for (const [key, values] of Object.entries(templates)) {
     const suitToken = key.split("|")[1];
     const suit = SUITS.indexOf(suitToken as (typeof SUITS)[number]);
     if (suit < 0) {
       continue;
     }
     for (const value of values) {
-      decodedSuitTemplates.push({ rank: suit, pixels: decodeBase64(value) });
+      decoded.push({ rank: suit, pixels: decodeBase64(value) });
     }
   }
-  return decodedSuitTemplates;
+  decodedSuitTemplates.set(profile.id, decoded);
+  return decoded;
 }
 
 function pixelAt(pixels: Uint8ClampedArray, index: number): [number, number, number] {
@@ -531,6 +574,54 @@ function getPixelBuffer(canvas: HTMLCanvasElement): PixelBuffer {
     background: { r: background.r, g: background.g, b: background.b },
     greenBackground: background.greenBackground,
   };
+}
+
+function estimateSourceTheme(buffer: PixelBuffer): ImageSourceTheme {
+  if (buffer.greenBackground) {
+    return "green";
+  }
+  let green = 0;
+  let purple = 0;
+  let dark = 0;
+  let samples = 0;
+  const startX = Math.floor(buffer.width * 0.05);
+  const endX = Math.ceil(buffer.width * 0.95);
+  const startY = Math.floor(buffer.height * 0.12);
+  const endY = Math.ceil(buffer.height * 0.88);
+  for (let y = startY; y < endY; y += 5) {
+    for (let x = startX; x < endX; x += 5) {
+      const index = (y * buffer.width + x) * 4;
+      const [r, g, b] = pixelAt(buffer.pixels, index);
+      samples += 1;
+      if (g > 42 && g > r * 1.08 && g > b * 1.04) {
+        green += 1;
+      }
+      if (
+        b > 42 &&
+        b > g * 1.18 &&
+        r > g * 1.04 &&
+        Math.max(r, g, b) - Math.min(r, g, b) > 24
+      ) {
+        purple += 1;
+      }
+      if ((r + g + b) / 3 < 72) {
+        dark += 1;
+      }
+    }
+  }
+  if (samples === 0) {
+    return "neutral";
+  }
+  if (green / samples >= 0.08) {
+    return "green";
+  }
+  if (purple / samples >= 0.06) {
+    return "purple";
+  }
+  if (dark / samples >= 0.55) {
+    return "dark";
+  }
+  return "neutral";
 }
 
 function cardDensityAt(
@@ -1390,6 +1481,67 @@ function detectColumns(buffer: PixelBuffer): ColumnBox[] {
   return inferTableauColumnGrid(runs, buffer.width);
 }
 
+function applyProfileColumnLayout(
+  buffer: PixelBuffer,
+  genericColumns: ColumnBox[],
+  profile: ImageSourceProfile,
+): ColumnBox[] {
+  const observed = genericColumns
+    .filter((column) => column.score > 0)
+    .map((column) => ({
+      left: column.left,
+      width: column.width,
+      column,
+    }));
+  if (observed.length < 2) {
+    return genericColumns;
+  }
+
+  const profileColumns = profileColumnLattice(
+    profile,
+    buffer.width,
+    observed,
+  );
+  if (!profileColumns) {
+    return genericColumns;
+  }
+
+  const matchedColumns = profileColumns.filter((column) => column.score > 0);
+  if (matchedColumns.length < Math.max(2, observed.length - 1)) {
+    return genericColumns;
+  }
+
+  return profileColumns.map((column) => {
+    if (column.score === 0) {
+      return {
+        left: column.left,
+        right: column.left + column.width,
+        width: column.width,
+        score: 0,
+      };
+    }
+    const detected = observed
+      .map((candidate) => ({
+        column: candidate.column,
+        distance: Math.abs(candidate.left - column.left),
+      }))
+      .sort((left, right) => left.distance - right.distance)[0];
+    if (
+      detected &&
+      detected.distance <= column.width * 0.55 &&
+      detected.column
+    ) {
+      return { ...detected.column };
+    }
+    return {
+      left: column.left,
+      right: column.left + column.width,
+      width: column.width,
+      score: column.score > 0 ? 1 : 0,
+    };
+  });
+}
+
 function bandStartCandidates(
   buffer: PixelBuffer,
   columns: ColumnBox[],
@@ -1511,9 +1663,28 @@ function buildTopColumns(columns: ColumnBox[], cardWidth: number): ColumnBox[] {
   });
 }
 
-function detectBoardGeometry(buffer: PixelBuffer): BoardGeometry {
-  const columns = detectColumns(buffer);
+function detectBoardGeometry(
+  buffer: PixelBuffer,
+  sourceProfile: ImageSourceProfile = IMAGE_SOURCE_PROFILES.generic,
+): BoardGeometry {
+  const genericColumns = detectColumns(buffer);
+  const columns = applyProfileColumnLayout(
+    buffer,
+    genericColumns,
+    sourceProfile,
+  );
   const candidates = bandStartCandidates(buffer, columns);
+  const layout = sourceProfile.layout;
+  if (layout) {
+    const profileTop = Math.round(buffer.height * layout.tableauTopRatio);
+    if (
+      profileTop >= 0 &&
+      profileTop < buffer.height &&
+      !candidates.some((candidate) => Math.abs(candidate - profileTop) <= 2)
+    ) {
+      candidates.push(profileTop);
+    }
+  }
   const evidenceTop = inferTableauTopFromRankBlocks(
     buffer,
     rankCornerBlockTops(buffer, columns, 0),
@@ -1539,16 +1710,23 @@ function detectBoardGeometry(buffer: PixelBuffer): BoardGeometry {
     .filter((pitch) => pitch > 0)
     .sort((a, b) => a - b);
   const columnPitch = pitches[Math.floor(pitches.length / 2)] ?? cardWidth * 1.42;
-  const tightColumns = columnPitch / cardWidth < 1.25;
-  const iosPortrait = tightColumns && buffer.height > buffer.width * 1.4;
-  const iosLandscape = tightColumns && buffer.height < buffer.width * 0.6;
+  const tightColumns = layout?.compactColumns ?? columnPitch / cardWidth < 1.25;
+  const topCellLayout =
+    layout?.topCellLayout ??
+    (tightColumns && buffer.height > buffer.width * 1.4
+      ? "ios-portrait-row"
+      : tightColumns && buffer.height < buffer.width * 0.6
+        ? "ios-landscape-columns"
+        : "above-tableau");
+  const iosPortrait = topCellLayout === "ios-portrait-row";
+  const iosLandscape = topCellLayout === "ios-landscape-columns";
   const tightDesktop = tightColumns && !iosPortrait && !iosLandscape;
-  const cardAspectRatio = tightColumns
-    ? IOS_CARD_ASPECT_RATIO
-    : CARD_ASPECT_RATIO;
-  const stackStepRatio = tightColumns
-    ? IOS_STACK_STEP_RATIO
-    : STACK_STEP_RATIO;
+  const cardAspectRatio =
+    layout?.cardAspectRatio ??
+    (tightColumns ? IOS_CARD_ASPECT_RATIO : CARD_ASPECT_RATIO);
+  const stackStepRatio =
+    layout?.stackStepRatio ??
+    (tightColumns ? IOS_STACK_STEP_RATIO : STACK_STEP_RATIO);
 
   let best:
     | {
@@ -1736,12 +1914,14 @@ function detectBoardGeometry(buffer: PixelBuffer): BoardGeometry {
     topSlotTop: slotTop,
     topSlotHeight: slotHeight,
     topSlotStep: slotStep,
-    foundationsFirst: iosPortrait || iosLandscape,
+    foundationsFirst:
+      layout?.foundationsFirst ?? (iosPortrait || iosLandscape),
     compactColumns: tightColumns,
     foundationOrder:
-      buffer.greenBackground && !(iosPortrait || iosLandscape)
+      layout?.foundationOrder ??
+      (buffer.greenBackground && !(iosPortrait || iosLandscape)
         ? [0, 1, 2, 3]
-        : MICROSOFT_FOUNDATION_ORDER,
+        : MICROSOFT_FOUNDATION_ORDER),
     greenBackground: buffer.greenBackground,
     tableauTop: best.top,
     cardWidth,
@@ -2300,7 +2480,7 @@ function classifySuitZones(
     if (!symbol) {
       continue;
     }
-    for (const template of getSuitTemplates()) {
+    for (const template of getSuitTemplates(session.sourceProfile)) {
       const templateIsRed = template.rank === 1 || template.rank === 2;
       if (
         (templateIsRed && symbol.color !== "red") ||
@@ -2437,7 +2617,7 @@ function classifyRankTemplate(
   let bestScore = 0;
   let secondScore = 0;
   const scores = Array<number>(RANK_LABELS.length).fill(0);
-  for (const template of getRankTemplates()) {
+  for (const template of getRankTemplates(session.sourceProfile)) {
     const score = rankMaskScore(mask, template.pixels);
     scores[template.rank] = Math.max(scores[template.rank], score);
     if (score > bestScore) {
@@ -3353,7 +3533,16 @@ function assignCards(
   };
 }
 
-function classifyHeader(text: string, gameNumber: number | null): string {
+function classifyHeader(
+  text: string,
+  gameNumber: number | null,
+  sourceProfile: ImageSourceProfile,
+): string {
+  if (sourceProfile.id !== "generic") {
+    return gameNumber === null
+      ? sourceProfile.appName
+      : `${sourceProfile.appName} #${gameNumber}`;
+  }
   const lower = text.toLowerCase();
   if (/solitaired/.test(lower)) {
     return gameNumber === null
@@ -3396,12 +3585,18 @@ export async function recognizeGameImage(
   analysisContext.drawImage(bitmap, 0, 0, analysisWidth, analysisHeight);
 
   const buffer = getPixelBuffer(analysisCanvas);
-  const geometry = detectBoardGeometry(buffer);
-  const totalTableauCards = geometry.tableauCounts.reduce((sum, count) => sum + count, 0);
   const warnings: string[] = [];
 
   let worker: Worker | null = null;
   try {
+    progress({ label: "Recognizing the FreeCell app", progress: 0.03 });
+    let sourceProfile = detectImageSourceProfile({
+      width: bitmap.width,
+      height: bitmap.height,
+      headerText: "",
+      theme: estimateSourceTheme(buffer),
+      greenBackground: buffer.greenBackground,
+    });
     worker = await createLocalOcrWorker(progress);
     const session: OcrSession = {
       worker,
@@ -3411,12 +3606,31 @@ export async function recognizeGameImage(
       sourceHeight: bitmap.height,
       analysisWidth,
       analysisHeight,
+      sourceProfile: sourceProfile.profile,
       progress,
     };
-    refineIosTableauCounts(session, geometry);
-    progress({ label: "Recognizing the game and deal number", progress: 0.18 });
+    progress({ label: "Recognizing the game header", progress: 0.18 });
     const header = await recognizeHeader(session);
-    const gameName = classifyHeader(header.text, header.gameNumber);
+    progress({ label: "Matching the app layout profile", progress: 0.29 });
+    sourceProfile = detectImageSourceProfile({
+      width: bitmap.width,
+      height: bitmap.height,
+      headerText: header.text,
+      theme: estimateSourceTheme(buffer),
+      greenBackground: buffer.greenBackground,
+    });
+    session.sourceProfile = sourceProfile.profile;
+    const geometry = detectBoardGeometry(buffer, sourceProfile.profile);
+    const totalTableauCards = geometry.tableauCounts.reduce(
+      (sum, count) => sum + count,
+      0,
+    );
+    refineIosTableauCounts(session, geometry);
+    const gameName = classifyHeader(
+      header.text,
+      header.gameNumber,
+      sourceProfile.profile,
+    );
 
     if (
       header.gameNumber !== null &&
@@ -3441,6 +3655,7 @@ export async function recognizeGameImage(
         confidence: 0.98,
         recognizedCards: 52,
         usedOpeningLayout: true,
+        sourceProfile,
         warnings: [],
       };
     }
@@ -3544,6 +3759,7 @@ export async function recognizeGameImage(
       confidence: assigned.confidence,
       recognizedCards: assigned.recognizedCards,
       usedOpeningLayout: false,
+      sourceProfile,
       warnings: [...warnings, ...assigned.warnings],
     };
   } finally {

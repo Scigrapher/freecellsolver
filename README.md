@@ -231,19 +231,22 @@ clipboard, or use **Capture game window** to select a screen, window, or browser
 through the Screen Capture API. Images are decoded with the browser Canvas API
 and never uploaded. The recognizer:
 
-1. Detects the fixed eight-column tableau grid from visible card runs, inferring
-   empty tableau columns instead of requiring card pixels in every slot. It
-   supports offset and compact desktop layouts, both desktop and iOS card
-   pitches and stack spacing, and the iOS portrait/landscape top-cell
-   arrangements.
-2. Reads the Microsoft game/deal number when it is present.
-3. Reconstructs the exact opening layout for a recognized Microsoft deal.
-4. For screenshots that do not show a deal number, reads card ranks and suits
+1. Identifies the source FreeCell app from the game header and tabletop theme.
+   Known profiles cover Microsoft Solitaire desktop, Microsoft Solitaire iOS
+   portrait and landscape, Solitaired, and Freecell.game. Each profile supplies
+   proportional card, stack, top-cell, and empty-column-position hints.
+2. Aligns the fixed eight-column tableau grid to the recognized app profile,
+   falling back to the generic layout detector when no app signature matches.
+   The profile still calibrates against visible card pixels so resized windows
+   and browser chrome do not shift the detected columns.
+3. Reads the Microsoft game/deal number when it is present.
+4. Reconstructs the exact opening layout for a recognized Microsoft deal.
+5. For screenshots that do not show a deal number, reads card ranks and suits
    with local Tesseract OCR plus small glyph templates learned from the
    representative Microsoft, Solitaired, and Freecell.game card themes.
-5. Uses the one-of-each-card rule in a FreeCell deck to correct ambiguous rank
+6. Uses the one-of-each-card rule in a FreeCell deck to correct ambiguous rank
    labels, then opens the detected position in the editor for review.
-6. If only part of the layout is readable, opens the position editor with every
+7. If only part of the layout is readable, opens the position editor with every
    unresolved card staged and clearly marked as unknown in the foundations.
 
 OCR worker, core, and English language assets are served from
