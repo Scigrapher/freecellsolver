@@ -2048,7 +2048,6 @@ export class FreeCellApp {
                 )
                 .join("")}
             </div>
-            <span class="foundation-count">${count}</span>
           </div>
         `;
       })

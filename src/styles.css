@@ -489,21 +489,6 @@ h1 span {
   color: rgba(235, 133, 124, 0.16);
 }
 
-.foundation-count {
-  position: absolute;
-  right: 4px;
-  bottom: 3px;
-  z-index: 40;
-  min-width: 17px;
-  padding: 1px 4px;
-  border-radius: 999px;
-  background: rgba(17, 52, 38, 0.78);
-  color: rgba(255, 255, 255, 0.73);
-  font-family: "DM Mono", monospace;
-  font-size: 0.58rem;
-  text-align: center;
-}
-
 .foundation-slot.is-complete {
   border-color: rgba(217, 173, 97, 0.48);
   box-shadow:
