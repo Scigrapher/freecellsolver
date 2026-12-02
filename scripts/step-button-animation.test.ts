@@ -34,15 +34,15 @@ describe("solution step button animation", () => {
 
   it("waits for an in-flight playback move before handling a manual step", () => {
     const playbackLoop = methodBody("play");
-    const pauseForStep = methodBody("pausePlaybackForManualStep");
+    const pause = methodBody("pausePlayback");
 
     expect(playbackLoop).toBeDefined();
-    expect(pauseForStep).toBeDefined();
+    expect(pause).toBeDefined();
     expect(playbackLoop).toMatch(
       /const advancing = this\.advanceToStep\([\s\S]*?this\.activePlaybackAdvance = advancing;[\s\S]*?await advancing;/,
     );
-    expect(pauseForStep).toMatch(
-      /const activeAdvance = this\.activePlaybackAdvance;\s*this\.stopPlayback\(\);\s*const pausedGeneration = this\.playbackGeneration;\s*if \(activeAdvance\) \{\s*await activeAdvance;\s*\}\s*return !this\.isPlaying && this\.playbackGeneration === pausedGeneration;/,
+    expect(pause).toMatch(
+      /const activeAdvance = this\.activePlaybackAdvance;\s*this\.stopPlayback\(\);[\s\S]*?if \(activeAdvance\) \{\s*await activeAdvance;\s*\}[\s\S]*?return \(\s*!this\.isPlaying &&\s*this\.playbackGeneration === pausedGeneration\s*\);/,
     );
   });
 

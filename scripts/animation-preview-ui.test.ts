@@ -74,10 +74,15 @@ describe("playback animation move preview", () => {
 
   it("pauses on the solution row currently highlighted during playback", () => {
     const toggle = methodBody("togglePlayback");
+    const pause = methodBody("pausePlayback");
 
     expect(toggle).toBeDefined();
+    expect(pause).toBeDefined();
     expect(toggle).toMatch(
-      /const selectedPlaybackStep =\s*this\.playbackHighlightStep \?\? this\.stepIndex;\s*this\.stopPlayback\(\);\s*this\.renderPausedTransition\(selectedPlaybackStep\);/,
+      /if \(this\.isPlaying\) \{[\s\S]*?await this\.pausePlayback\(\);[\s\S]*?Playback paused/,
+    );
+    expect(pause).toMatch(
+      /highlightedStep: this\.playbackHighlightStep,[\s\S]*?this\.settlePausedPlayback\(selectedPlaybackStep\);/,
     );
   });
 

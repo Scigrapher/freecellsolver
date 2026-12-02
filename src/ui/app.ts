@@ -40,6 +40,11 @@ import {
   transitionArrowGeometry,
   unionCardRects,
 } from "./move-transition";
+import {
+  playbackStateAtStep,
+  resolvePausedPlaybackState,
+  resolvePausedPlaybackStep,
+} from "./playback-state";
 import { createPlaybackWait, type PlaybackWait } from "./playback-wait";
 import { notationMarkup, notationMoveTokens } from "./solution-notation";
 import { buildTimeline, type TimelineStep } from "./timeline";
@@ -101,6 +106,7 @@ export class FreeCellApp {
   private movingCardTargets = new Set<HTMLElement>();
   private activePlaybackAdvance: Promise<void> | null = null;
   private activePlaybackWait: PlaybackWait | null = null;
+  private pausePlaybackTask: Promise<void> | null = null;
   private transitionLayer: HTMLElement | null = null;
   private transitionResizeFrame = 0;
   private editorState: EditorPosition | null = null;
@@ -1629,19 +1635,21 @@ export class FreeCellApp {
     }
 
     const step = this.steps[selectedStep - 1];
-    const sourceState = this.initialState.clone();
-    for (let index = 0; index < selectedStep - 1; index += 1) {
-      applyMove(sourceState, this.steps[index].move);
-    }
+    const sourceState = playbackStateAtStep(
+      this.initialState,
+      this.steps,
+      selectedStep - 1,
+    );
 
     this.currentState = sourceState;
     this.renderBoard();
     const sourceVisuals = this.captureTransitionSourceVisuals(step.cards);
 
-    const destinationState = this.initialState.clone();
-    for (let index = 0; index < selectedStep; index += 1) {
-      applyMove(destinationState, this.steps[index].move);
-    }
+    const destinationState = playbackStateAtStep(
+      this.initialState,
+      this.steps,
+      selectedStep,
+    );
     this.currentState = destinationState;
     this.renderBoard();
 
@@ -1757,17 +1765,94 @@ export class FreeCellApp {
 
   private async togglePlayback(): Promise<void> {
     if (this.isPlaying) {
-      const selectedPlaybackStep =
-        this.playbackHighlightStep ?? this.stepIndex;
-      this.stopPlayback();
-      this.renderPausedTransition(selectedPlaybackStep);
-      this.setStatus("idle", "Playback paused");
+      const paused = await this.pausePlayback();
+      if (paused) {
+        this.setStatus("idle", "Playback paused");
+      }
       return;
+    }
+
+    if (this.pausePlaybackTask) {
+      await this.pausePlaybackTask;
     }
     await this.play();
   }
 
+  /**
+   * Stops every cancellable playback phase, waits for the in-flight move to
+   * settle, then commits one canonical (stepIndex, currentState) pair. In
+   * particular, a pause during the pre-move preview advances the index to the
+   * previewed step because the rendered board is already in its destination
+   * state. Resuming therefore starts at the following move instead of
+   * replaying the previewed move against the wrong source state.
+   */
+  private async pausePlayback(): Promise<boolean> {
+    if (this.pausePlaybackTask) {
+      await this.pausePlaybackTask;
+      return !this.isPlaying;
+    }
+    if (!this.isPlaying) {
+      return true;
+    }
+
+    const selectedPlaybackStep = resolvePausedPlaybackStep({
+      completedStepIndex: this.stepIndex,
+      highlightedStep: this.playbackHighlightStep,
+      stepCount: this.steps.length,
+    });
+    const activeAdvance = this.activePlaybackAdvance;
+    this.stopPlayback();
+    const pausedGeneration = this.playbackGeneration;
+
+    const pauseTask = (async () => {
+      if (activeAdvance) {
+        await activeAdvance;
+      }
+      if (
+        this.isPlaying ||
+        this.playbackGeneration !== pausedGeneration
+      ) {
+        return;
+      }
+      this.settlePausedPlayback(selectedPlaybackStep);
+    })();
+    this.pausePlaybackTask = pauseTask;
+    try {
+      await pauseTask;
+    } finally {
+      if (this.pausePlaybackTask === pauseTask) {
+        this.pausePlaybackTask = null;
+      }
+    }
+
+    return (
+      !this.isPlaying &&
+      this.playbackGeneration === pausedGeneration
+    );
+  }
+
+  private settlePausedPlayback(selectedPlaybackStep: number): void {
+    const pausedState = resolvePausedPlaybackState(
+      this.initialState,
+      this.steps,
+      selectedPlaybackStep,
+      null,
+    );
+    this.stepIndex = pausedState.stepIndex;
+    this.selectedCompleteEntry = false;
+    this.currentState = pausedState.currentState;
+    this.renderBoard();
+    this.updateCaption();
+    this.updateStepSelection();
+    this.updateControls();
+    this.renderPausedTransition(this.stepIndex);
+    this.updatePositionMeta();
+  }
+
   private async play(): Promise<void> {
+    if (this.pausePlaybackTask) {
+      await this.pausePlaybackTask;
+    }
     if (this.isPlaying || this.steps.length === 0) {
       return;
     }
@@ -1862,6 +1947,9 @@ export class FreeCellApp {
   }
 
   private async previousStep(): Promise<void> {
+    if (this.pausePlaybackTask) {
+      await this.pausePlaybackTask;
+    }
     if (this.isPlaying) {
       const paused = await this.pausePlaybackForManualStep();
       if (!paused) {
@@ -1896,6 +1984,9 @@ export class FreeCellApp {
   }
 
   private async nextStep(): Promise<void> {
+    if (this.pausePlaybackTask) {
+      await this.pausePlaybackTask;
+    }
     if (this.isPlaying) {
       const paused = await this.pausePlaybackForManualStep();
       if (!paused) {
@@ -1917,13 +2008,7 @@ export class FreeCellApp {
   }
 
   private async pausePlaybackForManualStep(): Promise<boolean> {
-    const activeAdvance = this.activePlaybackAdvance;
-    this.stopPlayback();
-    const pausedGeneration = this.playbackGeneration;
-    if (activeAdvance) {
-      await activeAdvance;
-    }
-    return !this.isPlaying && this.playbackGeneration === pausedGeneration;
+    return this.pausePlayback();
   }
 
   private commitManualStep(stepIndex: number): void {

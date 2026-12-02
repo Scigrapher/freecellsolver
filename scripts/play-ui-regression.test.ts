@@ -62,9 +62,7 @@ describe("playback control responsiveness", () => {
     expect(pauseForStep).toBeDefined();
     expect(previous).toBeDefined();
     expect(next).toBeDefined();
-    expect(pauseForStep).toMatch(
-      /const pausedGeneration = this\.playbackGeneration;[\s\S]*?if \(activeAdvance\) \{\s*await activeAdvance;\s*\}\s*return !this\.isPlaying && this\.playbackGeneration === pausedGeneration;/,
-    );
+    expect(pauseForStep).toContain("return this.pausePlayback();");
     expect(previous).toMatch(
       /const paused = await this\.pausePlaybackForManualStep\(\);\s*if \(!paused\) \{\s*return;\s*\}/,
     );
