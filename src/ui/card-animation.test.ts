@@ -68,6 +68,7 @@ describe("card animation timing", () => {
     expect(scaledPlaybackDuration(1_000, 0.5)).toBe(2_000);
     expect(scaledPlaybackDuration(1_000, 2)).toBe(500);
     expect(scaledPlaybackDuration(750, 1.5)).toBe(500);
+    expect(scaledPlaybackDuration(1_000, 5)).toBe(200);
   });
 
   it("falls back to normal speed for invalid values", () => {
