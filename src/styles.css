@@ -403,6 +403,7 @@ h1 span {
 .board {
   --card-width: clamp(60px, 6.6vw, 102px);
   --card-height: calc(var(--card-width) * 1.4);
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 24px;
@@ -702,6 +703,73 @@ h1 span {
     0 0 12px 5px rgba(255, 209, 78, 0.9),
     0 0 28px 12px rgba(255, 176, 24, 0.55),
     0 7px 16px rgba(7, 23, 15, 0.24);
+  filter: brightness(1.04);
+}
+
+.playing-card.is-transition-destination {
+  opacity: 0.3;
+  filter: saturate(0.72);
+}
+
+.move-transition-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 80;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.move-transition-arrow {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.move-transition-arrow-halo,
+.move-transition-arrow-line {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.move-transition-arrow-halo {
+  stroke: rgba(6, 29, 18, 0.54);
+  stroke-width: 9;
+}
+
+.move-transition-arrow-line {
+  stroke: url("#move-transition-arrow-gradient");
+  stroke-width: 4.2;
+  filter:
+    drop-shadow(0 2px 3px rgba(5, 26, 16, 0.34))
+    drop-shadow(0 0 6px rgba(244, 217, 146, 0.34));
+}
+
+.move-transition-arrow-origin {
+  fill: #f4d992;
+  stroke: rgba(20, 72, 49, 0.92);
+  stroke-width: 2.5;
+  filter: drop-shadow(0 2px 4px rgba(5, 26, 16, 0.42));
+}
+
+.move-transition-source-card {
+  position: absolute;
+  z-index: 2;
+  transform-origin: top left;
+}
+
+.move-transition-source-card .playing-card {
+  width: 100%;
+  height: 100%;
+  aspect-ratio: auto;
+  box-shadow:
+    0 0 0 2px rgba(255, 245, 185, 0.98),
+    0 0 13px 5px rgba(255, 209, 78, 0.82),
+    0 0 30px 12px rgba(255, 176, 24, 0.38),
+    0 8px 18px rgba(7, 23, 15, 0.26);
   filter: brightness(1.04);
 }
 

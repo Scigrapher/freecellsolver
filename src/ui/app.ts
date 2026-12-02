@@ -31,8 +31,13 @@ import {
   movingCardGeometry,
   scaledPlaybackDuration,
   type AnimationTimings,
+  type CardAnimationRect,
   type ConfigurableAnimationTiming,
 } from "./card-animation";
+import {
+  transitionArrowGeometry,
+  unionCardRects,
+} from "./move-transition";
 import { notationMarkup, notationMoveTokens } from "./solution-notation";
 import { buildTimeline, type TimelineStep } from "./timeline";
 
@@ -80,6 +85,8 @@ export class FreeCellApp {
   private movingCardLayer: HTMLElement | null = null;
   private movingCardAnimations: Animation[] = [];
   private movingCardTargets = new Set<HTMLElement>();
+  private transitionLayer: HTMLElement | null = null;
+  private transitionResizeFrame = 0;
   private editorState: PositionSnapshot | null = null;
   private editorDragSource: EditorDragSource | null = null;
   private importedRecognition: ImageRecognitionResult | null = null;
@@ -650,6 +657,7 @@ export class FreeCellApp {
     this.imageChooseButton.addEventListener("click", () => this.imageFileInput.click());
     this.imageCaptureButton.addEventListener("click", () => void this.captureScreen());
     window.addEventListener("paste", (event) => this.handleImagePaste(event));
+    window.addEventListener("resize", () => this.handleTransitionResize());
     this.imageFileInput.addEventListener("change", () => {
       const file = this.imageFileInput.files?.[0];
       this.imageFileInput.value = "";
@@ -1484,6 +1492,7 @@ export class FreeCellApp {
   }
 
   private clearSolution(): void {
+    this.clearTransitionOverlay();
     this.steps = [];
     this.solutionNotation = "";
     this.stepIndex = 0;
@@ -1534,9 +1543,167 @@ export class FreeCellApp {
     this.movingCardLayer = null;
   }
 
+  private clearTransitionOverlay(): void {
+    this.transitionLayer?.remove();
+    this.transitionLayer = null;
+    this.board
+      .querySelectorAll<HTMLElement>(".is-transition-destination")
+      .forEach((element) =>
+        element.classList.remove("is-transition-destination"),
+      );
+  }
+
+  private handleTransitionResize(): void {
+    if (this.transitionResizeFrame) {
+      cancelAnimationFrame(this.transitionResizeFrame);
+    }
+    this.transitionResizeFrame = requestAnimationFrame(() => {
+      this.transitionResizeFrame = 0;
+      this.clearTransitionOverlay();
+      if (!this.isPlaying && this.stepIndex > 0) {
+        this.renderPausedTransition(this.stepIndex);
+      }
+    });
+  }
+
+  /**
+   * Selecting a completed numbered move while paused shows both sides of that
+   * move. The destination board remains real and interactive; source cards and
+   * the connector live in a disposable visual overlay above it.
+   */
+  private renderPausedTransition(selectedStep: number): void {
+    this.clearTransitionOverlay();
+    if (
+      this.isPlaying ||
+      this.steps.length === 0 ||
+      selectedStep <= 0 ||
+      selectedStep > this.steps.length
+    ) {
+      return;
+    }
+
+    const step = this.steps[selectedStep - 1];
+    const sourceState = this.initialState.clone();
+    for (let index = 0; index < selectedStep - 1; index += 1) {
+      applyMove(sourceState, this.steps[index].move);
+    }
+
+    this.currentState = sourceState;
+    this.renderBoard();
+    const sourceElements = this.findCardElements(step.cards);
+    const sourceVisuals = [...sourceElements.values()].map((element, index) => {
+      const rect = element.getBoundingClientRect();
+      const clone = element.cloneNode(true) as HTMLElement;
+      clone.removeAttribute("data-card-code");
+      clone.classList.remove("is-animation-target", "is-transition-destination");
+      clone.setAttribute("aria-hidden", "true");
+      return {
+        clone,
+        index,
+        rect: {
+          left: rect.left,
+          top: rect.top,
+          width: rect.width,
+          height: rect.height,
+        } satisfies CardAnimationRect,
+      };
+    });
+
+    const destinationState = this.initialState.clone();
+    for (let index = 0; index < selectedStep; index += 1) {
+      applyMove(destinationState, this.steps[index].move);
+    }
+    this.currentState = destinationState;
+    this.renderBoard();
+
+    if (sourceVisuals.length === 0) {
+      return;
+    }
+
+    const destinationElements = this.findCardElements(step.cards);
+    const destinationRects: CardAnimationRect[] = [];
+    destinationElements.forEach((element) => {
+      element.classList.add("is-transition-destination");
+      const rect = element.getBoundingClientRect();
+      destinationRects.push({
+        left: rect.left,
+        top: rect.top,
+        width: rect.width,
+        height: rect.height,
+      });
+    });
+
+    const sourceBounds = unionCardRects(sourceVisuals.map(({ rect }) => rect));
+    const destinationBounds = unionCardRects(destinationRects);
+    if (!sourceBounds || !destinationBounds) {
+      return;
+    }
+
+    const boardRect = this.board.getBoundingClientRect();
+    const originX = boardRect.left + this.board.clientLeft;
+    const originY = boardRect.top + this.board.clientTop;
+    const localSource = toLocalRect(sourceBounds, originX, originY);
+    const localDestination = toLocalRect(
+      destinationBounds,
+      originX,
+      originY,
+    );
+    const arrow = transitionArrowGeometry(localSource, localDestination);
+
+    const layer = document.createElement("div");
+    layer.className = "move-transition-layer";
+    layer.setAttribute("aria-hidden", "true");
+    layer.innerHTML = `
+      <svg class="move-transition-arrow"
+           viewBox="0 0 ${this.board.clientWidth} ${this.board.clientHeight}"
+           preserveAspectRatio="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="move-transition-arrow-gradient"
+            gradientUnits="userSpaceOnUse"
+            x1="${arrow.start.x}" y1="${arrow.start.y}"
+            x2="${arrow.end.x}" y2="${arrow.end.y}">
+            <stop offset="0" stop-color="#f4d992"></stop>
+            <stop offset="0.55" stop-color="#e4b85c"></stop>
+            <stop offset="1" stop-color="#9bd7b3"></stop>
+          </linearGradient>
+          <marker id="move-transition-arrowhead"
+            markerWidth="16" markerHeight="16" refX="13" refY="8"
+            orient="auto" markerUnits="userSpaceOnUse">
+            <path d="M2 2 L14 8 L2 14 L4.4 8 Z"
+              fill="url(#move-transition-arrow-gradient)"></path>
+          </marker>
+        </defs>
+        <path class="move-transition-arrow-halo" d="${arrow.path}"></path>
+        <path class="move-transition-arrow-line" d="${arrow.path}"
+          marker-end="url(#move-transition-arrowhead)"></path>
+        <circle class="move-transition-arrow-origin"
+          cx="${arrow.start.x}" cy="${arrow.start.y}" r="5.5"></circle>
+      </svg>
+    `;
+
+    sourceVisuals
+      .sort((left, right) => left.index - right.index)
+      .forEach(({ clone, index, rect }) => {
+        const wrapper = document.createElement("div");
+        wrapper.className = "move-transition-source-card";
+        wrapper.style.left = `${rect.left - originX}px`;
+        wrapper.style.top = `${rect.top - originY}px`;
+        wrapper.style.width = `${rect.width}px`;
+        wrapper.style.height = `${rect.height}px`;
+        wrapper.style.zIndex = String(index + 2);
+        wrapper.style.setProperty("--card-width", `${rect.width}px`);
+        wrapper.append(clone);
+        layer.append(wrapper);
+      });
+
+    this.board.append(layer);
+    this.transitionLayer = layer;
+  }
+
   private async togglePlayback(): Promise<void> {
     if (this.isPlaying) {
       this.stopPlayback();
+      this.renderPausedTransition(this.stepIndex);
       this.setStatus("idle", "Playback paused");
       return;
     }
@@ -1552,6 +1719,7 @@ export class FreeCellApp {
     }
 
     this.isPlaying = true;
+    this.clearTransitionOverlay();
     const generation = ++this.playbackGeneration;
     this.setStatus("working", "Animating solution…");
     this.updateControls();
@@ -1563,6 +1731,7 @@ export class FreeCellApp {
     while (this.isPlaying && generation === this.playbackGeneration) {
       if (this.stepIndex >= this.steps.length) {
         this.stopPlayback();
+        this.renderPausedTransition(this.stepIndex);
         this.setStatus("success", "Solution complete");
         break;
       }
@@ -1586,6 +1755,7 @@ export class FreeCellApp {
   }
 
   private stopPlayback(): void {
+    this.clearTransitionOverlay();
     this.clearMovingCardAnimation();
     this.setPlaybackHighlightStep(null);
     this.isPlaying = false;
@@ -1615,23 +1785,12 @@ export class FreeCellApp {
     if (this.stepIndex === 0) {
       return;
     }
-    this.stopPlayback();
-    this.stepIndex -= 1;
-    this.currentState = this.initialState.clone();
-    for (let index = 0; index < this.stepIndex; index += 1) {
-      applyMove(this.currentState, this.steps[index].move);
-    }
-    this.renderBoard();
-    this.updateCaption();
-    this.updatePositionMeta();
-    this.updateStepSelection();
-    this.updateControls();
+    await this.jumpToStep(this.stepIndex - 1);
   }
 
   private async nextStep(): Promise<void> {
-    this.stopPlayback();
     if (this.stepIndex < this.steps.length) {
-      await this.advanceToStep(this.stepIndex + 1, true);
+      await this.jumpToStep(this.stepIndex + 1);
     }
   }
 
@@ -1651,6 +1810,9 @@ export class FreeCellApp {
       this.updatePositionMeta();
       this.updateStepSelection();
       this.updateControls();
+      if (!this.isPlaying) {
+        this.renderPausedTransition(this.stepIndex);
+      }
     }
   }
 
@@ -1834,6 +1996,7 @@ export class FreeCellApp {
     preserveMovingCardAnimation = false,
     hiddenCardCodes: ReadonlySet<string> = new Set(),
   ): void {
+    this.clearTransitionOverlay();
     if (!preserveMovingCardAnimation) {
       this.clearMovingCardAnimation();
     }
@@ -2147,6 +2310,7 @@ export class FreeCellApp {
     this.updatePositionMeta();
     this.updateStepSelection();
     this.updateControls();
+    this.renderPausedTransition(clamped);
   }
 
   private updateStepSelection(): void {
@@ -2673,6 +2837,19 @@ function formatDuration(milliseconds: number): string {
     return `${Math.round(milliseconds)} ms`;
   }
   return `${(milliseconds / 1_000).toFixed(1)} s`;
+}
+
+function toLocalRect(
+  rect: CardAnimationRect,
+  originX: number,
+  originY: number,
+): CardAnimationRect {
+  return {
+    left: rect.left - originX,
+    top: rect.top - originY,
+    width: rect.width,
+    height: rect.height,
+  };
 }
 
 async function copyTextToClipboard(text: string): Promise<void> {
