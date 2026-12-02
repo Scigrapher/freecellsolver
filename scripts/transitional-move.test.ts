@@ -41,10 +41,10 @@ describe("paused solution move transition", () => {
     expect(app).toContain("transitionArrowGeometry(localSource, localDestination)");
     expect(app).toContain('class="move-transition-arrow"');
     expect(app).toContain('marker-end="url(#move-transition-arrowhead)"');
-    expect(app).toContain('<path class="move-transition-arrow-shaft"');
-    expect(app).toContain('d="${arrow.shaftPath}"');
-    expect(app).toContain('<path class="move-transition-arrow-marker"');
+    expect(app).toContain('<path class="move-transition-arrow-outline"');
     expect(app).toContain('d="${arrow.path}"');
+    expect(app).toContain('<path class="move-transition-arrow-shaft"');
+    expect(app).toContain('<path class="move-transition-arrow-marker"');
     expect(app).not.toContain('class="move-transition-arrow-origin"');
     expect(app).not.toContain("move-transition-arrow-halo");
     expect(app).not.toContain("move-transition-arrow-line");
@@ -95,10 +95,13 @@ describe("paused solution move transition", () => {
       /\.move-transition-arrow\s*\{[^}]*z-index:\s*100;/,
     );
     expect(styles).toMatch(
-      /\.move-transition-arrow-shaft\s*\{[^}]*fill:\s*#ffd84d;[^}]*stroke:\s*#201d15;[^}]*stroke-width:\s*2\.8;/,
+      /\.move-transition-arrow-outline,\s*\.move-transition-arrow-shaft\s*\{[^}]*fill:\s*none;[^}]*stroke-linecap:\s*round;[^}]*stroke-linejoin:\s*round;/,
     );
     expect(styles).toMatch(
-      /\.move-transition-arrow-shaft\s*\{[^}]*stroke-linecap:\s*round;[^}]*drop-shadow/,
+      /\.move-transition-arrow-outline\s*\{[^}]*stroke:\s*#201d15;[^}]*stroke-width:\s*9;/,
+    );
+    expect(styles).toMatch(
+      /\.move-transition-arrow-shaft\s*\{[^}]*stroke:\s*#ffd84d;[^}]*stroke-width:\s*5\.5;[^}]*drop-shadow/,
     );
     expect(styles).toMatch(
       /\.move-transition-arrow-marker\s*\{[^}]*fill:\s*none;[^}]*stroke:\s*transparent;/,

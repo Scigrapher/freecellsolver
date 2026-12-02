@@ -28,21 +28,15 @@ describe("paused move transition geometry", () => {
     expect(geometry.path).toBe("M 50.00 76.00 Q 195.00 108.00 340.00 236.00");
   });
 
-  it("builds one closed shaft that thickens through the middle", () => {
+  it("uses one uniform curved centerline for both shaft strokes", () => {
     const geometry = transitionArrowGeometry(
       { left: 10, top: 20, width: 80, height: 112 },
       { left: 300, top: 180, width: 80, height: 112 },
     );
 
-    expect(geometry.shaftWidths.middle).toBeGreaterThan(
-      geometry.shaftWidths.start * 1.75,
-    );
-    expect(geometry.shaftWidths.middle).toBeGreaterThan(
-      geometry.shaftWidths.end * 2,
-    );
-    expect(geometry.shaftPath).toMatch(/^M .+ C .+ Z$/);
-    expect(geometry.shaftPath).not.toContain("NaN");
-    expect(geometry.shaftPath).not.toContain("Infinity");
+    expect(geometry.path).toBe("M 50.00 76.00 Q 195.00 108.00 340.00 236.00");
+    expect(geometry.start).toEqual({ x: 50, y: 76 });
+    expect(geometry.end).toEqual({ x: 340, y: 236 });
   });
 
   it("keeps the curve midpoint above the straight chord", () => {
@@ -76,8 +70,6 @@ describe("paused move transition geometry", () => {
 
     expect(geometry.path).not.toContain("NaN");
     expect(geometry.path).not.toContain("Infinity");
-    expect(geometry.shaftPath).not.toContain("NaN");
-    expect(geometry.shaftPath).not.toContain("Infinity");
     expect(Number.isFinite(geometry.start.x)).toBe(true);
     expect(Number.isFinite(geometry.end.y)).toBe(true);
   });
