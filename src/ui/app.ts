@@ -77,6 +77,7 @@ export class FreeCellApp {
   private steps: TimelineStep[] = [];
   private solutionNotation = "";
   private stepIndex = 0;
+  private selectedCompleteEntry = false;
   private isSolving = false;
   private isPlaying = false;
   private solveGeneration = 0;
@@ -1397,6 +1398,7 @@ export class FreeCellApp {
       this.solutionNotation = formatStandardNotation(moves);
       this.steps = buildTimeline(this.initialState, moves);
       this.stepIndex = 0;
+      this.selectedCompleteEntry = false;
       this.currentState = this.initialState.clone();
       this.renderBoard();
       this.renderSteps();
@@ -1504,6 +1506,7 @@ export class FreeCellApp {
     this.steps = [];
     this.solutionNotation = "";
     this.stepIndex = 0;
+    this.selectedCompleteEntry = false;
     this.linkedHoverStep = null;
     this.linkedFocusStep = null;
     this.playbackHighlightStep = null;
@@ -1600,6 +1603,7 @@ export class FreeCellApp {
     this.clearTransitionOverlay();
     if (
       this.isPlaying ||
+      this.selectedCompleteEntry ||
       this.steps.length === 0 ||
       selectedStep <= 0 ||
       selectedStep > this.steps.length
@@ -1743,6 +1747,7 @@ export class FreeCellApp {
       this.resetPlayback();
     }
 
+    this.selectedCompleteEntry = false;
     this.isPlaying = true;
     this.clearTransitionOverlay();
     const generation = ++this.playbackGeneration;
@@ -1756,7 +1761,7 @@ export class FreeCellApp {
     while (this.isPlaying && generation === this.playbackGeneration) {
       if (this.stepIndex >= this.steps.length) {
         this.stopPlayback();
-        this.renderPausedTransition(this.stepIndex);
+        this.showCompleteSelection();
         this.setStatus("success", "Solution complete");
         break;
       }
@@ -1813,6 +1818,7 @@ export class FreeCellApp {
     this.stepIndex = 0;
     this.setLinkedHoverStep(null);
     this.setLinkedFocusStep(null);
+    this.selectedCompleteEntry = false;
     this.currentState = this.initialState.clone();
     if (render) {
       this.renderBoard();
@@ -2300,6 +2306,18 @@ export class FreeCellApp {
         </button>
       </li>
     `;
+    const completeStep = `
+      <li class="step-item step-item-complete" data-step="${this.steps.length}">
+        <button type="button" aria-label="Complete">
+          <span class="step-number">52</span>
+          <span class="step-copy">
+            <span class="step-short">Complete</span>
+            <span class="step-description">All cards in foundations</span>
+          </span>
+          <span class="step-cards"></span>
+        </button>
+      </li>
+    `;
     this.stepsList.innerHTML =
       initialStep +
       this.steps
@@ -2319,12 +2337,17 @@ export class FreeCellApp {
           </li>
         `,
         )
-        .join("");
+        .join("") +
+      completeStep;
     this.stepsList.querySelectorAll<HTMLButtonElement>("li > button").forEach((button) => {
       button.addEventListener("click", () => {
         const item = button.closest<HTMLElement>("[data-step]");
         const targeted = Number(item?.dataset.step ?? 0);
-        void this.jumpToStep(targeted);
+        if (item?.classList.contains("step-item-complete")) {
+          void this.jumpToComplete();
+        } else {
+          void this.jumpToStep(targeted);
+        }
       });
     });
     this.updateStepSelection();
@@ -2348,6 +2371,9 @@ export class FreeCellApp {
     if (scope !== "notation") {
       const item = target.closest<HTMLElement>("[data-step]");
       if (item && this.stepsList.contains(item)) {
+        if (item.classList.contains("step-item-complete")) {
+          return null;
+        }
         const step = Number(item.dataset.step);
         return Number.isInteger(step) && step >= 0 ? step : null;
       }
@@ -2430,6 +2456,7 @@ export class FreeCellApp {
   private async jumpToStep(target: number): Promise<void> {
     this.stopPlayback();
     const clamped = Math.max(0, Math.min(this.steps.length, target));
+    this.selectedCompleteEntry = false;
     if (clamped === 0) {
       this.setLinkedHoverStep(null);
       this.setLinkedFocusStep(null);
@@ -2447,13 +2474,49 @@ export class FreeCellApp {
     this.renderPausedTransition(clamped);
   }
 
+  private async jumpToComplete(): Promise<void> {
+    this.stopPlayback();
+    this.showCompleteSelection();
+    this.setStatus("success", "Solution complete");
+  }
+
+  private showCompleteSelection(): void {
+    if (this.steps.length === 0) {
+      return;
+    }
+    this.clearTransitionOverlay();
+    this.stepIndex = this.steps.length;
+    this.selectedCompleteEntry = true;
+    this.setLinkedHoverStep(null);
+    this.setLinkedFocusStep(null);
+    this.currentState = this.initialState.clone();
+    for (const step of this.steps) {
+      applyMove(this.currentState, step.move);
+    }
+    this.renderBoard();
+    this.updateCaption();
+    this.updatePositionMeta();
+    this.updateStepSelection();
+    this.updateControls();
+  }
+
   private updateStepSelection(): void {
     let activeStep: HTMLElement | null = null;
     this.stepsList.querySelectorAll<HTMLElement>("[data-step]").forEach((element) => {
       const step = Number(element.dataset.step);
       element.classList.toggle("is-active", step === this.stepIndex);
       element.classList.toggle("is-complete", step < this.stepIndex);
-      if (step === this.stepIndex) {
+      const completeEntry = element.classList.contains("step-item-complete");
+      if (completeEntry) {
+        element.classList.toggle(
+          "is-active",
+          this.selectedCompleteEntry && step === this.steps.length,
+        );
+        element.classList.toggle("is-complete", this.selectedCompleteEntry);
+      } else if (this.selectedCompleteEntry) {
+        element.classList.remove("is-active");
+      }
+      if (element.classList.contains("is-active")) {
         activeStep = element;
       }
     });
@@ -2475,6 +2538,14 @@ export class FreeCellApp {
   }
 
   private updateCaption(): void {
+    if (this.selectedCompleteEntry) {
+      this.caption.dataset.visible = "true";
+      this.caption.innerHTML = `
+        <span class="caption-step">Complete</span>
+        <strong>All 52 cards are in the foundations</strong>
+      `;
+      return;
+    }
     if (this.stepIndex === 0 || this.steps.length === 0) {
       this.caption.dataset.visible = "false";
       this.caption.innerHTML = "";
