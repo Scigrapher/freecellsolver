@@ -18,6 +18,20 @@ import {
   type SourceProfileMatch,
 } from "./image-source-profiles";
 import {
+  classifyCardCorners,
+  type CardClassifierPrediction,
+} from "./card-classifier-model";
+import {
+  CARD_MODEL_SUIT_LABELS,
+  candidateTopK,
+  cardModelCornerRect,
+  isRedSuit,
+} from "../recognition/card-model-geometry";
+import {
+  constrainSuitScoresToColor,
+  fuseCandidateScores,
+} from "../recognition/card-model-scoring";
+import {
   classifyOcrTopCells,
   countOcrTableauRows,
   estimateOcrPairStackStep,
@@ -4578,61 +4592,235 @@ async function recognizeTableauCards(
   const guesses: CardGuess[] = [];
   const total = geometry.tableauCounts.reduce((sum, count) => sum + count, 0);
   let recognized = 0;
-  await session.worker.setParameters({
-    tessedit_pageseg_mode: PSM.RAW_LINE,
-    tessedit_char_whitelist: RANK_WHITELIST,
-  });
-
-  for (let columnIndex = 0; columnIndex < geometry.columns.length; columnIndex += 1) {
+  const crops: Array<{
+    columnIndex: number;
+    cardIndex: number;
+    cropRect: RecognitionRect;
+    cornerRect: RecognitionRect;
+  }> = [];
+  for (
+    let columnIndex = 0;
+    columnIndex < geometry.columns.length;
+    columnIndex += 1
+  ) {
     const column = geometry.columns[columnIndex];
-    for (let cardIndex = 0; cardIndex < geometry.tableauCounts[columnIndex]; cardIndex += 1) {
+    for (
+      let cardIndex = 0;
+      cardIndex < geometry.tableauCounts[columnIndex];
+      cardIndex += 1
+    ) {
       const cropRect = sourceRectForCard(
         session,
         column,
         cardIndex,
         geometry,
       );
-      const rank = await recognizeRankCrop(session, cropRect, false);
-      const suit = classifySuit(
-        session,
-        column,
+      const top = geometry.tableauTop + cardIndex * geometry.stackStep;
+      crops.push({
+        columnIndex,
         cardIndex,
-        geometry,
-        rank.rank,
-      );
-      const guess: CardGuess = {
-        rank: rank.rank,
-        suit: suit.suit,
-        confidence: rank.confidence * 0.75 + suit.confidence * 0.25,
-        kind: "tableau",
-        rankScores: rank.scores,
-        suitScores: suit.scores,
-        column: columnIndex,
-        index: cardIndex,
-      };
-      guesses.push(guess);
-      session.diagnostics?.addCrop({
-        id: `tableau-rank-${columnIndex}-${cardIndex}`,
-        kind: "tableau-rank",
-        rect: rank.cropRect ?? cropRect,
-        column: columnIndex,
-        row: cardIndex,
-        prediction: {
-          card: diagnosticCardLabel(guess.rank, guess.suit),
-          rank: guess.rank === null ? null : RANK_LABELS[guess.rank],
-          suit: guess.suit === null ? null : SUITS[guess.suit],
-          confidence: guess.confidence,
-          raw: [rank.raw, suit.raw].filter(Boolean).join("|"),
-          rankScores: guess.rankScores,
-          suitScores: guess.suitScores,
-        },
-      });
-      recognized += rank.rank === null ? 0 : 1;
-      session.progress({
-        label: `Reading tableau cards (${recognized}/${total} ranks)`,
-        progress: 0.3 + (guesses.length / Math.max(1, total)) * 0.55,
+        cropRect,
+        cornerRect: scaleAnalysisRectToSource(
+          session,
+          cardModelCornerRect(
+            column.left,
+            top,
+            geometry.cardWidth,
+            geometry.stackStep,
+          ),
+        ),
       });
     }
+  }
+  session.progress({
+    label: "Classifying visible card corners",
+    progress: 0.29,
+  });
+  let neuralPredictions: CardClassifierPrediction[] | null = null;
+  try {
+    neuralPredictions = await classifyCardCorners(
+      session.source,
+      crops.map((crop) => crop.cornerRect),
+    );
+  } catch (error) {
+    session.diagnostics?.addCrop({
+      id: "onnx-card-classifier",
+      kind: "tableau-rank",
+      rect: crops[0]?.cornerRect ?? { x: 0, y: 0, width: 1, height: 1 },
+      prediction: {
+        card: null,
+        rank: null,
+        suit: null,
+        confidence: 0,
+        raw: error instanceof Error ? error.message : String(error),
+      },
+      notes: ["The local ONNX classifier failed; OCR/template fallback remains active."],
+    });
+  }
+  await session.worker.setParameters({
+    tessedit_pageseg_mode: PSM.RAW_LINE,
+    tessedit_char_whitelist: RANK_WHITELIST,
+  });
+
+  for (let cropIndex = 0; cropIndex < crops.length; cropIndex += 1) {
+    const {
+      columnIndex,
+      cardIndex,
+      cropRect,
+    } = crops[cropIndex];
+    const column = geometry.columns[columnIndex];
+    const rank = await recognizeRankCrop(session, cropRect, false);
+    const suit = classifySuit(
+      session,
+      column,
+      cardIndex,
+      geometry,
+      rank.rank,
+    );
+    let neural = neuralPredictions?.[cropIndex] ?? null;
+    const templateSuitScores = suit.scores ?? [];
+    let templateSuitBest = -1;
+    if (templateSuitScores.length > 0) {
+      templateSuitBest = 0;
+      for (let index = 1; index < templateSuitScores.length; index += 1) {
+        if (templateSuitScores[index] > templateSuitScores[templateSuitBest]) {
+          templateSuitBest = index;
+        }
+      }
+    }
+    const templateSuitTopScore =
+      templateSuitBest >= 0 ? templateSuitScores[templateSuitBest] ?? 0 : 0;
+    if (neural && templateSuitBest >= 0 && templateSuitTopScore >= 0.6) {
+      const color = isRedSuit(templateSuitBest) ? "red" : "black";
+      const constrained = constrainSuitScoresToColor(
+        neural.rawSuitScores,
+        color,
+      );
+      const constrainedTopK = candidateTopK(
+        constrained,
+        CARD_MODEL_SUIT_LABELS,
+        3,
+      );
+      neural = {
+        ...neural,
+        color,
+        suit: constrainedTopK[0].index,
+        suitConfidence: constrainedTopK[0].score,
+        suitScores: constrained,
+        suitTopK: constrainedTopK,
+      };
+    }
+    const rankTemplateScore =
+      rank.rank === null ? 0 : (rank.scores?.[rank.rank] ?? 0);
+    const suitTemplateScore =
+      suit.suit === null ? 0 : (suit.scores?.[suit.suit] ?? 0);
+    const rankTemplateConfident =
+      rank.rank !== null &&
+      rankTemplateScore >= 0.72 &&
+      rank.confidence >= 0.55;
+    const suitTemplateConfident =
+      suit.suit !== null &&
+      suitTemplateScore >= 0.6 &&
+      suit.confidence >= 0.5;
+    const rankScores = fuseCandidateScores(
+      rank.scores,
+      neural?.rankScores,
+      rankTemplateConfident ? 0.08 : 0.9,
+      RANK_LABELS.length,
+    );
+    const suitScores = fuseCandidateScores(
+      suit.scores,
+      neural?.suitScores,
+      suitTemplateConfident ? 0.08 : 0.9,
+      SUITS.length,
+    );
+    const neuralRank = neural?.rank ?? null;
+    const neuralSuit = neural?.suit ?? null;
+    const bestRank = rankScores.reduce(
+      (best, score, index) => (score > rankScores[best] ? index : best),
+      0,
+    );
+    const bestSuit = suitScores.reduce(
+      (best, score, index) => (score > suitScores[best] ? index : best),
+      0,
+    );
+    const fusedRank = rankTemplateConfident
+      ? rank.rank
+      : neuralRank ?? rank.rank ?? bestRank;
+    const templateRankDisagreesWithNeural =
+      rank.rank !== null &&
+      neuralRank !== null &&
+      rank.rank !== neuralRank;
+    const allowNeuralSuitOverride =
+      templateSuitTopScore < 0.9 ||
+      templateRankDisagreesWithNeural ||
+      rank.rank === null;
+    const fusedSuit = suitTemplateConfident && neural
+      ? (neuralSuit !== null &&
+          neural.suitConfidence >= 0.75 &&
+          allowNeuralSuitOverride)
+        ? neuralSuit
+        : suit.suit
+      : neuralSuit ?? suit.suit ?? bestSuit;
+    const guess: CardGuess = {
+      rank: fusedRank,
+      suit: fusedSuit,
+      confidence: neural
+        ? rankTemplateConfident && suitTemplateConfident
+          ? (rank.confidence + suit.confidence) / 2
+          : Math.max(
+              rankTemplateConfident
+                ? rank.confidence
+                : neural.rankConfidence,
+              suitTemplateConfident
+                ? suit.confidence
+                : neural.suitConfidence,
+            )
+        : rank.confidence * 0.75 + suit.confidence * 0.25,
+      kind: "tableau",
+      rankScores,
+      suitScores,
+      column: columnIndex,
+      index: cardIndex,
+    };
+    guesses.push(guess);
+    session.diagnostics?.addCrop({
+      id: `tableau-rank-${columnIndex}-${cardIndex}`,
+      kind: "tableau-rank",
+      rect: rank.cropRect ?? cropRect,
+      column: columnIndex,
+      row: cardIndex,
+      prediction: {
+        card: diagnosticCardLabel(guess.rank, guess.suit),
+        rank: guess.rank === null ? null : RANK_LABELS[guess.rank],
+        suit: guess.suit === null ? null : SUITS[guess.suit],
+        confidence: guess.confidence,
+        raw: [
+          rank.raw,
+          suit.raw,
+          neural
+            ? `onnx:${neural.modelVersion}:${neural.executionProvider}:${neural.rankTopK.map((candidate) => `${candidate.label}=${candidate.score.toFixed(3)}`).join(",")}|${neural.suitTopK.map((candidate) => `${candidate.label}=${candidate.score.toFixed(3)}`).join(",")}`
+            : "",
+        ]
+          .filter(Boolean)
+          .join("|"),
+        rankScores: guess.rankScores,
+        suitScores: guess.suitScores,
+      },
+      notes: neural
+        ? [
+            `ONNX color constraint: ${neural.color}.`,
+            `ONNX corner crop: ${crops[cropIndex].cornerRect.x.toFixed(1)},${crops[cropIndex].cornerRect.y.toFixed(1)},${crops[cropIndex].cornerRect.width.toFixed(1)},${crops[cropIndex].cornerRect.height.toFixed(1)}.`,
+            `Rank candidates: ${neural.rankTopK.map((candidate) => candidate.label).join(", ")}.`,
+            `Suit candidates: ${neural.suitTopK.map((candidate) => candidate.label).join(", ")}.`,
+          ]
+        : ["ONNX classifier unavailable; template and OCR fallback used."],
+    });
+    recognized += guess.rank === null ? 0 : 1;
+    session.progress({
+      label: `Reading tableau cards (${recognized}/${total} ranks)`,
+      progress: 0.3 + (guesses.length / Math.max(1, total)) * 0.55,
+    });
   }
   return guesses;
 }

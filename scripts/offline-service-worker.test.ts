@@ -124,6 +124,10 @@ describe("offline service worker generation", () => {
           fileName: "assets/search.worker-abc123.js",
           content: "worker bundle",
         },
+        {
+          fileName: "assets/ort-wasm-simd-threaded.jsep-abc123.wasm",
+          content: "onnx runtime wasm",
+        },
         { fileName: "assets/index-app.js.map", content: "source map" },
       ],
       [
@@ -133,11 +137,28 @@ describe("offline service worker generation", () => {
           fileName: "recognition/corpus/images/example.jpg",
           content: "benchmark image",
         },
+        {
+          fileName: "models/freecell-card-classifier-v1.onnx",
+          content: "model",
+        },
+        {
+          fileName: "models/freecell-card-classifier-v1.json",
+          content: "manifest",
+        },
       ],
     );
 
     expect(source).toContain('"./assets/index-app.js"');
     expect(source).toContain('"./assets/search.worker-abc123.js"');
+    expect(source).toContain(
+      '"./assets/ort-wasm-simd-threaded.jsep-abc123.wasm"',
+    );
+    expect(source).toContain(
+      '"./models/freecell-card-classifier-v1.onnx"',
+    );
+    expect(source).toContain(
+      '"./models/freecell-card-classifier-v1.json"',
+    );
     expect(source).toContain('"./manifest.webmanifest"');
     expect(source).not.toContain("index-app.js.map");
     expect(source).not.toContain("tesseract/core/runtime.js");

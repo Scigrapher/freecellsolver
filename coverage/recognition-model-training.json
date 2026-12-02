@@ -1,0 +1,128 @@
+{
+  "manifest": {
+    "schemaVersion": "freecell-card-classifier/v1",
+    "version": "freecell-card-classifier-v1",
+    "model": "freecell-card-classifier-v1.onnx",
+    "sha256": "2fb32a69cd0222210af2f5055b66bb908de416af0c59b8480f9ed3e21c671972",
+    "bytes": 352172,
+    "input": {
+      "name": "card_corners",
+      "width": 24,
+      "height": 24,
+      "channels": 3,
+      "layout": "NCHW",
+      "normalization": "theme-normalized ink/red-chroma/saturation"
+    },
+    "outputs": {
+      "rank": {
+        "name": "rank_scores",
+        "labels": [
+          "A",
+          "2",
+          "3",
+          "4",
+          "5",
+          "6",
+          "7",
+          "8",
+          "9",
+          "10",
+          "J",
+          "Q",
+          "K"
+        ]
+      },
+      "suit": {
+        "name": "suit_scores",
+        "labels": [
+          "C",
+          "D",
+          "H",
+          "S"
+        ]
+      }
+    },
+    "runtime": {
+      "package": "onnxruntime-web",
+      "version": "1.31.1",
+      "executionProviders": [
+        "webgpu",
+        "wasm"
+      ],
+      "wasmArtifact": "ort-wasm-simd-threaded.jsep.wasm"
+    },
+    "training": {
+      "generator": "scripts/train-card-classifier.ts",
+      "nodeOnly": true,
+      "baseCards": 312,
+      "syntheticSamples": 1456,
+      "augmentedTrainingSamples": 6760,
+      "validationCards": 312,
+      "augmentation": "scale, translation, blur, brightness, contrast, gamma, clipping and noise",
+      "validation": {
+        "rank": 0.9935897435897436,
+        "suit": 1,
+        "joint": 0.9935897435897436,
+        "decisiveJoint": 0.9935897435897436
+      },
+      "corpusFit": {
+        "rank": 0.9935897435897436,
+        "suit": 1,
+        "joint": 0.9935897435897436,
+        "decisiveJoint": 0.9935897435897436
+      }
+    },
+    "architecture": {
+      "kind": "cnn",
+      "convolutionLayers": [
+        {
+          "filters": 12,
+          "kernel": [
+            3,
+            3
+          ],
+          "activation": "relu"
+        },
+        {
+          "filters": 24,
+          "kernel": [
+            3,
+            3
+          ],
+          "activation": "relu"
+        }
+      ],
+      "denseHiddenUnits": 96,
+      "heads": {
+        "rank": 13,
+        "suit": 4
+      }
+    }
+  },
+  "entries": [
+    {
+      "id": "microsoft-desktop-light-4885659",
+      "baseCards": 52
+    },
+    {
+      "id": "microsoft-desktop-dark-4885659",
+      "baseCards": 52
+    },
+    {
+      "id": "microsoft-ios-portrait-8446073",
+      "baseCards": 52
+    },
+    {
+      "id": "microsoft-ios-landscape-8446073",
+      "baseCards": 52
+    },
+    {
+      "id": "solitaired-opening",
+      "baseCards": 52
+    },
+    {
+      "id": "freecell-game-opening",
+      "baseCards": 52
+    }
+  ]
+}

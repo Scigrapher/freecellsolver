@@ -199,6 +199,11 @@ function offlineServiceWorker(): Plugin {
 
 export default defineConfig({
   base: "./",
+  resolve: {
+    // Use onnxruntime-web's external-WASM entry so Vite emits only the
+    // pinned JSEP runtime that the app explicitly configures and precaches.
+    conditions: ["onnxruntime-web-use-extern-wasm"],
+  },
   worker: {
     format: "es",
   },

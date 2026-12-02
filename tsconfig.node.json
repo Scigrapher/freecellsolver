@@ -14,7 +14,12 @@
   "include": [
     "vite.config.ts",
     "scripts/**/*.ts",
+    "src/recognition/card-model-geometry.ts",
+    "src/recognition/card-model-features.ts",
+    "src/recognition/card-model-scoring.ts",
     "src/recognition/corpus.ts",
+    "src/ui/rank-templates.ts",
+    "src/ui/suit-templates.ts",
     "src/solver/benchmark.ts",
     "src/solver/cards.ts",
     "src/solver/moves.ts",

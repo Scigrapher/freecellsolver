@@ -248,10 +248,12 @@ and never uploaded. The recognizer:
 3. Reads the Microsoft game/deal number when it is present.
 4. Reconstructs the exact opening layout for a recognized Microsoft deal.
 5. For screenshots that do not show a deal number, reads card ranks and suits
-   from original-resolution source crops with local Tesseract OCR plus small
-   glyph templates learned from the representative Microsoft, Solitaired, and
-   Freecell.game card themes. Weak corner crops are locally translated and
-   rescaled to the detected glyph bounds before classification.
+   from original-resolution source crops. A bundled dual-head convolutional
+   ONNX classifier scores ranks and suits from theme-normalized corner images;
+   local Tesseract OCR and the existing glyph templates remain as fallbacks.
+   The classifier prefers WebGPU and falls back to the bundled WASM runtime
+   when WebGPU is unavailable. Weak corner crops are locally translated and
+   rescaled to the detected glyph bounds before fallback classification.
 6. Uses the one-of-each-card rule in a FreeCell deck to correct ambiguous rank
    labels, then opens the detected position in the editor for review.
 7. If only part of the layout is readable, opens the position editor with every
@@ -262,6 +264,18 @@ and never uploaded. The recognizer:
 OCR worker, core, and English language assets are served from
 `public/tesseract/`. No image or recognition request goes to an external
 service.
+
+The card classifier model is generated entirely with Node/TypeScript from the
+checked-in recognition corpus, theme glyph templates, and deterministic
+scale/blur/contrast/dark-light/clipping/overlap augmentation:
+
+```powershell
+npm run train:recognition
+```
+
+The generated model and manifest are stored in `public/models/`. The current
+model is under 1 MB and the total model-asset budget is tested to stay below
+10 MB.
 
 ### Recognition benchmark and diagnostics
 
@@ -283,6 +297,9 @@ the browser/runtime path directly:
   runs every corpus entry, and writes
   `coverage/recognition-baseline.json` plus
   `coverage/recognition-baseline.md`.
+- `coverage/recognition-model-training.json` records the deterministic Node
+  training run, model checksum, architecture, augmentation, and corpus-fit
+  metrics.
 
 The report scores exact-board/card-placement accuracy, rank and suit
 confusion, tableau-count accuracy, source-profile detection, complete
@@ -300,6 +317,8 @@ threads. On the first online visit, `service-worker.js` precaches:
 
 - the HTML, CSS, JavaScript, and local font files
 - the Web Worker used by the solver
+- the ONNX card-classifier model and manifest
+- the pinned ONNX Runtime WebGPU/WASM client and JSEP WASM binary
 - the manifest and icon
 
 After that install completes, the app and solver can be reloaded and used with

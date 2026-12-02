@@ -1,8 +1,8 @@
 # Recognition baseline
 
-- Generated: 2026-12-02T17:39:29.923Z
-- Git revision: `20d5f3171843ae47874a1e518dca77875c332e78`
-- Branch: `task/recognition-phase1-localization`
+- Generated: 2026-12-02T19:01:22.036Z
+- Git revision: `0e125f1ffb540ac3aa3c2653a899fb7621255246`
+- Branch: `task/recognition-phase2-onnx-classifier`
 - Corpus schema: `freecell-recognition-corpus/v1`
 - Browser: Microsoft Edge
 
@@ -10,29 +10,29 @@
 
 | Metric | Result |
 |---|---:|
-| Exact boards | 4 / 6 (66.7%) |
-| Card placement accuracy | 98.4% |
-| Rank accuracy | 99.7% |
-| Suit accuracy | 99.3% |
+| Exact boards | 6 / 6 (100.0%) |
+| Card placement accuracy | 100.0% |
+| Rank accuracy | 100.0% |
+| Suit accuracy | 100.0% |
 | Tableau-count exactness | 83.3% |
 | Tableau-count MAE | 0.02 cards |
 | Source-profile accuracy | 100.0% |
-| Complete recognition | 66.7% |
-| Entries with warnings | 2 / 6 |
-| Mean runtime | 2,133 ms |
-| Median runtime | 999 ms |
-| P95 runtime | 4,388 ms |
+| Complete recognition | 100.0% |
+| Entries with warnings | 0 / 6 |
+| Mean runtime | 2,169 ms |
+| Median runtime | 946 ms |
+| P95 runtime | 4,831 ms |
 
 ## Per image
 
 | Entry | Exact | Cards | Rank | Suit | Tableau counts | Profile | Complete | Confidence | Runtime |
 |---|---:|---:|---:|---:|---:|---|---:|---:|---:|
-| microsoft-desktop-light-4885659 | yes | 52/52 (100.0%) | 100.0% | 100.0% | exact | correct | yes | 98.0% | 999 ms |
-| microsoft-desktop-dark-4885659 | yes | 52/52 (100.0%) | 100.0% | 100.0% | exact | correct | yes | 98.0% | 767 ms |
-| microsoft-ios-portrait-8446073 | yes | 52/52 (100.0%) | 100.0% | 100.0% | exact | correct | yes | 75.4% | 4,388 ms |
-| microsoft-ios-landscape-8446073 | yes | 52/52 (100.0%) | 100.0% | 100.0% | 8·7·7·7·6·6·6·6 | correct | yes | 98.0% | 864 ms |
-| solitaired-opening | no | 49/52 (94.2%) | 98.0% | 96.1% | exact | correct | no | 90.0% | 3,461 ms |
-| freecell-game-opening | no | 50/52 (96.2%) | 100.0% | 100.0% | exact | correct | no | 89.5% | 2,319 ms |
+| microsoft-desktop-light-4885659 | yes | 52/52 (100.0%) | 100.0% | 100.0% | exact | correct | yes | 98.0% | 946 ms |
+| microsoft-desktop-dark-4885659 | yes | 52/52 (100.0%) | 100.0% | 100.0% | exact | correct | yes | 98.0% | 677 ms |
+| microsoft-ios-portrait-8446073 | yes | 52/52 (100.0%) | 100.0% | 100.0% | exact | correct | yes | 81.0% | 4,831 ms |
+| microsoft-ios-landscape-8446073 | yes | 52/52 (100.0%) | 100.0% | 100.0% | 8·7·7·7·6·6·6·6 | correct | yes | 98.0% | 755 ms |
+| solitaired-opening | yes | 52/52 (100.0%) | 100.0% | 100.0% | exact | correct | yes | 90.0% | 3,481 ms |
+| freecell-game-opening | yes | 52/52 (100.0%) | 100.0% | 100.0% | exact | correct | yes | 89.2% | 2,325 ms |
 
 ## Notes
 
