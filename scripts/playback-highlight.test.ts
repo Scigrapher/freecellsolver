@@ -7,7 +7,7 @@ const styles = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8
 describe("solution playback highlighting", () => {
   it("highlights the move being played in both the list and visible notation", () => {
     expect(app).toMatch(
-      /this\.setPlaybackHighlightStep\(this\.stepIndex \+ 1\);[\s\S]*?await this\.advanceToStep\(this\.stepIndex \+ 1, true, playbackSpeed\)/,
+      /this\.setPlaybackHighlightStep\(this\.stepIndex \+ 1\);[\s\S]*?const advancing = this\.advanceToStep\([\s\S]*?this\.stepIndex \+ 1,[\s\S]*?true,[\s\S]*?playbackSpeed,[\s\S]*?\);/,
     );
     expect(app).toMatch(
       /private updatePlaybackStepHighlight\(\): void \{[\s\S]*?\[data-step="\$\{step\}"\][\s\S]*?if \(!this\.notationContent\.hidden\)[\s\S]*?\[data-notation-step="\$\{step\}"\]/,

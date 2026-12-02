@@ -85,6 +85,7 @@ export class FreeCellApp {
   private movingCardLayer: HTMLElement | null = null;
   private movingCardAnimations: Animation[] = [];
   private movingCardTargets = new Set<HTMLElement>();
+  private activePlaybackAdvance: Promise<void> | null = null;
   private transitionLayer: HTMLElement | null = null;
   private transitionResizeFrame = 0;
   private editorState: PositionSnapshot | null = null;
@@ -1732,7 +1733,19 @@ export class FreeCellApp {
         foundationFinishStart,
         this.stepIndex,
       );
-      await this.advanceToStep(this.stepIndex + 1, true, playbackSpeed);
+      const advancing = this.advanceToStep(
+        this.stepIndex + 1,
+        true,
+        playbackSpeed,
+      );
+      this.activePlaybackAdvance = advancing;
+      try {
+        await advancing;
+      } finally {
+        if (this.activePlaybackAdvance === advancing) {
+          this.activePlaybackAdvance = null;
+        }
+      }
       if (!this.isPlaying || generation !== this.playbackGeneration) {
         break;
       }
@@ -1773,6 +1786,30 @@ export class FreeCellApp {
   }
 
   private async previousStep(): Promise<void> {
+    if (this.isPlaying) {
+      await this.pausePlaybackForManualStep();
+      if (this.stepIndex === 0) {
+        return;
+      }
+
+      const targetIndex = this.stepIndex - 1;
+      const step = this.steps[targetIndex];
+      const targetState = GameState.fromSnapshot(
+        step.before,
+        this.currentState.hashBits,
+      );
+      const advanced = await this.animateCardsToState(
+        step.cards,
+        targetState,
+        true,
+        this.speed,
+      );
+      if (advanced) {
+        this.commitManualStep(targetIndex);
+      }
+      return;
+    }
+
     if (this.stepIndex === 0) {
       return;
     }
@@ -1780,9 +1817,38 @@ export class FreeCellApp {
   }
 
   private async nextStep(): Promise<void> {
+    if (this.isPlaying) {
+      await this.pausePlaybackForManualStep();
+      if (this.stepIndex < this.steps.length) {
+        await this.advanceToStep(
+          this.stepIndex + 1,
+          true,
+          this.speed,
+        );
+      }
+      return;
+    }
+
     if (this.stepIndex < this.steps.length) {
       await this.jumpToStep(this.stepIndex + 1);
     }
+  }
+
+  private async pausePlaybackForManualStep(): Promise<void> {
+    const activeAdvance = this.activePlaybackAdvance;
+    this.stopPlayback();
+    if (activeAdvance) {
+      await activeAdvance;
+    }
+  }
+
+  private commitManualStep(stepIndex: number): void {
+    this.stepIndex = stepIndex;
+    this.updateCaption();
+    this.updatePositionMeta();
+    this.updateStepSelection();
+    this.updateControls();
+    this.renderPausedTransition(stepIndex);
   }
 
   private async advanceToStep(
@@ -1812,9 +1878,25 @@ export class FreeCellApp {
     animate: boolean,
     playbackSpeed = this.speed,
   ): Promise<boolean> {
+    const destinationState = this.currentState.clone();
+    applyMove(destinationState, step.move);
+    return this.animateCardsToState(
+      step.cards,
+      destinationState,
+      animate,
+      playbackSpeed,
+    );
+  }
+
+  private async animateCardsToState(
+    cards: readonly string[],
+    destinationState: GameState,
+    animate: boolean,
+    playbackSpeed = this.speed,
+  ): Promise<boolean> {
     this.clearMovingCardAnimation();
     const sourceElements = animate
-      ? this.findCardElements(step.cards)
+      ? this.findCardElements(cards)
       : new Map<string, HTMLElement>();
 
     if (
@@ -1822,7 +1904,7 @@ export class FreeCellApp {
       sourceElements.size === 0 ||
       typeof Element.prototype.animate !== "function"
     ) {
-      applyMove(this.currentState, step.move);
+      this.currentState = destinationState;
       this.renderBoard();
       return true;
     }
@@ -1869,7 +1951,7 @@ export class FreeCellApp {
 
     if (movingCards.length === 0) {
       this.clearMovingCardAnimation();
-      applyMove(this.currentState, step.move);
+      this.currentState = destinationState;
       this.renderBoard();
       return true;
     }
@@ -1896,7 +1978,7 @@ export class FreeCellApp {
     // after renderBoard could let the browser paint them at their destination
     // for one frame before the overlay animation starts.
     const movingCardCodes = new Set(sourceElements.keys());
-    applyMove(this.currentState, step.move);
+    this.currentState = destinationState;
     this.renderBoard(true, movingCardCodes);
 
     const animations: Promise<Animation>[] = [];
