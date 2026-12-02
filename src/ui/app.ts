@@ -54,6 +54,7 @@ import {
   cloneEditorPosition,
   editorPositionFromSnapshot,
   moveEditorCard,
+  moveEditorCardToColumnTop,
   validateEditorPosition,
   type EditorCardSource,
   type EditorCardTarget,
@@ -113,6 +114,8 @@ export class FreeCellApp {
   private editorReviewNotice: string | null = null;
   private editorDragSource: EditorCardSource | null = null;
   private editorDraggedCard: Card | null = null;
+  private editorSelectedColumn: number | null = null;
+  private editorDragSuppressClickUntil = 0;
   private importedRecognition: ImageRecognitionResult | null = null;
   private importPreviewUrl: string | null = null;
   private isImportingImage = false;
@@ -354,7 +357,9 @@ export class FreeCellApp {
           <p class="editor-intro">
             Drag one card at a time between tableau columns, free cells, and the
             foundation staging area. Drop onto a tableau card to insert there, or drag
-            foundation cards back into play to build the position you want.
+            foundation cards back into play to build the position you want. For faster
+            entry, click a tableau column to choose a stacking target, then click any
+            card to move it to the top of that column.
           </p>
           <div class="editor-review-notice" id="editor-review-notice" role="status"
             aria-live="polite" hidden></div>
@@ -372,6 +377,8 @@ export class FreeCellApp {
 
           <div class="editor-section">
             <h3>Tableau columns</h3>
+            <p class="editor-click-help" id="editor-click-help" role="status"
+              aria-live="polite"></p>
             <div class="column-editor" id="column-editor"></div>
           </div>
 
@@ -840,6 +847,9 @@ export class FreeCellApp {
     this.editorDialog.addEventListener("dragover", (event) =>
       this.allowEditorDrop(event),
     );
+    this.editorDialog.addEventListener("click", (event) =>
+      this.handleEditorClick(event),
+    );
     this.editorDialog.addEventListener("dragleave", (event) =>
       this.clearEditorDropTarget(event),
     );
@@ -849,6 +859,7 @@ export class FreeCellApp {
     this.editorDialog.addEventListener("dragend", () => {
       this.editorDragSource = null;
       this.editorDraggedCard = null;
+      this.editorDragSuppressClickUntil = performance.now() + 250;
       this.clearEditorDropHighlights();
     });
   }
@@ -2731,6 +2742,8 @@ export class FreeCellApp {
   private populateEditor(): void {
     this.editorState = editorPositionFromSnapshot(this.currentState.toSnapshot());
     this.editorReviewNotice = null;
+    this.editorSelectedColumn = null;
+    this.editorDragSuppressClickUntil = 0;
     this.renderEditor();
   }
 
@@ -2747,6 +2760,7 @@ export class FreeCellApp {
     }
     this.editorState = clearEditorPositionToFoundations(this.editorState);
     this.editorReviewNotice = null;
+    this.editorSelectedColumn = null;
     this.clearEditorDropHighlights();
     this.renderEditor();
   }
@@ -2766,15 +2780,25 @@ export class FreeCellApp {
           ? `${this.editorReviewNotice} ${unknownCount} card${unknownCount === 1 ? " is" : "s are"} currently marked unknown.`
           : this.editorReviewNotice;
     this.editorReviewNoticeElement.dataset.unknownCount = String(unknownCount);
+    const clickHelp = this.root.querySelector<HTMLElement>("#editor-click-help");
+    if (clickHelp) {
+      clickHelp.textContent =
+        this.editorSelectedColumn === null
+          ? "Click a tableau column to select a stacking target. Clicking a card before a target is selected selects that card's tableau."
+          : `Column ${this.editorSelectedColumn + 1} is the stacking target. Click any card to add it to the top, or click another tableau's open area to switch targets.`;
+      clickHelp.dataset.selectedColumn = String(this.editorSelectedColumn ?? "");
+    }
 
     this.editorColumns.innerHTML = state.columns
       .map(
         (column, columnIndex) => `
-          <div class="editor-drop-zone editor-column-zone ${column.length === 0 ? "is-empty" : ""}"
+          <div class="editor-drop-zone editor-column-zone ${column.length === 0 ? "is-empty" : ""} ${this.editorSelectedColumn === columnIndex ? "is-click-target" : ""}"
                data-editor-zone="column" data-zone-index="${columnIndex}"
                data-card-count="${column.length}"
+               data-click-target="${this.editorSelectedColumn === columnIndex ? "true" : "false"}"
                style="--editor-card-count:${column.length}">
             <span class="editor-zone-label">Column ${columnIndex + 1}</span>
+            ${this.editorSelectedColumn === columnIndex ? '<span class="editor-target-badge">Stack target</span>' : ""}
             ${column
               .map(
                 (card, cardIndex) => `
@@ -2867,6 +2891,92 @@ export class FreeCellApp {
     );
   }
 
+  private handleEditorClick(event: MouseEvent): void {
+    if (event.defaultPrevented || event.button !== 0) {
+      return;
+    }
+    if (performance.now() < this.editorDragSuppressClickUntil) {
+      return;
+    }
+    if (!this.editorState || !(event.target instanceof Element)) {
+      return;
+    }
+
+    const target = event.target;
+    const columnZone = target.closest<HTMLElement>(
+      '[data-editor-zone="column"]',
+    );
+    const cardElement = target.closest<HTMLElement>(
+      "[data-editor-draggable='true']",
+    );
+    if (!cardElement) {
+      if (columnZone) {
+        this.selectEditorColumn(Number(columnZone.dataset.zoneIndex));
+      }
+      return;
+    }
+    if (!this.editorDialog.contains(cardElement)) {
+      return;
+    }
+
+    if (this.editorSelectedColumn === null) {
+      if (columnZone) {
+        this.selectEditorColumn(Number(columnZone.dataset.zoneIndex));
+      }
+      return;
+    }
+
+    const source = this.editorCardSourceFromElement(cardElement);
+    if (!source) {
+      return;
+    }
+    try {
+      this.editorState = moveEditorCardToColumnTop(
+        this.editorState,
+        source,
+        this.editorSelectedColumn,
+      );
+      this.renderEditor();
+    } catch (error) {
+      this.editorStatus.dataset.tone = "invalid";
+      this.editorStatus.textContent =
+        error instanceof Error ? error.message : "That card cannot be placed there.";
+    }
+  }
+
+  private selectEditorColumn(columnIndex: number): void {
+    if (
+      !Number.isInteger(columnIndex) ||
+      columnIndex < 0 ||
+      columnIndex >= 8 ||
+      !this.editorState
+    ) {
+      return;
+    }
+    this.editorSelectedColumn = columnIndex;
+    this.renderEditor();
+  }
+
+  private editorCardSourceFromElement(
+    sourceElement: HTMLElement,
+  ): EditorCardSource | null {
+    const kind = sourceElement.dataset.dragKind as EditorZoneKind | undefined;
+    const index = Number(sourceElement.dataset.dragIndex);
+    if (
+      (kind !== "column" && kind !== "freecell" && kind !== "foundation") ||
+      !Number.isInteger(index)
+    ) {
+      return null;
+    }
+    const rawCardIndex = sourceElement.dataset.cardIndex;
+    const cardIndex =
+      rawCardIndex === undefined ? undefined : Number(rawCardIndex);
+    if (cardIndex !== undefined && !Number.isInteger(cardIndex)) {
+      return null;
+    }
+    return { kind, index, cardIndex };
+  }
+
   private beginEditorDrag(event: DragEvent): void {
     const sourceElement = (event.target as HTMLElement).closest<HTMLElement>(
       "[data-editor-draggable='true']",
@@ -2894,6 +3004,7 @@ export class FreeCellApp {
     }
     this.editorDragSource = source;
     this.editorDraggedCard = card;
+    this.editorDragSuppressClickUntil = Number.POSITIVE_INFINITY;
     sourceElement.classList.add("is-dragging");
     event.dataTransfer?.setData("text/plain", cardCode(card));
     event.dataTransfer?.setData("application/x-freecell-editor-card", String(card));

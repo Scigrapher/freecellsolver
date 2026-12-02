@@ -102,6 +102,20 @@ export function moveEditorCard(
   return next;
 }
 
+export function moveEditorCardToColumnTop(
+  position: EditorPosition,
+  source: EditorCardSource,
+  columnIndex: number,
+): EditorPosition {
+  if (!position.columns[columnIndex]) {
+    throw new Error("That tableau column is no longer available.");
+  }
+  return moveEditorCard(position, source, {
+    kind: "column",
+    index: columnIndex,
+  });
+}
+
 export function cardAtEditorSource(
   position: EditorPosition,
   source: EditorCardSource,

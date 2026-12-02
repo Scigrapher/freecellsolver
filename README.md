@@ -181,7 +181,7 @@ exhaustively proved impossible.
 
 ## Features
 
-- Load or build any position with the drag-and-drop editor. It starts from the current board, can move every card to spread-out foundation staging rows, edits one card at a time, supports insertion at any tableau depth, and validates deck/foundation structure after each edit.
+- Load or build any position with the drag-and-drop editor. It starts from the current board, can move every card to spread-out foundation staging rows, edits one card at a time, supports insertion at any tableau depth, and validates deck/foundation structure after each edit. For rapid entry, select a tableau column and click cards from foundations, free cells, or other tableaus to stack them on that column in click order.
 - Import, paste, or screen-capture a FreeCell game image. Recognition runs entirely in the browser, supports different window sizes and the supplied Microsoft Solitaire card themes, and loads the result into the position editor for review.
 - Generate and solve normal 8-column FreeCell deals.
 - Enter a Microsoft Solitaire deal seed in the toolbar to reproduce numbered Microsoft FreeCell deals.

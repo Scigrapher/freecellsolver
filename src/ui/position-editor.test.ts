@@ -6,6 +6,7 @@ import {
   cloneEditorPosition,
   editorPositionFromSnapshot,
   moveEditorCard,
+  moveEditorCardToColumnTop,
   validateEditorPosition,
   type EditorPosition,
 } from "./position-editor";
@@ -85,6 +86,53 @@ describe("position editor operations", () => {
       { kind: "column", index: 0, insertIndex: 2 },
     );
     expect(position.columns[0].map(cardCode)).toEqual(["AC", "2C"]);
+  });
+
+  it("stacks clicked cards onto a selected column in click order", () => {
+    let position = clearedEditor();
+    position = moveEditorCardToColumnTop(
+      position,
+      foundationSource(position, 2, "KH"),
+     2,
+    );
+    position = moveEditorCardToColumnTop(
+      position,
+      foundationSource(position, 1, "AD"),
+     2,
+    );
+    position = moveEditorCard(
+      position,
+      foundationSource(position, 0, "7C"),
+      { kind: "freecell", index: 0 },
+    );
+    position = moveEditorCardToColumnTop(
+      position,
+      { kind: "freecell", index: 0 },
+      2,
+    );
+    position = moveEditorCardToColumnTop(
+      position,
+      { kind: "column", index: 2, cardIndex: 0 },
+      2,
+    );
+
+    expect(position.columns[2].map(cardCode)).toEqual(["AD", "7C", "KH"]);
+    expect(position.freeCells[0]).toBeNull();
+  });
+
+  it("clears import-unknown metadata when a card is moved by clicking", () => {
+    let position = clearedEditor();
+    const nineOfSpades = parseCard("9S");
+    position.unknownCards = [nineOfSpades];
+
+    position = moveEditorCardToColumnTop(
+      position,
+      foundationSource(position, 3, "9S"),
+      6,
+    );
+
+    expect(position.columns[6]).toEqual([nineOfSpades]);
+    expect(position.unknownCards).toEqual([]);
   });
 
   it("supports free cells and foundation-to-tableau workflow", () => {
