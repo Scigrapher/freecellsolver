@@ -41,7 +41,13 @@ describe("paused solution move transition", () => {
     expect(app).toContain("transitionArrowGeometry(localSource, localDestination)");
     expect(app).toContain('class="move-transition-arrow"');
     expect(app).toContain('marker-end="url(#move-transition-arrowhead)"');
+    expect(app).toContain('<path class="move-transition-arrow-shaft"');
+    expect(app).toContain('d="${arrow.shaftPath}"');
+    expect(app).toContain('<path class="move-transition-arrow-marker"');
+    expect(app).toContain('d="${arrow.path}"');
     expect(app).not.toContain('class="move-transition-arrow-origin"');
+    expect(app).not.toContain("move-transition-arrow-halo");
+    expect(app).not.toContain("move-transition-arrow-line");
   });
 
   it("keeps previous and next selection non-animated", () => {
@@ -89,13 +95,13 @@ describe("paused solution move transition", () => {
       /\.move-transition-arrow\s*\{[^}]*z-index:\s*100;/,
     );
     expect(styles).toMatch(
-      /\.move-transition-arrow-halo\s*\{[^}]*stroke:\s*rgba\(20, 17, 8, 0\.94\);[^}]*stroke-width:\s*10;/,
+      /\.move-transition-arrow-shaft\s*\{[^}]*fill:\s*#ffd84d;[^}]*stroke:\s*#201d15;[^}]*stroke-width:\s*2\.8;/,
     );
     expect(styles).toMatch(
-      /\.move-transition-arrow-halo,\s*\.move-transition-arrow-line\s*\{[^}]*stroke-linecap:\s*butt;/,
+      /\.move-transition-arrow-shaft\s*\{[^}]*stroke-linecap:\s*round;[^}]*drop-shadow/,
     );
     expect(styles).toMatch(
-      /\.move-transition-arrow-line\s*\{[^}]*stroke:\s*#ffd84d;[^}]*drop-shadow/,
+      /\.move-transition-arrow-marker\s*\{[^}]*fill:\s*none;[^}]*stroke:\s*transparent;/,
     );
     expect(styles).toMatch(
       /\.move-transition-arrowhead\s*\{[^}]*fill:\s*#ffd84d;[^}]*stroke:\s*#201d15;[^}]*stroke-width:\s*2\.8;/,

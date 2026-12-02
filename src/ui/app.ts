@@ -1722,8 +1722,8 @@ export class FreeCellApp {
               d="M 2 2 L 27 15 L 2 28 L 7 15 Z"></path>
           </marker>
         </defs>
-        <path class="move-transition-arrow-halo" d="${arrow.path}"></path>
-        <path class="move-transition-arrow-line" d="${arrow.path}"
+        <path class="move-transition-arrow-shaft" d="${arrow.shaftPath}"></path>
+        <path class="move-transition-arrow-marker" d="${arrow.path}"
           marker-end="url(#move-transition-arrowhead)"></path>
       </svg>
     `;
