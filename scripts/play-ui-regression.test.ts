@@ -47,7 +47,7 @@ describe("playback control responsiveness", () => {
     );
     expect(stopPlayback).toContain("this.clearMovingCardAnimation();");
     expect(highlight).toMatch(
-      /const highlighted = await this\.waitForPlayback\([\s\S]*?if \(!highlighted \|\| this\.movingCardLayer !== layer\) \{[\s\S]*?return false;/,
+      /const highlighted = await this\.waitForPlayback\([\s\S]*?this\.playbackPreviewActive = false;[\s\S]*?if \(!highlighted\) \{\s*return false;/,
     );
     expect(play).toMatch(
       /const paused = await this\.waitForPlayback\([\s\S]*?if \(!paused\) \{\s*break;/,

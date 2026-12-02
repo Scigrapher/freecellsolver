@@ -54,6 +54,12 @@ import {
   type EditorZoneKind,
 } from "./position-editor";
 
+interface TransitionSourceVisual {
+  readonly element: HTMLElement;
+  readonly index: number;
+  readonly rect: CardAnimationRect;
+}
+
 type StatusTone = "idle" | "working" | "success" | "warning" | "error";
 
 interface SolverSettings {
@@ -82,6 +88,7 @@ export class FreeCellApp {
   private isPlaying = false;
   private solveGeneration = 0;
   private playbackGeneration = 0;
+  private playbackPreviewActive = false;
   private speed = 1;
   private readonly animationTimings: AnimationTimings = {
     ...DEFAULT_ANIMATION_TIMINGS,
@@ -1590,6 +1597,12 @@ export class FreeCellApp {
       this.clearTransitionOverlay();
       if (!this.isPlaying && this.stepIndex > 0) {
         this.renderPausedTransition(this.stepIndex);
+      } else if (
+        this.isPlaying &&
+        this.playbackPreviewActive &&
+        this.playbackHighlightStep !== null
+      ) {
+        this.renderPausedTransition(this.playbackHighlightStep, true);
       }
     });
   }
@@ -1599,10 +1612,13 @@ export class FreeCellApp {
    * move. The destination board remains real and interactive; source cards and
    * the connector live in a disposable visual overlay above it.
    */
-  private renderPausedTransition(selectedStep: number): void {
+  private renderPausedTransition(
+    selectedStep: number,
+    duringPlayback = false,
+  ): void {
     this.clearTransitionOverlay();
     if (
-      this.isPlaying ||
+      (this.isPlaying && !duringPlayback) ||
       this.selectedCompleteEntry ||
       this.steps.length === 0 ||
       selectedStep <= 0 ||
@@ -1619,24 +1635,7 @@ export class FreeCellApp {
 
     this.currentState = sourceState;
     this.renderBoard();
-    const sourceElements = this.findCardElements(step.cards);
-    const sourceVisuals = [...sourceElements.values()].map((element, index) => {
-      const rect = element.getBoundingClientRect();
-      const clone = element.cloneNode(true) as HTMLElement;
-      clone.removeAttribute("data-card-code");
-      clone.classList.remove("is-animation-target", "is-transition-destination");
-      clone.setAttribute("aria-hidden", "true");
-      return {
-        clone,
-        index,
-        rect: {
-          left: rect.left,
-          top: rect.top,
-          width: rect.width,
-          height: rect.height,
-        } satisfies CardAnimationRect,
-      };
-    });
+    const sourceVisuals = this.captureTransitionSourceVisuals(step.cards);
 
     const destinationState = this.initialState.clone();
     for (let index = 0; index < selectedStep; index += 1) {
@@ -1649,7 +1648,34 @@ export class FreeCellApp {
       return;
     }
 
-    const destinationElements = this.findCardElements(step.cards);
+    this.appendTransitionOverlay(
+      sourceVisuals,
+      this.findCardElements(step.cards),
+    );
+  }
+
+  private captureTransitionSourceVisuals(
+    cards: readonly string[],
+  ): TransitionSourceVisual[] {
+    return [...this.findCardElements(cards).values()].map((element, index) => {
+      const rect = element.getBoundingClientRect();
+      return {
+        element,
+        index,
+        rect: {
+          left: rect.left,
+          top: rect.top,
+          width: rect.width,
+          height: rect.height,
+        } satisfies CardAnimationRect,
+      };
+    });
+  }
+
+  private appendTransitionOverlay(
+    sourceVisuals: readonly TransitionSourceVisual[],
+    destinationElements: ReadonlyMap<string, HTMLElement>,
+  ): boolean {
     const destinationRects: CardAnimationRect[] = [];
     destinationElements.forEach((element) => {
       element.classList.add("is-transition-destination");
@@ -1665,7 +1691,8 @@ export class FreeCellApp {
     const sourceBounds = unionCardRects(sourceVisuals.map(({ rect }) => rect));
     const destinationBounds = unionCardRects(destinationRects);
     if (!sourceBounds || !destinationBounds) {
-      return;
+      this.clearTransitionOverlay();
+      return false;
     }
 
     const boardRect = this.board.getBoundingClientRect();
@@ -1700,9 +1727,16 @@ export class FreeCellApp {
       </svg>
     `;
 
-    sourceVisuals
+    [...sourceVisuals]
       .sort((left, right) => left.index - right.index)
-      .forEach(({ clone, index, rect }) => {
+      .forEach(({ element, index, rect }) => {
+        const clone = element.cloneNode(true) as HTMLElement;
+        clone.removeAttribute("data-card-code");
+        clone.classList.remove(
+          "is-animation-target",
+          "is-transition-destination",
+        );
+        clone.setAttribute("aria-hidden", "true");
         const wrapper = document.createElement("div");
         wrapper.className = "move-transition-source-card";
         wrapper.style.left = `${rect.left - originX}px`;
@@ -1717,12 +1751,15 @@ export class FreeCellApp {
 
     this.board.append(layer);
     this.transitionLayer = layer;
+    return true;
   }
 
   private async togglePlayback(): Promise<void> {
     if (this.isPlaying) {
+      const selectedPlaybackStep =
+        this.playbackHighlightStep ?? this.stepIndex;
       this.stopPlayback();
-      this.renderPausedTransition(this.stepIndex);
+      this.renderPausedTransition(selectedPlaybackStep);
       this.setStatus("idle", "Playback paused");
       return;
     }
@@ -1795,6 +1832,7 @@ export class FreeCellApp {
   }
 
   private stopPlayback(): void {
+    this.playbackPreviewActive = false;
     this.clearTransitionOverlay();
     this.clearMovingCardAnimation();
     this.setPlaybackHighlightStep(null);
@@ -1948,14 +1986,15 @@ export class FreeCellApp {
     playbackSpeed = this.speed,
     highlightBeforeMove = true,
   ): Promise<boolean> {
+    this.playbackPreviewActive = false;
     this.clearMovingCardAnimation();
-    const sourceElements = animate
-      ? this.findCardElements(cards)
-      : new Map<string, HTMLElement>();
+    const sourceVisuals = animate
+      ? this.captureTransitionSourceVisuals(cards)
+      : [];
 
     if (
       !animate ||
-      sourceElements.size === 0 ||
+      sourceVisuals.length === 0 ||
       typeof Element.prototype.animate !== "function"
     ) {
       this.currentState = destinationState;
@@ -1963,6 +2002,33 @@ export class FreeCellApp {
       return true;
     }
 
+    if (highlightBeforeMove) {
+      this.playbackPreviewActive = true;
+      this.currentState = destinationState;
+      this.renderBoard();
+      this.appendTransitionOverlay(
+        sourceVisuals,
+        this.findCardElements(cards),
+      );
+
+      const highlighted = await this.waitForPlayback(
+        scaledPlaybackDuration(
+          this.animationTimings.highlightMs,
+          playbackSpeed,
+        ),
+      );
+      this.playbackPreviewActive = false;
+      if (!highlighted) {
+        return false;
+      }
+      this.clearTransitionOverlay();
+    }
+
+    const movingCardCodes = new Set(
+      sourceVisuals
+        .map(({ element }) => element.dataset.cardCode)
+        .filter((code): code is string => Boolean(code)),
+    );
     const layer = document.createElement("div");
     layer.className = "card-animation-layer";
     layer.setAttribute("aria-hidden", "true");
@@ -1970,13 +2036,12 @@ export class FreeCellApp {
     this.movingCardLayer = layer;
 
     const movingCards: Array<{
-      element: HTMLElement;
+      code: string | null;
       wrapper: HTMLElement;
-      sourceRect: DOMRect;
+      sourceRect: CardAnimationRect;
     }> = [];
 
-    sourceElements.forEach((element) => {
-      const sourceRect = element.getBoundingClientRect();
+    sourceVisuals.forEach(({ element, rect: sourceRect }) => {
       const geometry = movingCardGeometry(
         sourceRect,
         sourceRect,
@@ -1984,9 +2049,7 @@ export class FreeCellApp {
         window.scrollY,
       );
       const wrapper = document.createElement("div");
-      wrapper.className = highlightBeforeMove
-        ? "card-animation-layer-card is-move-highlight"
-        : "card-animation-layer-card";
+      wrapper.className = "card-animation-layer-card";
       wrapper.style.left = `${geometry.documentLeft}px`;
       wrapper.style.top = `${geometry.documentTop}px`;
       wrapper.style.width = `${geometry.width}px`;
@@ -2000,9 +2063,11 @@ export class FreeCellApp {
       wrapper.append(movingCard);
       layer.append(wrapper);
 
-      element.classList.add("is-animation-target");
-      this.movingCardTargets.add(element);
-      movingCards.push({ element, wrapper, sourceRect });
+      movingCards.push({
+        code: element.dataset.cardCode ?? null,
+        wrapper,
+        sourceRect,
+      });
     });
 
     if (movingCards.length === 0) {
@@ -2012,36 +2077,14 @@ export class FreeCellApp {
       return true;
     }
 
-    if (highlightBeforeMove) {
-      const highlighted = await this.waitForPlayback(
-        scaledPlaybackDuration(
-          this.animationTimings.highlightMs,
-          playbackSpeed,
-        ),
-      );
-      if (!highlighted || this.movingCardLayer !== layer) {
-        return false;
-      }
-    }
-
-    for (const { wrapper } of movingCards) {
-      wrapper.classList.remove("is-move-highlight");
-    }
-    for (const target of this.movingCardTargets) {
-      target.classList.remove("is-animation-target");
-    }
-    this.movingCardTargets.clear();
-
     // Hide the moved cards in the post-move DOM itself. Applying the class
     // after renderBoard could let the browser paint them at their destination
     // for one frame before the overlay animation starts.
-    const movingCardCodes = new Set(sourceElements.keys());
     this.currentState = destinationState;
     this.renderBoard(true, movingCardCodes);
 
     const animations: Promise<Animation>[] = [];
-    movingCards.forEach(({ element, wrapper, sourceRect }, index) => {
-      const code = element.dataset.cardCode;
+    movingCards.forEach(({ code, wrapper, sourceRect }, index) => {
       const destination = code
         ? this.board.querySelector<HTMLElement>(
             `[data-card-code="${CSS.escape(code)}"]`,

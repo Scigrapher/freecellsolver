@@ -23,11 +23,12 @@ describe("paused solution move transition", () => {
 
   it("does not build an overlay for the initial-state row or during playback", () => {
     const transition = app.match(
-      /private renderPausedTransition\(selectedStep: number\): void \{([\s\S]*?)\n  \}/,
+      /private renderPausedTransition\(([\s\S]*?)\n  \}/,
     )?.[1];
 
     expect(transition).toBeDefined();
-    expect(transition).toMatch(/this\.isPlaying/);
+    expect(transition).toMatch(/this\.isPlaying && !duringPlayback/);
+    expect(transition).toMatch(/duringPlayback = false/);
     expect(transition).toMatch(/selectedStep <= 0/);
     expect(transition).toMatch(/selectedStep > this\.steps\.length/);
     expect(transition).toMatch(/this\.clearTransitionOverlay\(\);/);
@@ -54,13 +55,13 @@ describe("paused solution move transition", () => {
 
   it("clears the overlay for playback, reset paths, rerenders, and resizes", () => {
     expect(app).toMatch(
-      /private stopPlayback\(\): void \{\s*this\.clearTransitionOverlay\(\);/,
+      /private stopPlayback\(\): void \{[\s\S]*?this\.clearTransitionOverlay\(\);/,
     );
     expect(app).toMatch(
       /private renderBoard\([\s\S]*?\{[\s\S]*?this\.clearTransitionOverlay\(\);/,
     );
     expect(app).toMatch(
-      /private handleTransitionResize\(\): void \{[\s\S]*?this\.clearTransitionOverlay\(\);[\s\S]*?this\.renderPausedTransition\(this\.stepIndex\);/,
+      /private handleTransitionResize\(\): void \{[\s\S]*?this\.clearTransitionOverlay\(\);[\s\S]*?this\.renderPausedTransition\(this\.stepIndex\);[\s\S]*?this\.renderPausedTransition\(this\.playbackHighlightStep, true\);/,
     );
     expect(app).toMatch(
       /this\.isPlaying = true;\s*this\.clearTransitionOverlay\(\);/,

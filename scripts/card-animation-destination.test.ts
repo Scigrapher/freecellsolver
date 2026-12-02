@@ -7,7 +7,7 @@ const styles = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8
 describe("moving card destination visibility", () => {
   it("hides destinations as part of the post-move board render", () => {
     expect(app).toMatch(
-      /const movingCardCodes = new Set\(sourceElements\.keys\(\)\);\s*this\.currentState = destinationState;\s*this\.renderBoard\(true, movingCardCodes\);/,
+      /const movingCardCodes = new Set\([\s\S]*?sourceVisuals[\s\S]*?this\.currentState = destinationState;\s*this\.renderBoard\(true, movingCardCodes\);/,
     );
     expect(app).toMatch(
       /private renderBoard\(\s*preserveMovingCardAnimation = false,\s*hiddenCardCodes: ReadonlySet<string> = new Set\(\),?\s*\): void/,

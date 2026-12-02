@@ -25,19 +25,17 @@ describe("foundation finish playback", () => {
     );
   });
 
-  it("skips the highlight wait and glow entirely when requested", () => {
+  it("skips the transition preview and highlight wait entirely when requested", () => {
     const animate = methodBody("animateCardsToState");
 
     expect(animate).toBeDefined();
     expect(animate).toMatch(
-      /wrapper\.className = highlightBeforeMove\s*\? "card-animation-layer-card is-move-highlight"\s*: "card-animation-layer-card";/,
+      /if \(highlightBeforeMove\) \{\s*this\.playbackPreviewActive = true;[\s\S]*?this\.appendTransitionOverlay\([\s\S]*?const highlighted = await this\.waitForPlayback\([\s\S]*?this\.playbackPreviewActive = false;[\s\S]*?if \(!highlighted\) \{\s*return false;\s*\}\s*this\.clearTransitionOverlay\(\);\s*\}/,
     );
     expect(animate).toMatch(
-      /if \(highlightBeforeMove\) \{\s*const highlighted = await this\.waitForPlayback\([\s\S]*?if \(!highlighted \|\| this\.movingCardLayer !== layer\) \{\s*return false;\s*\}\s*\}/,
+      /wrapper\.className = "card-animation-layer-card";/,
     );
-    expect(animate).toMatch(
-      /\}\s*for \(const \{ wrapper \} of movingCards\) \{\s*wrapper\.classList\.remove\("is-move-highlight"\);\s*\}\s*for \(const target of this\.movingCardTargets\)/,
-    );
+    expect(animate).not.toContain("is-move-highlight");
   });
 
   it("preserves cancellable waits and the selected playback speed outside the suffix", () => {

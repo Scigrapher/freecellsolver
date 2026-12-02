@@ -87,7 +87,7 @@ describe("solution complete entry", () => {
       /if \(item\.classList\.contains\("step-item-complete"\)\) \{\s*return null;/,
     );
     expect(app).toMatch(
-      /private renderPausedTransition\(selectedStep: number\): void \{[\s\S]*?this\.selectedCompleteEntry \|\|/,
+      /private renderPausedTransition\([\s\S]*?this\.selectedCompleteEntry \|\|/,
     );
   });
 
