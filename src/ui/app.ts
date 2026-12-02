@@ -276,7 +276,6 @@ export class FreeCellApp {
                   <p class="eyebrow">Solution</p>
                   <h2><span id="step-count">0</span> moves</h2>
                 </div>
-                <span class="solution-time" id="solution-time"></span>
               </div>
 
               <div class="playback-bar" id="playback-bar">
@@ -1384,7 +1383,7 @@ export class FreeCellApp {
       this.currentState = this.initialState.clone();
       this.renderBoard();
       this.renderSteps();
-      this.renderSolutionHeader(result);
+      this.renderSolutionHeader();
       this.setStatus(
         "success",
         `${result.optimal ? "Optimal solution" : "Solution"} found` +
@@ -1455,7 +1454,7 @@ export class FreeCellApp {
     });
   }
 
-  private renderSolutionHeader(result: ParallelSolveResult): void {
+  private renderSolutionHeader(): void {
     this.stepsSection.hidden = false;
     this.setNotationExpanded(false);
     this.notationOutput.innerHTML = notationMarkup(
@@ -1463,15 +1462,8 @@ export class FreeCellApp {
       10,
     );
     const count = this.root.querySelector<HTMLElement>("#step-count");
-    const time = this.root.querySelector<HTMLElement>("#solution-time");
     if (count) {
       count.textContent = String(this.steps.length);
-    }
-    if (time) {
-      time.textContent =
-        `${result.optimal ? "optimal · " : ""}` +
-        `${result.stats.workers} worker${result.stats.workers === 1 ? "" : "s"}` +
-        `${formatMoveModeSuffix(result.moveMode)}`;
     }
   }
 

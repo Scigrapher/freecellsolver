@@ -1169,13 +1169,6 @@ h1 span {
   margin-bottom: 12px;
 }
 
-.solution-time {
-  margin-top: 7px;
-  color: var(--muted);
-  font-family: "DM Mono", monospace;
-  font-size: 0.61rem;
-}
-
 .playback-bar {
   display: flex;
   align-items: center;
