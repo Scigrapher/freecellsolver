@@ -17,6 +17,15 @@ import {
   type ImageSourceTheme,
   type SourceProfileMatch,
 } from "./image-source-profiles";
+import {
+  classifyOcrTopCells,
+  countOcrTableauRows,
+  estimateOcrPairStackStep,
+  groupOcrPairsIntoColumns,
+  inferOcrTableauColumnLattice,
+  type OcrCardPairMarker,
+  type OcrTopCellClassification,
+} from "./generic-ocr-layout";
 import type { EditorPosition } from "./position-editor";
 import { RANK_TEMPLATES } from "./rank-templates";
 import { SUIT_TEMPLATES } from "./suit-templates";
@@ -104,6 +113,14 @@ interface BoardGeometry {
   topSlotScores: number[];
 }
 
+interface BoardGeometryHints {
+  columns: ColumnBox[];
+  cardWidth: number;
+  tableauTop: number;
+  stackStep: number;
+  tableauCounts: number[];
+}
+
 interface PixelBuffer {
   pixels: Uint8ClampedArray;
   width: number;
@@ -155,6 +172,14 @@ interface CardGuess {
 interface TopRowGuess {
   occupied: boolean[];
   cards: Array<CardGuess | null>;
+}
+
+interface GenericOcrLayout {
+  hints: BoardGeometryHints;
+  topCells: OcrTopCellClassification;
+  topRow: TopRowGuess | null;
+  foundationOrder: readonly number[] | null;
+  detectedPairs: number;
 }
 
 interface OcrSession {
@@ -1666,16 +1691,17 @@ function buildTopColumns(columns: ColumnBox[], cardWidth: number): ColumnBox[] {
 function detectBoardGeometry(
   buffer: PixelBuffer,
   sourceProfile: ImageSourceProfile = IMAGE_SOURCE_PROFILES.generic,
+  hints?: BoardGeometryHints,
 ): BoardGeometry {
-  const genericColumns = detectColumns(buffer);
-  const columns = applyProfileColumnLayout(
-    buffer,
-    genericColumns,
-    sourceProfile,
-  );
-  const candidates = bandStartCandidates(buffer, columns);
+  const genericColumns = hints?.columns ?? detectColumns(buffer);
+  const columns = hints
+    ? genericColumns
+    : applyProfileColumnLayout(buffer, genericColumns, sourceProfile);
+  const candidates = hints
+    ? [hints.tableauTop]
+    : bandStartCandidates(buffer, columns);
   const layout = sourceProfile.layout;
-  if (layout) {
+  if (layout && !hints) {
     const profileTop = Math.round(buffer.height * layout.tableauTopRatio);
     if (
       profileTop >= 0 &&
@@ -1685,15 +1711,17 @@ function detectBoardGeometry(
       candidates.push(profileTop);
     }
   }
-  const evidenceTop = inferTableauTopFromRankBlocks(
-    buffer,
-    rankCornerBlockTops(buffer, columns, 0),
-    columns,
-    columns.reduce(
-      (sum, column) => sum + column.width,
-      0,
-    ) / columns.length,
-  );
+  const evidenceTop = hints
+    ? hints.tableauTop
+    : inferTableauTopFromRankBlocks(
+        buffer,
+        rankCornerBlockTops(buffer, columns, 0),
+        columns,
+        columns.reduce(
+          (sum, column) => sum + column.width,
+          0,
+        ) / columns.length,
+      );
   const bandCandidates = evidenceTop === null
     ? candidates
     : candidates.filter(
@@ -1703,7 +1731,8 @@ function detectBoardGeometry(
     bandCandidates.push(evidenceTop);
   }
   const cardWidths = columns.map((column) => column.width).sort((a, b) => a - b);
-  const cardWidth = cardWidths[Math.floor(cardWidths.length / 2)];
+  const cardWidth =
+    hints?.cardWidth ?? cardWidths[Math.floor(cardWidths.length / 2)];
   const pitches = columns
     .slice(1)
     .map((column, index) => column.left - columns[index].left)
@@ -1713,7 +1742,9 @@ function detectBoardGeometry(
   const tightColumns = layout?.compactColumns ?? columnPitch / cardWidth < 1.25;
   const topCellLayout =
     layout?.topCellLayout ??
-    (tightColumns && buffer.height > buffer.width * 1.4
+    (hints
+      ? "above-tableau"
+      : tightColumns && buffer.height > buffer.width * 1.4
       ? "ios-portrait-row"
       : tightColumns && buffer.height < buffer.width * 0.6
         ? "ios-landscape-columns"
@@ -1739,25 +1770,47 @@ function detectBoardGeometry(
       }
     | null = null;
 
-  for (const top of bandCandidates) {
-    const measured = measureBoardAt(
-      buffer,
-      columns,
-      top,
-      cardWidth,
-      cardAspectRatio,
-      stackStepRatio,
-    );
-    const totalCards = measured.tableauCounts.reduce((sum, count) => sum + count, 0);
-    if (!best || totalCards > best.totalCards) {
-      best = {
+  if (hints) {
+    const cardHeight = cardWidth * cardAspectRatio;
+    const counts = hints.tableauCounts
+      .slice(0, TABLEAU_COLUMN_COUNT)
+      .map((count) => clamp(count, 0, 30));
+    best = {
+      top: hints.tableauTop,
+      totalCards: counts.reduce((sum, count) => sum + count, 0),
+      counts,
+      columnBottoms: counts.map((count) =>
+        count === 0
+          ? 0
+          : hints.tableauTop + cardHeight + (count - 1) * hints.stackStep,
+      ),
+      cardHeight,
+      stackStep: hints.stackStep,
+    };
+  } else {
+    for (const top of bandCandidates) {
+      const measured = measureBoardAt(
+        buffer,
+        columns,
         top,
-        totalCards,
-        counts: measured.tableauCounts,
-        columnBottoms: measured.columnBottoms,
-        cardHeight: measured.cardHeight,
-        stackStep: measured.stackStep,
-      };
+        cardWidth,
+        cardAspectRatio,
+        stackStepRatio,
+      );
+      const totalCards = measured.tableauCounts.reduce(
+        (sum, count) => sum + count,
+        0,
+      );
+      if (!best || totalCards > best.totalCards) {
+        best = {
+          top,
+          totalCards,
+          counts: measured.tableauCounts,
+          columnBottoms: measured.columnBottoms,
+          cardHeight: measured.cardHeight,
+          stackStep: measured.stackStep,
+        };
+      }
     }
   }
 
@@ -1767,16 +1820,20 @@ function detectBoardGeometry(
     );
   }
 
-  const blockTops = rankCornerBlockTops(
-    buffer,
-    columns,
-    Math.max(0, best.top - cardWidth * 0.15),
-  );
-  const estimatedStackStep = estimateStackStepFromRankBlockTops(
-    blockTops,
-    cardWidth,
-    buffer.height,
-  );
+  const blockTops = hints
+    ? []
+    : rankCornerBlockTops(
+        buffer,
+        columns,
+        Math.max(0, best.top - cardWidth * 0.15),
+      );
+  const estimatedStackStep = hints
+    ? null
+    : estimateStackStepFromRankBlockTops(
+        blockTops,
+        cardWidth,
+        buffer.height,
+      );
   if (estimatedStackStep !== null) {
     const candidateSteps = new Set<number>();
     for (let multiple = 1; multiple <= 4; multiple += 1) {
@@ -1903,10 +1960,9 @@ function detectBoardGeometry(
     return total > 0 ? cardPixels / total : 0;
   });
   const topSlotsOccupied = topSlotScores.map((score) => score > 0.65);
-  const tableauCounts = reconcileEmptyTopCounts(
-    best.counts,
-    topSlotsOccupied,
-  );
+  const tableauCounts =
+    hints?.tableauCounts.slice(0, TABLEAU_COLUMN_COUNT) ??
+    reconcileEmptyTopCounts(best.counts, topSlotsOccupied);
 
   return {
     columns,
@@ -2085,6 +2141,591 @@ async function recognizeHeader(
   }
 
   return { text, gameNumber };
+}
+
+function exactRankFromOcr(text: string): number | null {
+  let compact = text
+    .toUpperCase()
+    .replace(/[^0-9A-Z]/g, "");
+  if (!compact) {
+    return null;
+  }
+  if (["10", "1O", "I0", "IO"].includes(compact)) {
+    return 9;
+  }
+  if (compact.length !== 1) {
+    return null;
+  }
+  if (compact === "T") {
+    compact = "10";
+  }
+  const label = normalizeRankText(compact);
+  const rank = label === null ? -1 : rankIndex(label);
+  return rank >= 0 ? rank : null;
+}
+
+function rankPairBox(
+  word: {
+    bbox: { x0: number; y0: number; x1: number; y1: number };
+  },
+  canvasWidth: number,
+  canvasHeight: number,
+  session: OcrSession,
+): { x: number; y: number; width: number; height: number } {
+  const scaleX = session.analysisWidth / Math.max(1, canvasWidth);
+  const scaleY = session.analysisHeight / Math.max(1, canvasHeight);
+  return {
+    x: ((word.bbox.x0 + word.bbox.x1) / 2) * scaleX,
+    y: word.bbox.y0 * scaleY,
+    width: Math.max(1, word.bbox.x1 - word.bbox.x0) * scaleX,
+    height: Math.max(1, word.bbox.y1 - word.bbox.y0) * scaleY,
+  };
+}
+
+function deduplicateOcrPairs(
+  pairs: readonly OcrCardPairMarker[],
+): OcrCardPairMarker[] {
+  const ordered = [...pairs].sort(
+    (left, right) =>
+      right.rankConfidence +
+      right.suitConfidence -
+      (left.rankConfidence + left.suitConfidence),
+  );
+  const kept: OcrCardPairMarker[] = [];
+  for (const pair of ordered) {
+    const duplicate = kept.some(
+      (existing) =>
+        Math.abs(existing.x - pair.x) <= Math.max(existing.width, pair.width) * 0.7 &&
+        Math.abs(existing.y - pair.y) <= Math.max(existing.height, pair.height) * 0.7,
+    );
+    if (!duplicate) {
+      kept.push(pair);
+    }
+  }
+  return kept.sort((left, right) => left.x - right.x || left.y - right.y);
+}
+
+function detectTemplateRankBoxes(buffer: PixelBuffer): Array<{
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}> {
+  const { width, height, pixels, background, greenBackground } = buffer;
+  const ink = new Uint8Array(width * height);
+  for (let y = Math.floor(height * 0.055); y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const index = (y * width + x) * 4;
+      const [r, g, b] = pixelAt(pixels, index);
+      if (isBackground(r, g, b, background, greenBackground)) {
+        continue;
+      }
+      const average = (r + g + b) / 3;
+      const chroma = Math.max(r, g, b) - Math.min(r, g, b);
+      const red = r > 88 && r - g > 15 && r - b > 12;
+      const darkInk = average < 145 && chroma < 92;
+      if (red || darkInk) {
+        ink[y * width + x] = 1;
+      }
+    }
+  }
+
+  const visited = new Uint8Array(ink.length);
+  const boxes: Array<{
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  }> = [];
+  for (let start = 0; start < ink.length; start += 1) {
+    if (ink[start] === 0 || visited[start] !== 0) {
+      continue;
+    }
+    const queue = [start];
+    visited[start] = 1;
+    let minX = width;
+    let minY = height;
+    let maxX = -1;
+    let maxY = -1;
+    for (let cursor = 0; cursor < queue.length; cursor += 1) {
+      const point = queue[cursor];
+      const x = point % width;
+      const y = Math.floor(point / width);
+      minX = Math.min(minX, x);
+      maxX = Math.max(maxX, x);
+      minY = Math.min(minY, y);
+      maxY = Math.max(maxY, y);
+      const neighbours = [
+        point - 1,
+        point + 1,
+        point - width,
+        point + width,
+      ];
+      for (const neighbour of neighbours) {
+        if (
+          neighbour >= 0 &&
+          neighbour < ink.length &&
+          ink[neighbour] !== 0 &&
+          visited[neighbour] === 0 &&
+          Math.abs((neighbour % width) - x) <= 1
+        ) {
+          visited[neighbour] = 1;
+          queue.push(neighbour);
+        }
+      }
+    }
+    const boxWidth = maxX - minX + 1;
+    const boxHeight = maxY - minY + 1;
+    const aspect = boxWidth / Math.max(1, boxHeight);
+    if (
+      queue.length >= 5 &&
+      boxWidth >= 2 &&
+      boxHeight >= 3 &&
+      boxWidth <= width * 0.055 &&
+      boxHeight <= height * 0.06 &&
+      aspect >= 0.16 &&
+      aspect <= 3.8
+    ) {
+      boxes.push({
+        x: minX,
+        y: minY,
+        width: boxWidth,
+        height: boxHeight,
+      });
+    }
+  }
+  return boxes
+    .sort((left, right) => right.width * right.height - left.width * left.height)
+    .slice(0, 700);
+}
+
+function suitGuessForRankBox(
+  session: OcrSession,
+  box: { x: number; y: number; width: number; height: number },
+): SuitGuess {
+  let suit = classifySuitZones(session, [
+    {
+      left: box.x + box.width * 0.45,
+      right: box.x + box.width * 4.4,
+      top: box.y - box.height * 0.3,
+      bottom: box.y + box.height * 1.45,
+    },
+  ]);
+  if (suit.suit === null || suit.confidence < 0.45) {
+    const below = classifySuitZones(session, [
+      {
+        left: box.x - box.width * 0.3,
+        right: box.x + box.width * 2.2,
+        top: box.y + box.height * 0.45,
+        bottom: box.y + box.height * 2.45,
+      },
+    ]);
+    if (below.confidence > suit.confidence) {
+      suit = below;
+    }
+  }
+  return suit;
+}
+
+function detectTemplateOcrPairs(session: OcrSession): OcrCardPairMarker[] {
+  const scaleX = session.sourceWidth / session.analysisWidth;
+  const scaleY = session.sourceHeight / session.analysisHeight;
+  const pairs: OcrCardPairMarker[] = [];
+  for (const box of detectTemplateRankBoxes(session.buffer)) {
+    const rank = classifyRankTemplate(session, {
+      x: Math.max(0, (box.x - 1) * scaleX),
+      y: Math.max(0, (box.y - 1) * scaleY),
+      width: (box.width + 2) * scaleX,
+      height: (box.height + 2) * scaleY,
+    });
+    const templateScore = Number(rank.raw.split(":")[1] ?? 0);
+    if (rank.rank === null || templateScore < 0.36) {
+      continue;
+    }
+    const suit = suitGuessForRankBox(session, box);
+    pairs.push({
+      x: box.x + box.width / 2,
+      y: box.y,
+      width: box.width,
+      height: box.height,
+      rank: rank.rank,
+      suit: suit.suit,
+      rankConfidence: Math.max(rank.confidence, templateScore),
+      suitConfidence: suit.confidence,
+    });
+  }
+  return pairs;
+}
+
+/**
+ * Locate visible rank/suit pairs over the complete screenshot. OCR provides
+ * the rank boxes; the local glyph templates verify the adjacent suit. No image
+ * data leaves the browser.
+ */
+async function detectGenericOcrPairs(
+  session: OcrSession,
+): Promise<OcrCardPairMarker[]> {
+  const scale = Math.min(2.2, 2200 / session.sourceWidth);
+  const canvas = makeCanvas(
+    session.sourceWidth * scale,
+    session.sourceHeight * scale,
+  );
+  const context = canvas.getContext("2d");
+  if (!context) {
+    return [];
+  }
+  context.imageSmoothingEnabled = true;
+  context.imageSmoothingQuality = "high";
+  context.drawImage(
+    session.source,
+    0,
+    0,
+    session.sourceWidth,
+    session.sourceHeight,
+    0,
+    0,
+    canvas.width,
+    canvas.height,
+  );
+
+  session.progress({
+    label: "Locating visible card ranks with local OCR",
+    progress: 0.32,
+  });
+  await session.worker.setParameters({
+    tessedit_pageseg_mode: PSM.SPARSE_TEXT,
+    tessedit_char_whitelist: "",
+  });
+  const result = await session.worker.recognize(
+    canvas,
+    {},
+    { text: true, tsv: true },
+  );
+  const words = (result.data.tsv ?? "")
+    .split(/\r?\n/)
+    .slice(1)
+    .flatMap((line) => {
+      const columns = line.split("\t");
+      if (columns.length < 12 || columns[0] !== "5") {
+        return [];
+      }
+      const text = columns.slice(11).join("\t").trim();
+      if (!text) {
+        return [];
+      }
+      const left = Number(columns[6]);
+      const top = Number(columns[7]);
+      const width = Number(columns[8]);
+      const height = Number(columns[9]);
+      const confidence = Number(columns[10]);
+      if (![left, top, width, height, confidence].every(Number.isFinite)) {
+        return [];
+      }
+      return [
+        {
+          text,
+          confidence,
+          bbox: { x0: left, y0: top, x1: left + width, y1: top + height },
+        },
+      ];
+    });
+  const candidates: OcrCardPairMarker[] = [];
+
+  for (const word of words) {
+    const rank = exactRankFromOcr(word.text);
+    if (rank === null || !Number.isFinite(word.confidence)) {
+      continue;
+    }
+    const box = rankPairBox(word, canvas.width, canvas.height, session);
+    const rankConfidence = clamp(word.confidence / 100, 0, 1);
+    if (
+      rankConfidence < 0.28 ||
+      box.y < session.analysisHeight * 0.055 ||
+      box.y > session.analysisHeight * 0.97 ||
+      box.width > session.analysisWidth * 0.08 ||
+      box.height > session.analysisHeight * 0.08 ||
+      box.height < Math.max(2, session.analysisHeight * 0.0025) ||
+      box.width < Math.max(2, box.height * 0.12) ||
+      box.width > box.height * 3.2
+    ) {
+      continue;
+    }
+    const suit = suitGuessForRankBox(session, box);
+    candidates.push({
+      x: box.x,
+      y: box.y,
+      width: box.width,
+      height: box.height,
+      rank,
+      suit: suit.suit,
+      rankConfidence,
+      suitConfidence: suit.confidence,
+    });
+  }
+
+  session.progress({
+    label: "Matching rank and suit glyph templates",
+    progress: 0.39,
+  });
+  const deduplicated = deduplicateOcrPairs([
+    ...candidates,
+    ...detectTemplateOcrPairs(session),
+  ]);
+  const withSuit = deduplicated.filter(
+    (pair) =>
+      pair.suit !== null &&
+      pair.suitConfidence >= 0.34,
+  );
+  session.progress({
+    label: "Matching card ranks and suits",
+    progress: 0.42,
+  });
+  if (withSuit.length >= 6) {
+    return withSuit;
+  }
+  return deduplicated.filter(
+    (pair) => pair.suit !== null || pair.rankConfidence >= 0.55,
+  );
+}
+
+function makeGenericOcrLayout(
+  pairs: readonly OcrCardPairMarker[],
+  session: OcrSession,
+): GenericOcrLayout | null {
+  if (pairs.length < 4) {
+    return null;
+  }
+  const pairWidth = median(pairs.map((pair) => pair.width));
+  const initialCardWidth = clamp(
+    pairWidth * 4.2,
+    session.analysisWidth * 0.025,
+    session.analysisWidth * 0.17,
+  );
+  const stackStep = estimateOcrPairStackStep(
+    pairs,
+    initialCardWidth,
+    session.analysisHeight,
+  );
+  if (stackStep === null || stackStep <= 0) {
+    return null;
+  }
+
+  const groups = groupOcrPairsIntoColumns(
+    pairs,
+    stackStep,
+    Math.max(stackStep * 1.35, pairWidth * 1.35),
+  );
+  const repeatedGroups = groups.filter(
+    (group) =>
+      group.pairs.length >= 2 &&
+      group.pairs.at(-1)!.y - group.pairs[0].y >= stackStep * 0.7,
+  );
+  if (repeatedGroups.length < 2) {
+    return null;
+  }
+  const tableauTop = Math.round(
+    median(repeatedGroups.map((group) => group.pairs[0].y)),
+  );
+  const cardWidth = clamp(
+    initialCardWidth,
+    stackStep * 1.25,
+    stackStep * 2.6,
+  );
+  const topCells = classifyOcrTopCells(pairs, groups, {
+    cardWidth,
+    stackStep,
+    tableauTop,
+  });
+  const tableauGroups = groupOcrPairsIntoColumns(
+    topCells.tableau,
+    stackStep,
+    Math.max(stackStep * 1.35, pairWidth * 1.35),
+  )
+    .filter(
+      (group) =>
+        group.pairs.some((pair) => pair.y >= tableauTop - stackStep * 0.25),
+    );
+  if (tableauGroups.length === 0) {
+    return null;
+  }
+
+  const lattice = inferOcrTableauColumnLattice(
+    tableauGroups.map((group) => ({
+      x: group.x,
+      pairWidth: group.width,
+    })),
+    session.analysisWidth,
+  );
+  if (!lattice) {
+    return null;
+  }
+
+  const columns: ColumnBox[] = lattice.columns.map((column) => ({
+    left: column.left,
+    right: column.left + lattice.cardWidth,
+    width: lattice.cardWidth,
+    score: column.observed ? 1 : 0,
+  }));
+  const tableauPairs = topCells.tableau.filter(
+    (pair) => pair.y >= tableauTop - stackStep * 0.25,
+  );
+  const tableauCounts = countOcrTableauRows(
+    tableauPairs,
+    lattice,
+    tableauTop,
+    stackStep,
+  );
+  if (tableauCounts.every((count) => count === 0)) {
+    return null;
+  }
+  const total = tableauCounts.reduce((sum, count) => sum + count, 0);
+  if (total > 52) {
+    return null;
+  }
+
+  const topRow = genericTopRowFromOcr(topCells);
+  return {
+    hints: {
+      columns,
+      cardWidth: lattice.cardWidth,
+      tableauTop,
+      stackStep,
+      tableauCounts,
+    },
+    topCells,
+    topRow: topRow.topRow,
+    foundationOrder: topRow.foundationOrder,
+    detectedPairs: pairs.length,
+  };
+}
+
+function genericTopRowFromOcr(
+  classification: OcrTopCellClassification,
+): {
+  topRow: TopRowGuess | null;
+  foundationOrder: readonly number[] | null;
+} {
+  const foundations = classification.foundations.filter(
+    (cell) => cell.pair.suit !== null,
+  );
+  const freeCells = classification.freeCells.filter(
+    (cell) => cell.pair.suit !== null,
+  );
+  if (foundations.length === 0 && freeCells.length === 0) {
+    return { topRow: null, foundationOrder: null };
+  }
+
+  const detectedSuits = [
+    ...new Set(
+      foundations
+        .sort((left, right) => left.pair.x - right.pair.x)
+        .map((cell) => cell.pair.suit!)
+        .filter((suit) => suit >= 0 && suit < SUITS.length),
+    ),
+  ];
+  const foundationOrder = [
+    ...detectedSuits,
+    ...SUITS.map((_, suit) => suit).filter(
+      (suit) => !detectedSuits.includes(suit),
+    ),
+  ];
+  const occupied = Array<boolean>(8).fill(false);
+  const cards: Array<CardGuess | null> = Array(8).fill(null);
+  for (let index = 0; index < Math.min(4, freeCells.length); index += 1) {
+    const cell = freeCells[index];
+    occupied[index] = true;
+    cards[index] = {
+      rank: cell.pair.rank,
+      suit: cell.pair.suit,
+      confidence: cell.confidence,
+      kind: "freecell",
+      index,
+      rankScores: Array<number>(RANK_LABELS.length).fill(0)
+        .map((_, rank) => (rank === cell.pair.rank ? 1 : 0)),
+      suitScores: Array<number>(SUITS.length).fill(0)
+        .map((_, suit) => (suit === cell.pair.suit ? 1 : 0)),
+    };
+  }
+  for (const cell of foundations) {
+    const slot = foundationOrder.indexOf(cell.pair.suit!);
+    if (slot < 0) {
+      continue;
+    }
+    const index = FREE_CELL_COUNT + slot;
+    occupied[index] = true;
+    cards[index] = {
+      rank: cell.pair.rank,
+      suit: cell.pair.suit,
+      confidence: cell.confidence,
+      kind: "foundation",
+      index: slot,
+      rankScores: Array<number>(RANK_LABELS.length).fill(0)
+        .map((_, rank) => (rank === cell.pair.rank ? 1 : 0)),
+      suitScores: Array<number>(SUITS.length).fill(0)
+        .map((_, suit) => (suit === cell.pair.suit ? 1 : 0)),
+    };
+  }
+  return {
+    topRow: { occupied, cards },
+    foundationOrder,
+  };
+}
+
+function applyGenericOcrLayout(
+  geometry: BoardGeometry,
+  layout: GenericOcrLayout,
+): void {
+  if (layout.foundationOrder?.length === FOUNDATION_COUNT) {
+    geometry.foundationOrder = [...layout.foundationOrder];
+  }
+  geometry.foundationsFirst = false;
+  geometry.topSlotStep = 0;
+  if (layout.topRow) {
+    geometry.topSlotsOccupied = [...layout.topRow.occupied];
+    geometry.topSlotScores = layout.topRow.cards.map(
+      (card) => card?.confidence ?? 0,
+    );
+  }
+
+  const foundationCells = layout.topCells.foundations
+    .filter((cell) => cell.pair.suit !== null)
+    .sort((left, right) => left.pair.x - right.pair.x);
+  const freeCellCells = layout.topCells.freeCells
+    .filter((cell) => cell.pair.suit !== null)
+    .sort((left, right) => left.pair.x - right.pair.x);
+  const positioned = [
+    ...freeCellCells.slice(0, FREE_CELL_COUNT).map((cell, index) => ({
+      cell,
+      index,
+    })),
+    ...foundationCells.map((cell) => ({
+      cell,
+      index:
+        FREE_CELL_COUNT +
+        (layout.foundationOrder?.indexOf(cell.pair.suit!) ?? 0),
+    })),
+  ];
+  if (positioned.length > 0) {
+    geometry.topSlotTop = Math.min(
+      ...positioned.map(({ cell }) => cell.pair.y),
+    );
+    geometry.topSlotHeight = Math.max(
+      geometry.cardWidth,
+      ...positioned.map(({ cell }) => cell.pair.height * 3),
+    );
+    for (const { cell, index } of positioned) {
+      if (index < 0 || index >= geometry.topColumns.length) {
+        continue;
+      }
+      const left = cell.pair.x - geometry.cardWidth * 0.15;
+      geometry.topColumns[index] = {
+        left,
+        right: left + geometry.cardWidth,
+        width: geometry.cardWidth,
+        score: 1,
+      };
+    }
+  }
 }
 
 function sourceRectForCard(
@@ -3620,7 +4261,32 @@ export async function recognizeGameImage(
       greenBackground: buffer.greenBackground,
     });
     session.sourceProfile = sourceProfile.profile;
-    const geometry = detectBoardGeometry(buffer, sourceProfile.profile);
+    let genericLayout: GenericOcrLayout | null = null;
+    if (sourceProfile.profile.id === "generic") {
+      progress({
+        label: "Finding card positions from OCR",
+        progress: 0.31,
+      });
+      const pairs = await detectGenericOcrPairs(session);
+      genericLayout = makeGenericOcrLayout(pairs, session);
+    }
+    let usedGenericOcrLayout = false;
+    let geometry: BoardGeometry;
+    if (genericLayout) {
+      try {
+        geometry = detectBoardGeometry(
+          buffer,
+          sourceProfile.profile,
+          genericLayout.hints,
+        );
+        applyGenericOcrLayout(geometry, genericLayout);
+        usedGenericOcrLayout = true;
+      } catch {
+        geometry = detectBoardGeometry(buffer, sourceProfile.profile);
+      }
+    } else {
+      geometry = detectBoardGeometry(buffer, sourceProfile.profile);
+    }
     const totalTableauCards = geometry.tableauCounts.reduce(
       (sum, count) => sum + count,
       0,
@@ -3664,7 +4330,10 @@ export async function recognizeGameImage(
       warnings.push("More than 52 tableau cards were detected; review the card counts.");
     }
     progress({ label: "Reading the visible cards", progress: 0.3 });
-    const topRow = await recognizeTopRow(session, geometry);
+    const topRow =
+      usedGenericOcrLayout && genericLayout?.topRow
+        ? genericLayout.topRow
+        : await recognizeTopRow(session, geometry);
     reconcileTableauCardTotal(geometry, topRow);
     const cardGuesses = await recognizeTableauCards(session, geometry);
     const deck = deckForGame(header.gameNumber);

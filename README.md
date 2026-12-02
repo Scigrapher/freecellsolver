@@ -235,10 +235,13 @@ and never uploaded. The recognizer:
    Known profiles cover Microsoft Solitaire desktop, Microsoft Solitaire iOS
    portrait and landscape, Solitaired, and Freecell.game. Each profile supplies
    proportional card, stack, top-cell, and empty-column-position hints.
-2. Aligns the fixed eight-column tableau grid to the recognized app profile,
-   falling back to the generic layout detector when no app signature matches.
-   The profile still calibrates against visible card pixels so resized windows
-   and browser chrome do not shift the detected columns.
+2. Aligns the fixed eight-column tableau grid to the recognized app profile.
+   When no app signature matches, it first locates visible rank/suit pairs with
+   local OCR and glyph templates, estimates the tableau stack interval, groups
+   aligned cards into columns, and fits the eight-slot lattice including empty
+   columns. Top cells are classified from same-suit progress and alignment.
+   Pixel-only grid and stack detection remains the fallback when that
+   OCR-position inference is unavailable.
 3. Reads the Microsoft game/deal number when it is present.
 4. Reconstructs the exact opening layout for a recognized Microsoft deal.
 5. For screenshots that do not show a deal number, reads card ranks and suits
