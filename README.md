@@ -227,7 +227,7 @@ engine.
 ### Screenshot recognition
 
 Choose **Import screenshot** in the game toolbar, paste an image from the
-clipboard, or use **Capture screen** to select a screen, window, or browser tab
+clipboard, or use **Capture game window** to select a screen, window, or browser tab
 through the Screen Capture API. Images are decoded with the browser Canvas API
 and never uploaded. The recognizer:
 

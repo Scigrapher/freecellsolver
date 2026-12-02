@@ -412,7 +412,8 @@ export class FreeCellApp {
               <button class="button button-primary image-choose-button" id="image-choose"
                 type="button">Choose screenshot</button>
               <button class="button button-quiet image-capture-button" id="image-capture"
-                type="button">Capture screen</button>
+                type="button"
+                title="Select the game window to attempt to import the game">Capture game window</button>
             </div>
           </div>
 
@@ -964,9 +965,8 @@ export class FreeCellApp {
       typeof navigator.mediaDevices?.getDisplayMedia === "function";
     this.imageChooseButton.disabled = busy;
     this.imageCaptureButton.disabled = busy || !canCapture;
-    this.imageCaptureButton.title = canCapture
-      ? "Capture a screen, window, or browser tab"
-      : "The Screen Capture API is not available in this browser";
+    this.imageCaptureButton.title =
+      "Select the game window to attempt to import the game";
     this.imageFileInput.disabled = busy;
     this.imageDropZone.setAttribute(
       "aria-disabled",
