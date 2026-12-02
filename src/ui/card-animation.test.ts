@@ -4,6 +4,9 @@ import {
   coerceAnimationTiming,
   DEFAULT_ANIMATION_TIMINGS,
   DEFAULT_HIGHLIGHT_DURATION_MS,
+  effectivePlaybackSpeed,
+  FOUNDATION_FINISH_SPEED,
+  foundationFinishStartIndex,
   movingCardGeometry,
   scaledPlaybackDuration,
 } from "./card-animation";
@@ -138,5 +141,56 @@ describe("card animation timing", () => {
         -50,
       ),
     ).toBe(0);
+  });
+});
+
+describe("foundation-only playback ending", () => {
+  it("finds the suffix where every remaining move sends a card to a foundation", () => {
+    const moves = [
+      { type: "tableau-to-tableau" },
+      { type: "tableau-to-freecell" },
+      { type: "freecell-to-foundation" },
+      { type: "tableau-to-foundation" },
+      { type: "freecell-to-foundation" },
+    ];
+
+    expect(foundationFinishStartIndex(moves)).toBe(2);
+  });
+
+  it("returns null when any move after the foundation run is not a foundation move", () => {
+    const moves = [
+      { type: "tableau-to-foundation" },
+      { type: "freecell-to-foundation" },
+      { type: "freecell-to-tableau" },
+    ];
+
+    expect(foundationFinishStartIndex(moves)).toBeNull();
+    expect(foundationFinishStartIndex([])).toBeNull();
+  });
+
+  it("uses at least five-times speed only for the foundation suffix", () => {
+    expect(effectivePlaybackSpeed(1, 3, 2)).toBe(1);
+    expect(effectivePlaybackSpeed(1, 3, 3)).toBe(FOUNDATION_FINISH_SPEED);
+    expect(effectivePlaybackSpeed(0.5, 3, 4)).toBe(FOUNDATION_FINISH_SPEED);
+    expect(effectivePlaybackSpeed(5, 3, 4)).toBe(5);
+    expect(effectivePlaybackSpeed(6, 3, 4)).toBe(6);
+    expect(effectivePlaybackSpeed(1, null, 4)).toBe(1);
+  });
+
+  it("applies five-times speed to every animation timing component", () => {
+    const playbackSpeed = effectivePlaybackSpeed(1, 0, 0);
+    const timings = {
+      highlightMs: 1_000,
+      moveMs: 420,
+      staggerMs: 45,
+      pauseMs: 130,
+    };
+
+    expect(
+      scaledPlaybackDuration(timings.highlightMs, playbackSpeed),
+    ).toBe(200);
+    expect(scaledPlaybackDuration(timings.moveMs, playbackSpeed)).toBe(84);
+    expect(scaledPlaybackDuration(timings.staggerMs, playbackSpeed)).toBe(9);
+    expect(scaledPlaybackDuration(timings.pauseMs, playbackSpeed)).toBe(26);
   });
 });

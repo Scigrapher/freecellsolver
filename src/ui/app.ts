@@ -26,6 +26,8 @@ import {
   ANIMATION_TIMING_BOUNDS,
   coerceAnimationTiming,
   DEFAULT_ANIMATION_TIMINGS,
+  effectivePlaybackSpeed,
+  foundationFinishStartIndex,
   movingCardGeometry,
   scaledPlaybackDuration,
   type AnimationTimings,
@@ -1552,6 +1554,10 @@ export class FreeCellApp {
     this.setStatus("working", "Animating solution…");
     this.updateControls();
 
+    const foundationFinishStart = foundationFinishStartIndex(
+      this.steps.map((step) => step.move),
+    );
+
     while (this.isPlaying && generation === this.playbackGeneration) {
       if (this.stepIndex >= this.steps.length) {
         this.stopPlayback();
@@ -1559,12 +1565,20 @@ export class FreeCellApp {
         break;
       }
       this.setPlaybackHighlightStep(this.stepIndex + 1);
-      await this.advanceToStep(this.stepIndex + 1, true);
+      const playbackSpeed = effectivePlaybackSpeed(
+        this.speed,
+        foundationFinishStart,
+        this.stepIndex,
+      );
+      await this.advanceToStep(this.stepIndex + 1, true, playbackSpeed);
       if (!this.isPlaying || generation !== this.playbackGeneration) {
         break;
       }
       await delay(
-        scaledPlaybackDuration(this.animationTimings.pauseMs, this.speed),
+        scaledPlaybackDuration(
+          this.animationTimings.pauseMs,
+          playbackSpeed,
+        ),
       );
     }
   }
@@ -1616,10 +1630,14 @@ export class FreeCellApp {
     }
   }
 
-  private async advanceToStep(targetIndex: number, animate: boolean): Promise<void> {
+  private async advanceToStep(
+    targetIndex: number,
+    animate: boolean,
+    playbackSpeed = this.speed,
+  ): Promise<void> {
     while (this.stepIndex < targetIndex) {
       const step = this.steps[this.stepIndex];
-      const advanced = await this.animateStep(step, animate);
+      const advanced = await this.animateStep(step, animate, playbackSpeed);
       if (!advanced) {
         return;
       }
@@ -1631,7 +1649,11 @@ export class FreeCellApp {
     }
   }
 
-  private async animateStep(step: TimelineStep, animate: boolean): Promise<boolean> {
+  private async animateStep(
+    step: TimelineStep,
+    animate: boolean,
+    playbackSpeed = this.speed,
+  ): Promise<boolean> {
     this.clearMovingCardAnimation();
     const sourceElements = animate
       ? this.findCardElements(step.cards)
@@ -1695,7 +1717,10 @@ export class FreeCellApp {
     }
 
     await delay(
-      scaledPlaybackDuration(this.animationTimings.highlightMs, this.speed),
+      scaledPlaybackDuration(
+        this.animationTimings.highlightMs,
+        playbackSpeed,
+      ),
     );
     if (this.movingCardLayer !== layer) {
       return false;
@@ -1762,11 +1787,11 @@ export class FreeCellApp {
         {
           duration: scaledPlaybackDuration(
             this.animationTimings.moveMs,
-            this.speed,
+            playbackSpeed,
           ),
           delay: scaledPlaybackDuration(
             index * this.animationTimings.staggerMs,
-            this.speed,
+            playbackSpeed,
           ),
           easing: "cubic-bezier(.2,.72,.25,1)",
           fill: "both",

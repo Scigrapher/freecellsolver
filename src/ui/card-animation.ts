@@ -20,6 +20,11 @@ export const DEFAULT_HIGHLIGHT_DURATION_MS = 1_000;
 export const DEFAULT_MOVE_DURATION_MS = 420;
 export const DEFAULT_MOVE_STAGGER_MS = 45;
 export const DEFAULT_MOVE_PAUSE_MS = 130;
+export const FOUNDATION_FINISH_SPEED = 5;
+
+export interface PlaybackMoveLike {
+  readonly type: string;
+}
 
 export interface AnimationTimings {
   highlightMs: number;
@@ -87,6 +92,42 @@ export function scaledPlaybackDuration(
   const speed =
     Number.isFinite(playbackSpeed) && playbackSpeed > 0 ? playbackSpeed : 1;
   return Math.max(0, durationAtOneTimes) / speed;
+}
+
+/**
+ * Returns the first step in the timeline's foundation-only suffix, or null
+ * when the timeline contains any later non-foundation move.
+ */
+export function foundationFinishStartIndex(
+  moves: readonly PlaybackMoveLike[],
+): number | null {
+  let index = moves.length;
+  while (
+    index > 0 &&
+    (moves[index - 1].type === "tableau-to-foundation" ||
+      moves[index - 1].type === "freecell-to-foundation")
+  ) {
+    index -= 1;
+  }
+  return index < moves.length ? index : null;
+}
+
+/**
+ * During playback, the foundation-only ending runs at at least 5x while every
+ * other step retains the selected speed.
+ */
+export function effectivePlaybackSpeed(
+  selectedPlaybackSpeed: number,
+  foundationFinishStart: number | null,
+  stepIndex: number,
+): number {
+  const selected =
+    Number.isFinite(selectedPlaybackSpeed) && selectedPlaybackSpeed > 0
+      ? selectedPlaybackSpeed
+      : 1;
+  return foundationFinishStart !== null && stepIndex >= foundationFinishStart
+    ? Math.max(FOUNDATION_FINISH_SPEED, selected)
+    : selected;
 }
 
 export function movingCardGeometry(
