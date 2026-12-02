@@ -2016,6 +2016,45 @@ fieldset.settings-field {
   font-size: 0.52rem;
 }
 
+.editor-review-notice {
+  margin: 0 0 16px;
+  padding: 11px 13px;
+  border: 1px solid rgba(201, 151, 77, 0.32);
+  border-radius: 10px;
+  background: rgba(217, 173, 97, 0.12);
+  color: #765927;
+  font-size: 0.75rem;
+  line-height: 1.5;
+}
+
+.editor-review-notice[hidden] {
+  display: none;
+}
+
+.playing-card.is-import-unknown {
+  outline: 2px solid rgba(201, 151, 77, 0.72);
+  outline-offset: -2px;
+}
+
+.editor-unknown-badge {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  z-index: 4;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border: 1px solid rgba(94, 61, 15, 0.42);
+  border-radius: 999px;
+  background: #f4c86c;
+  box-shadow: 0 2px 6px rgba(74, 47, 12, 0.24);
+  color: #38260b;
+  font-family: "DM Mono", monospace;
+  font-size: 0.62rem;
+  font-weight: 700;
+}
+
 .foundation-input > span b {
   margin-right: 4px;
   font-size: 0.9rem;

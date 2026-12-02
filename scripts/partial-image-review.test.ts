@@ -1,0 +1,79 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+
+const app = readFileSync(new URL("../src/ui/app.ts", import.meta.url), "utf8");
+const imageImport = readFileSync(
+  new URL("../src/ui/image-import.ts", import.meta.url),
+  "utf8",
+);
+const styles = readFileSync(
+  new URL("../src/styles.css", import.meta.url),
+  "utf8",
+);
+
+function ruleFor(selector: string): string {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = styles.match(new RegExp(`(?:^|\\n)${escaped}\\s*\\{([^}]*)\\}`));
+  if (!match) {
+    throw new Error(`Missing CSS rule for ${selector}`);
+  }
+  return match[1];
+}
+
+describe("partial image import review", () => {
+  it("turns an incomplete assignment into a reviewable position", () => {
+    expect(imageImport).toContain("reviewPosition: EditorPosition");
+    expect(imageImport).toContain("isPartial: boolean");
+    expect(imageImport).toContain(
+      "export function buildPartialReviewPosition(",
+    );
+    expect(imageImport).toMatch(
+      /reviewPosition = buildPartialReviewPosition\(\{[\s\S]*?knownFoundations: foundations,[\s\S]*?uncertainCards: uncertainCardValues,/,
+    );
+    expect(imageImport).toContain("snapshot: complete ? snapshot : null");
+    expect(imageImport).toMatch(/isPartial: !assigned\.complete/);
+  });
+
+  it("keeps a dead-end only when no board cards were detected", () => {
+    expect(imageImport).toMatch(
+      /assigned\.recognizedCards === 0 && !detectedAnyCards[\s\S]*?throw new Error\(/,
+    );
+    expect(imageImport).toContain(
+      "Import just the game window, not the whole screen.",
+    );
+  });
+
+  it("falls back to a staged review position if assignment throws", () => {
+    expect(imageImport).toMatch(
+      /try \{\s*assigned = assignCards\(cardGuesses, topRow, deck, geometry\);\s*\} catch \(error\) \{[\s\S]*?const reviewPosition = buildPartialReviewPosition\(\{[\s\S]*?snapshot: null,\s*reviewPosition,\s*complete: false,/,
+    );
+  });
+
+  it("offers Review position and opens the imported review model", () => {
+    expect(app).toMatch(/>\s*Review position\s*<\/button>/);
+    expect(app).toMatch(/result\.isPartial[\s\S]*?"Review position"/);
+    expect(app).toMatch(
+      /this\.editorState = cloneEditorPosition\(result\.reviewPosition\)/,
+    );
+    expect(app).toContain(
+      "Partial screenshot import: drag the marked cards into place until the position is valid.",
+    );
+  });
+
+  it("labels unknown cards in every editor zone and in foundations", () => {
+    expect(app).toContain('id="editor-review-notice"');
+    expect(app).toMatch(
+      /private editorCardMarkup\(card: Card\): string[\s\S]*?unknownCards\?\.includes\(card\)[\s\S]*?editor-unknown-badge/,
+    );
+    expect(app).toContain("${unknownInRow} unknown");
+    expect(ruleFor(".editor-review-notice")).toContain(
+      "background: rgba(217, 173, 97, 0.12)",
+    );
+    expect(ruleFor(".playing-card.is-import-unknown")).toContain(
+      "outline: 2px solid rgba(201, 151, 77, 0.72)",
+    );
+    expect(ruleFor(".editor-unknown-badge")).toContain(
+      "background: #f4c86c",
+    );
+  });
+});

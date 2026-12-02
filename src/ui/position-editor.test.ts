@@ -105,6 +105,21 @@ describe("position editor operations", () => {
     expect(position.columns[7].map(cardCode)).toEqual(["KD"]);
   });
 
+  it("clears an import-unknown marker when the user moves that card", () => {
+    let position = clearedEditor();
+    const sixOfHearts = parseCard("6H");
+    position.unknownCards = [sixOfHearts];
+
+    position = moveEditorCard(
+      position,
+      foundationSource(position, 2, "6H"),
+      { kind: "column", index: 2 },
+    );
+
+    expect(position.columns[2]).toEqual([sixOfHearts]);
+    expect(position.unknownCards).not.toContain(sixOfHearts);
+  });
+
   it("returns a card dropped on any foundation to its sorted suit row", () => {
     let position = clearedEditor();
     position = moveEditorCard(

@@ -243,6 +243,8 @@ and never uploaded. The recognizer:
    representative Microsoft, Solitaired, and Freecell.game card themes.
 5. Uses the one-of-each-card rule in a FreeCell deck to correct ambiguous rank
    labels, then opens the detected position in the editor for review.
+6. If only part of the layout is readable, opens the position editor with every
+   unresolved card staged and clearly marked as unknown in the foundations.
 
 OCR worker, core, and English language assets are served from
 `public/tesseract/`. No image or recognition request goes to an external

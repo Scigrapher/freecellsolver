@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildPartialReviewPosition,
   countRankRowsFromBlocks,
   estimateStackStepFromRankBlockTops,
   inferTableauColumnGrid,
@@ -8,6 +9,7 @@ import {
   reconcileEmptyTopCounts,
   type ColumnBox,
 } from "./image-import";
+import { CARD_COUNT, cardCode, parseCard } from "../solver/cards";
 import { RANK_TEMPLATES } from "./rank-templates";
 import { SUIT_TEMPLATES } from "./suit-templates";
 
@@ -16,6 +18,43 @@ function columnRun(left: number, width: number, score = 10_000): ColumnBox {
 }
 
 describe("image import recognition helpers", () => {
+  it("stages unresolved cards in foundations for partial import review", () => {
+    const deck = Array.from({ length: CARD_COUNT }, (_, card) => card);
+    const aceOfClubs = parseCard("AC");
+    const sevenOfHearts = parseCard("7H");
+    const review = buildPartialReviewPosition({
+      deck,
+      columns: [[aceOfClubs, -1], [sevenOfHearts]],
+      freeCells: [null, null, null, null],
+      knownFoundations: [2, 0, 0, 0],
+      uncertainCards: [sevenOfHearts],
+    });
+
+    expect(review.columns.map((column) => column.map(cardCode))).toEqual([
+      ["AC"],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+    ]);
+    expect(
+      [
+        ...review.columns.flat(),
+        ...review.freeCells.filter((card): card is number => card !== null),
+        ...review.foundations.flat(),
+      ],
+    ).toHaveLength(CARD_COUNT);
+    expect(review.foundations[0].map(cardCode)).toContain("2C");
+    expect(review.foundations[2].map(cardCode)).toContain("7H");
+    expect(review.unknownCards).not.toContain(parseCard("2C"));
+    expect(review.unknownCards).toContain(parseCard("3C"));
+    expect(review.unknownCards).toContain(sevenOfHearts);
+    expect(review.unknownCards).not.toContain(aceOfClubs);
+  });
+
   it("extracts a Microsoft deal number from noisy header OCR", () => {
     expect(parseRecognizedGameNumber("Game:\n#4885659")).toBe(4_885_659);
     expect(parseRecognizedGameNumber("Game # 617")).toBe(617);

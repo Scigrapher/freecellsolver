@@ -27,6 +27,12 @@ export interface EditorPosition {
   columns: Card[][];
   freeCells: Array<Card | null>;
   foundations: Card[][];
+  /**
+   * Cards whose exact identity or location is uncertain after image import.
+   * The cards still exist in the normal position; this metadata only controls
+   * the review labels and is cleared as the user moves each card.
+   */
+  unknownCards?: Card[];
 }
 
 export interface EditorValidation {
@@ -39,6 +45,7 @@ const SUIT_SYMBOLS = ["♣", "♦", "♥", "♠"] as const;
 
 export function editorPositionFromSnapshot(
   snapshot: PositionSnapshot,
+  unknownCards: readonly Card[] = [],
 ): EditorPosition {
   return {
     columns: snapshot.columns.map((column) => [...column]),
@@ -46,6 +53,7 @@ export function editorPositionFromSnapshot(
     foundations: snapshot.foundations.map((count, suit) =>
       Array.from({ length: count }, (_, rank) => suit * 13 + rank),
     ),
+    unknownCards: [...unknownCards],
   };
 }
 
@@ -54,6 +62,7 @@ export function cloneEditorPosition(position: EditorPosition): EditorPosition {
     columns: position.columns.map((column) => [...column]),
     freeCells: [...position.freeCells],
     foundations: position.foundations.map((cards) => [...cards]),
+    unknownCards: [...(position.unknownCards ?? [])],
   };
 }
 
@@ -66,6 +75,7 @@ export function clearEditorPositionToFoundations(
     foundations: SUITS.map((_, suit) =>
       Array.from({ length: 13 }, (_, rank) => suit * 13 + rank),
     ),
+    unknownCards: [],
   };
 }
 
@@ -76,6 +86,9 @@ export function moveEditorCard(
 ): EditorPosition {
   const next = cloneEditorPosition(position);
   const card = removeEditorCard(next, source);
+  if (next.unknownCards?.length) {
+    next.unknownCards = next.unknownCards.filter((unknown) => unknown !== card);
+  }
   const adjustedTarget =
     source.kind === "column" &&
     target.kind === "column" &&

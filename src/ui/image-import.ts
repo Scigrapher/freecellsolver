@@ -9,6 +9,7 @@ import {
   type Card,
 } from "../solver/cards";
 import { GameState, type PositionSnapshot } from "../solver/state";
+import type { EditorPosition } from "./position-editor";
 import { RANK_TEMPLATES } from "./rank-templates";
 import { SUIT_TEMPLATES } from "./suit-templates";
 
@@ -46,11 +47,21 @@ export interface ImageRecognitionResult {
   imageWidth: number;
   imageHeight: number;
   tableauCounts: number[];
-  snapshot: PositionSnapshot;
+  snapshot: PositionSnapshot | null;
+  reviewPosition: EditorPosition;
+  isPartial: boolean;
   confidence: number;
   recognizedCards: number;
   usedOpeningLayout: boolean;
   warnings: string[];
+}
+
+export interface PartialReviewInput {
+  deck: readonly Card[];
+  columns: ReadonlyArray<readonly number[]>;
+  freeCells: ReadonlyArray<Card | null>;
+  knownFoundations: readonly number[];
+  uncertainCards?: readonly Card[];
 }
 
 export interface ColumnBox {
@@ -225,6 +236,80 @@ function cloneSnapshot(snapshot: PositionSnapshot): PositionSnapshot {
     columns: snapshot.columns.map((column) => [...column]),
     freeCells: [...snapshot.freeCells],
     foundations: [...snapshot.foundations],
+  };
+}
+
+/**
+ * Build a complete 52-card editor position from an incomplete recognition.
+ *
+ * Recognized cards stay in their detected tableau/free-cell locations. Every
+ * other card is staged in its suit foundation row so the user can drag it into
+ * place. Cards that were not confidently identified, and staged cards beyond
+ * the detected foundation prefix, are marked as unknown.
+ */
+export function buildPartialReviewPosition(
+  input: PartialReviewInput,
+): EditorPosition {
+  const deck = [...new Set(input.deck)].filter(
+    (card): card is Card =>
+      Number.isInteger(card) && card >= 0 && card < CARD_COUNT,
+  );
+  const deckSet = new Set(deck);
+  const uncertain = new Set(
+    (input.uncertainCards ?? []).filter((card) => deckSet.has(card)),
+  );
+  const placed = new Set<Card>();
+
+  const takePlacement = (card: number): Card | null => {
+    if (
+      !Number.isInteger(card) ||
+      card < 0 ||
+      card >= CARD_COUNT ||
+      !deckSet.has(card as Card) ||
+      placed.has(card as Card) ||
+      uncertain.has(card as Card)
+    ) {
+      return null;
+    }
+    const validCard = card as Card;
+    placed.add(validCard);
+    return validCard;
+  };
+
+  const columns = Array.from({ length: TABLEAU_COLUMN_COUNT }, (_, index) =>
+    (input.columns[index] ?? [])
+      .map(takePlacement)
+      .filter((card): card is Card => card !== null),
+  );
+  const freeCells = Array.from({ length: FREE_CELL_COUNT }, (_, index) => {
+    const card = input.freeCells[index];
+    return card === null || card === undefined ? null : takePlacement(card);
+  });
+
+  const staged = deck
+    .filter((card) => !placed.has(card))
+    .sort((left, right) => left - right);
+  const foundations = SUITS.map((_, suit) =>
+    staged.filter((card) => Math.floor(card / 13) === suit),
+  );
+
+  const unknown = new Set<Card>();
+  for (const card of uncertain) {
+    unknown.add(card);
+  }
+  for (const card of staged) {
+    const suit = Math.floor(card / 13);
+    const rank = card % 13;
+    if (rank >= (input.knownFoundations[suit] ?? 0)) {
+      unknown.add(card);
+    }
+  }
+
+  return {
+    columns,
+    freeCells,
+    foundations,
+    unknownCards: [...unknown].sort((left, right) => left - right),
   };
 }
 
@@ -3022,7 +3107,9 @@ function assignCards(
   deck: Card[],
   geometry: BoardGeometry,
 ): {
-  snapshot: PositionSnapshot;
+  snapshot: PositionSnapshot | null;
+  reviewPosition: EditorPosition;
+  complete: boolean;
   recognizedCards: number;
   confidence: number;
   warnings: string[];
@@ -3193,7 +3280,7 @@ function assignCards(
     if (card < 0) {
       continue;
     }
-    if (guess.rank === card % 13) {
+    if (guess.rank === card % 13 && guess.suit === Math.floor(card / 13)) {
       recognizedCards += 1;
     } else {
       uncertainCards.push(guess);
@@ -3207,18 +3294,46 @@ function assignCards(
   }
   if (uncertainCards.length > 0) {
     warnings.push(
-      `${uncertainCards.length} card label${uncertainCards.length === 1 ? " was" : "s were"} corrected using the suit and rank constraints; review the editor.`,
+      `${uncertainCards.length} card label${uncertainCards.length === 1 ? " was" : "s were"} corrected using the suit and rank constraints and ${uncertainCards.length === 1 ? "is" : "are"} marked unknown for review.`,
     );
   }
 
   const snapshot = { columns, freeCells, foundations };
+  let structurallyComplete = false;
   try {
     GameState.fromSnapshot(snapshot);
+    structurallyComplete = remaining.size === 0;
   } catch (error) {
-    throw new Error(
+    warnings.push(
       error instanceof Error
         ? `The detected position is incomplete: ${error.message}`
         : "The detected position is incomplete.",
+    );
+  }
+
+  const uncertainCardValues = uncertainCards.flatMap((guess): Card[] => {
+    const card =
+      guess.kind === "freecell" && guess.index !== undefined
+        ? freeCells[guess.index]
+        : guess.column !== undefined && guess.index !== undefined
+          ? columns[guess.column][guess.index]
+          : null;
+    return card === null || card === undefined || card < 0 ? [] : [card];
+  });
+  const complete = structurallyComplete && recognizedCards === CARD_COUNT;
+  const reviewPosition = buildPartialReviewPosition({
+    deck,
+    columns,
+    freeCells,
+    knownFoundations: foundations,
+    uncertainCards: uncertainCardValues,
+  });
+  const unknownCount = reviewPosition.unknownCards?.length ?? 0;
+  if (!complete) {
+    warnings.push(
+      unknownCount > 0
+        ? `${unknownCount} unresolved card${unknownCount === 1 ? " is" : "s are"} staged as unknown in the foundations for review.`
+        : "Some unresolved card positions need review; use the foundation staging area to complete the position.",
     );
   }
 
@@ -3229,7 +3344,9 @@ function assignCards(
       : confidenceValues.reduce((sum, value) => sum + value, 0) /
         confidenceValues.length;
   return {
-    snapshot,
+    snapshot: complete ? snapshot : null,
+    reviewPosition,
+    complete,
     recognizedCards,
     confidence: clamp(averageConfidence, 0.25, 0.9),
     warnings,
@@ -3306,13 +3423,21 @@ export async function recognizeGameImage(
       isOpeningShape(geometry.tableauCounts, geometry.topSlotsOccupied)
     ) {
       progress({ label: "Matching the game's opening layout", progress: 0.82 });
+      const snapshot = openingMicrosoftSnapshot(header.gameNumber);
       return {
         gameName,
         gameNumber: header.gameNumber,
         imageWidth: bitmap.width,
         imageHeight: bitmap.height,
         tableauCounts: geometry.tableauCounts,
-        snapshot: openingMicrosoftSnapshot(header.gameNumber),
+        snapshot,
+        reviewPosition: buildPartialReviewPosition({
+          deck: deckForGame(header.gameNumber),
+          columns: snapshot.columns,
+          freeCells: snapshot.freeCells,
+          knownFoundations: snapshot.foundations,
+        }),
+        isPartial: false,
         confidence: 0.98,
         recognizedCards: 52,
         usedOpeningLayout: true,
@@ -3327,12 +3452,85 @@ export async function recognizeGameImage(
     const topRow = await recognizeTopRow(session, geometry);
     reconcileTableauCardTotal(geometry, topRow);
     const cardGuesses = await recognizeTableauCards(session, geometry);
-    const assigned = assignCards(
-      cardGuesses,
-      topRow,
-      deckForGame(header.gameNumber),
-      geometry,
-    );
+    const deck = deckForGame(header.gameNumber);
+    let assigned: ReturnType<typeof assignCards>;
+    try {
+      assigned = assignCards(cardGuesses, topRow, deck, geometry);
+    } catch (error) {
+      const fallbackColumns: Card[][] = Array.from(
+        { length: TABLEAU_COLUMN_COUNT },
+        () => [],
+      );
+      const guessesByColumn = new Map<number, CardGuess[]>();
+      for (const guess of cardGuesses) {
+        if (guess.column === undefined || guess.rank === null || guess.suit === null) {
+          continue;
+        }
+        const column = guessesByColumn.get(guess.column) ?? [];
+        column.push(guess);
+        guessesByColumn.set(guess.column, column);
+      }
+      for (const [columnIndex, columnGuesses] of guessesByColumn) {
+        fallbackColumns[columnIndex] = columnGuesses
+          .sort((left, right) => (left.index ?? 0) - (right.index ?? 0))
+          .map((guess) => cardFromParts(guess.rank!, guess.suit!));
+      }
+
+      const fallbackFreeCells: Array<Card | null> = Array(FREE_CELL_COUNT).fill(null);
+      for (let cell = 0; cell < FREE_CELL_COUNT; cell += 1) {
+        const topIndex = geometry.foundationsFirst ? FOUNDATION_COUNT + cell : cell;
+        const guess = topRow.cards[topIndex];
+        if (
+          topRow.occupied[topIndex] &&
+          guess?.rank !== null &&
+          guess?.rank !== undefined &&
+          guess.suit !== null &&
+          guess.suit !== undefined
+        ) {
+          fallbackFreeCells[cell] = cardFromParts(guess.rank, guess.suit);
+        }
+      }
+
+      const fallbackFoundations = [0, 0, 0, 0];
+      for (let slot = 0; slot < FOUNDATION_COUNT; slot += 1) {
+        const topIndex = geometry.foundationsFirst ? slot : FREE_CELL_COUNT + slot;
+        const rank = topRow.cards[topIndex]?.rank;
+        if (rank !== null && rank !== undefined) {
+          fallbackFoundations[geometry.foundationOrder[slot]] = rank + 1;
+        }
+      }
+
+      const reviewPosition = buildPartialReviewPosition({
+        deck,
+        columns: fallbackColumns,
+        freeCells: fallbackFreeCells,
+        knownFoundations: fallbackFoundations,
+      });
+      const recognizedCards =
+        fallbackFoundations.reduce((sum, count) => sum + count, 0) +
+        reviewPosition.columns.flat().length +
+        reviewPosition.freeCells.filter((card) => card !== null).length;
+      assigned = {
+        snapshot: null,
+        reviewPosition,
+        complete: false,
+        recognizedCards,
+        confidence: 0.35,
+        warnings: [
+          error instanceof Error
+            ? `Card assignment was incomplete: ${error.message}`
+            : "Card assignment was incomplete.",
+          "Unresolved cards are staged as unknown in the foundations for review.",
+        ],
+      };
+    }
+    const detectedAnyCards =
+      cardGuesses.length > 0 || topRow.occupied.some(Boolean);
+    if (assigned.recognizedCards === 0 && !detectedAnyCards) {
+      throw new Error(
+        "The game board could not be recognized. Import just the game window, not the whole screen.",
+      );
+    }
 
     return {
       gameName,
@@ -3340,7 +3538,9 @@ export async function recognizeGameImage(
       imageWidth: bitmap.width,
       imageHeight: bitmap.height,
       tableauCounts: geometry.tableauCounts,
-      snapshot: cloneSnapshot(assigned.snapshot),
+      snapshot: assigned.snapshot ? cloneSnapshot(assigned.snapshot) : null,
+      reviewPosition: assigned.reviewPosition,
+      isPartial: !assigned.complete,
       confidence: assigned.confidence,
       recognizedCards: assigned.recognizedCards,
       usedOpeningLayout: false,

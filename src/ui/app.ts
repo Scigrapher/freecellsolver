@@ -45,6 +45,7 @@ import { buildTimeline, type TimelineStep } from "./timeline";
 import {
   cardAtEditorSource,
   clearEditorPositionToFoundations,
+  cloneEditorPosition,
   editorPositionFromSnapshot,
   moveEditorCard,
   validateEditorPosition,
@@ -103,6 +104,7 @@ export class FreeCellApp {
   private transitionLayer: HTMLElement | null = null;
   private transitionResizeFrame = 0;
   private editorState: EditorPosition | null = null;
+  private editorReviewNotice: string | null = null;
   private editorDragSource: EditorCardSource | null = null;
   private editorDraggedCard: Card | null = null;
   private importedRecognition: ImageRecognitionResult | null = null;
@@ -157,6 +159,7 @@ export class FreeCellApp {
   private readonly searchStats!: HTMLElement;
   private readonly editorDialog!: HTMLDialogElement;
   private readonly editorStatus!: HTMLElement;
+  private readonly editorReviewNoticeElement!: HTMLElement;
   private readonly editorColumns!: HTMLElement;
   private readonly editorCells!: HTMLElement;
   private readonly editorFoundations!: HTMLElement;
@@ -348,6 +351,8 @@ export class FreeCellApp {
             foundation staging area. Drop onto a tableau card to insert there, or drag
             foundation cards back into play to build the position you want.
           </p>
+          <div class="editor-review-notice" id="editor-review-notice" role="status"
+            aria-live="polite" hidden></div>
 
           <div class="editor-section editor-top-row">
             <div>
@@ -437,7 +442,7 @@ export class FreeCellApp {
               Cancel
             </button>
             <button class="button button-primary" type="button" id="image-review" disabled>
-              Review detected layout
+              Review position
             </button>
           </div>
         </form>
@@ -635,6 +640,7 @@ export class FreeCellApp {
       searchStats: get<HTMLElement>("#search-stats"),
       editorDialog: get<HTMLDialogElement>("#position-editor"),
       editorStatus: get<HTMLElement>("#editor-validation"),
+      editorReviewNoticeElement: get<HTMLElement>("#editor-review-notice"),
       editorColumns: get<HTMLElement>("#column-editor"),
       editorCells: get<HTMLElement>("#freecell-editor"),
       editorFoundations: get<HTMLElement>("#foundation-editor"),
@@ -1053,12 +1059,18 @@ export class FreeCellApp {
   private renderImageImportResult(result: ImageRecognitionResult): void {
     const confidence = Math.round(result.confidence * 100);
     const hasWarnings = result.warnings.length > 0;
-    this.imageImportStatus.dataset.tone = hasWarnings ? "warning" : "success";
+    this.imageImportStatus.dataset.tone =
+      result.isPartial || hasWarnings ? "warning" : "success";
     this.imageImportStatus.textContent = result.usedOpeningLayout
       ? `Recognized the opening layout for ${result.gameName}. Review the cards before applying.`
+      : result.isPartial
+        ? `Recognized part of ${result.gameName}. Review the detected cards and assign the unknown cards staged in the foundations.`
       : hasWarnings
         ? "A position was detected, but some card labels need review."
         : `Recognized ${result.gameName}. Review the detected cards before applying.`;
+    this.imageReviewButton.textContent = result.isPartial
+      ? "Review position"
+      : "Review detected layout";
 
     this.imageImportSummary.hidden = false;
     this.imageImportSummary.innerHTML = `
@@ -1080,7 +1092,7 @@ export class FreeCellApp {
       </div>
       <div>
         <span>Method</span>
-        <strong>${result.usedOpeningLayout ? "Game opening layout" : "Visible card labels"}</strong>
+        <strong>${result.usedOpeningLayout ? "Game opening layout" : result.isPartial ? "Partial card recognition" : "Visible card labels"}</strong>
       </div>
       <div>
         <span>Confidence</span>
@@ -1103,7 +1115,10 @@ export class FreeCellApp {
       return;
     }
     this.stopEverything();
-    this.editorState = editorPositionFromSnapshot(result.snapshot);
+    this.editorState = cloneEditorPosition(result.reviewPosition);
+    this.editorReviewNotice = result.isPartial
+      ? "Partial screenshot import: drag the marked cards into place until the position is valid."
+      : null;
     this.imageImportDialog.close();
     this.editorDialog.returnValue = "";
     this.renderEditor();
@@ -2644,6 +2659,7 @@ export class FreeCellApp {
 
   private populateEditor(): void {
     this.editorState = editorPositionFromSnapshot(this.currentState.toSnapshot());
+    this.editorReviewNotice = null;
     this.renderEditor();
   }
 
@@ -2659,6 +2675,7 @@ export class FreeCellApp {
       return;
     }
     this.editorState = clearEditorPositionToFoundations(this.editorState);
+    this.editorReviewNotice = null;
     this.clearEditorDropHighlights();
     this.renderEditor();
   }
@@ -2668,6 +2685,16 @@ export class FreeCellApp {
     if (!state) {
       return;
     }
+
+    const unknownCount = state.unknownCards?.length ?? 0;
+    this.editorReviewNoticeElement.hidden = this.editorReviewNotice === null;
+    this.editorReviewNoticeElement.textContent =
+      this.editorReviewNotice === null
+        ? ""
+        : unknownCount > 0
+          ? `${this.editorReviewNotice} ${unknownCount} card${unknownCount === 1 ? " is" : "s are"} currently marked unknown.`
+          : this.editorReviewNotice;
+    this.editorReviewNoticeElement.dataset.unknownCount = String(unknownCount);
 
     this.editorColumns.innerHTML = state.columns
       .map(
@@ -2684,7 +2711,7 @@ export class FreeCellApp {
                        data-editor-draggable="true" data-drag-kind="column"
                        data-drag-index="${columnIndex}" data-card-index="${cardIndex}"
                        style="--card-index:${cardIndex}">
-                    ${this.cardMarkup(card, "editor-card")}
+                    ${this.editorCardMarkup(card)}
                   </div>
                 `,
               )
@@ -2708,7 +2735,7 @@ export class FreeCellApp {
                   <div class="editor-cell-card" draggable="true"
                        data-editor-draggable="true" data-drag-kind="freecell"
                        data-drag-index="${index}">
-                    ${this.cardMarkup(card, "editor-card")}
+                    ${this.editorCardMarkup(card)}
                   </div>
                 `
             }
@@ -2719,13 +2746,16 @@ export class FreeCellApp {
 
     this.editorFoundations.innerHTML = state.foundations
       .map((cards, suit) => {
+        const unknownInRow = cards.filter((card) =>
+          state.unknownCards?.includes(card),
+        ).length;
         return `
-          <div class="editor-drop-zone editor-foundation-row ${cards.length === 13 ? "is-complete" : ""}"
+          <div class="editor-drop-zone editor-foundation-row ${cards.length === 13 && unknownInRow === 0 ? "is-complete" : ""}"
                data-editor-zone="foundation" data-zone-index="${suit}">
             <div class="editor-foundation-heading ${suit === 1 || suit === 2 ? "red" : ""}">
               <span class="editor-suit">${SUIT_GLYPHS[suit]}</span>
               <strong>${SUIT_NAMES[suit]}</strong>
-              <span>${cards.length} / 13</span>
+              <span>${cards.length} / 13${unknownInRow > 0 ? ` · ${unknownInRow} unknown` : ""}</span>
             </div>
             <div class="editor-foundation-cards">
               ${Array.from({ length: 13 }, (_, rank) => {
@@ -2742,7 +2772,7 @@ export class FreeCellApp {
                   <div class="editor-foundation-card" draggable="true"
                        data-editor-draggable="true" data-drag-kind="foundation"
                        data-drag-index="${suit}" data-card-index="${cardIndex}">
-                    ${this.cardMarkup(card, "editor-card")}
+                    ${this.editorCardMarkup(card)}
                   </div>
                 `;
               }).join("")}
@@ -2753,6 +2783,17 @@ export class FreeCellApp {
       .join("");
 
     this.validateEditor();
+  }
+
+  private editorCardMarkup(card: Card): string {
+    const unknown = this.editorState?.unknownCards?.includes(card) ?? false;
+    return this.cardMarkup(
+      card,
+      `editor-card${unknown ? " is-import-unknown" : ""}`,
+      unknown
+        ? '<span class="editor-unknown-badge" title="Unknown from screenshot import">?</span>'
+        : "",
+    );
   }
 
   private beginEditorDrag(event: DragEvent): void {
@@ -2912,7 +2953,7 @@ export class FreeCellApp {
     preview.dataset.zoneIndex = String(columnIndex);
     preview.style.setProperty("--preview-index", String(insertIndex));
     preview.setAttribute("aria-hidden", "true");
-    preview.innerHTML = this.cardMarkup(card, "editor-card");
+    preview.innerHTML = this.editorCardMarkup(card);
     zone.append(preview);
 
     zone
