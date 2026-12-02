@@ -220,6 +220,20 @@ summary {
   stroke: rgb(110 174 255 / 72%);
 }
 
+.registration-anchor {
+  fill: rgb(73 190 255 / 72%);
+  stroke: #d6f2ff;
+  stroke-width: 2;
+}
+
+.registration-anchor.anchor-tableau-top {
+  fill: rgb(255 151 72 / 76%);
+}
+
+.registration-anchor.anchor-stack-center {
+  fill: rgb(173 115 255 / 72%);
+}
+
 .crop-rect {
   fill: rgb(255 207 73 / 24%);
   stroke: #ffd84d;

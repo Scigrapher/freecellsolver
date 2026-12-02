@@ -341,8 +341,9 @@ ${report.entries
 - Rank and suit accuracies are measured at the expected card location; unknown
   predictions are excluded from those confusion denominators but still count
   as placement errors.
-- Diagnostics crop rectangles and per-cell predictions are stored in the JSON
-  report beside this summary.
+- Registered column, tableau-top, stack-center, foundation, and free-cell
+  anchor evidence plus refined crop rectangles and per-cell predictions are
+  stored in the JSON report beside this summary.
 `;
 }
 
@@ -440,12 +441,14 @@ async function main(): Promise<void> {
     const diagnosticDom = await session.evaluate<{
       overlays: number;
       geometryRects: number;
+      anchorMarkers: number;
       cropRects: number;
       summaries: number;
     }>(
       `({
         overlays: document.querySelectorAll(".diagnostic-image svg").length,
         geometryRects: document.querySelectorAll(".geometry-rect").length,
+        anchorMarkers: document.querySelectorAll(".registration-anchor").length,
         cropRects: document.querySelectorAll(".crop-rect, .crop-missing").length,
         summaries: document.querySelectorAll("#summary .metric-grid > div").length
       })`,
@@ -454,6 +457,7 @@ async function main(): Promise<void> {
     if (
       diagnosticDom.overlays !== corpus.corpus.entries.length ||
       diagnosticDom.geometryRects === 0 ||
+      diagnosticDom.anchorMarkers === 0 ||
       diagnosticDom.summaries === 0
     ) {
       throw new Error(

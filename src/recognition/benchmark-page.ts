@@ -133,6 +133,18 @@ function renderDiagnosticOverlay(
       </rect>
     `;
   });
+  const anchorMarkers = (diagnostics.anchors ?? []).map((anchor) => `
+    <circle
+      class="registration-anchor anchor-${anchor.kind}"
+      cx="${anchor.rect.x + anchor.rect.width / 2}"
+      cy="${anchor.rect.y + anchor.rect.height / 2}"
+      r="${Math.max(3, Math.max(anchor.rect.width, anchor.rect.height) / 2)}"
+    >
+      <title>${escapeHtml(
+        `${anchor.kind} · ${Math.round(anchor.confidence * 100)}% · ${anchor.method}`,
+      )}</title>
+    </circle>
+  `);
   const imageUrl = new URL(
     entry.image,
     new URL("/recognition/corpus.v1.json", document.baseURI),
@@ -152,6 +164,7 @@ function renderDiagnosticOverlay(
       >
         ${geometryRects.join("")}
         ${cropRects.join("")}
+        ${anchorMarkers.join("")}
       </svg>
     </div>
   `;

@@ -1,5 +1,5 @@
 export const RECOGNITION_DIAGNOSTICS_SCHEMA_VERSION =
-  "freecell-recognition-diagnostics/v1";
+  "freecell-recognition-diagnostics/v2";
 
 export interface RecognitionRect {
   x: number;
@@ -46,6 +46,22 @@ export interface RecognitionGeometryDiagnostic {
   notes?: string[];
 }
 
+export type RecognitionAnchorKind =
+  | "column-center"
+  | "tableau-top"
+  | "stack-center"
+  | "foundation-region"
+  | "free-cell-region";
+
+export interface RecognitionAnchorDiagnostic {
+  id: string;
+  kind: RecognitionAnchorKind;
+  rect: RecognitionRect;
+  confidence: number;
+  method: string;
+  notes?: string[];
+}
+
 export interface RecognitionDiagnosticsSnapshot {
   schemaVersion: typeof RECOGNITION_DIAGNOSTICS_SCHEMA_VERSION;
   image: {
@@ -61,6 +77,7 @@ export interface RecognitionDiagnosticsSnapshot {
     reason: string;
   } | null;
   geometry: RecognitionGeometryDiagnostic[];
+  anchors: RecognitionAnchorDiagnostic[];
   crops: RecognitionCropDiagnostic[];
 }
 
@@ -72,6 +89,7 @@ export interface RecognitionDiagnosticsRecorder {
     profile: NonNullable<RecognitionDiagnosticsSnapshot["sourceProfile"]>,
   ): void;
   addGeometry(geometry: RecognitionGeometryDiagnostic): void;
+  addAnchor(anchor: RecognitionAnchorDiagnostic): void;
   addCrop(crop: RecognitionCropDiagnostic): void;
   snapshot(): RecognitionDiagnosticsSnapshot;
 }
@@ -95,6 +113,7 @@ export class RecognitionDiagnosticsCollector
   private image: RecognitionDiagnosticsSnapshot["image"] = null;
   private sourceProfile: RecognitionDiagnosticsSnapshot["sourceProfile"] = null;
   private readonly geometry: RecognitionGeometryDiagnostic[] = [];
+  private readonly anchors: RecognitionAnchorDiagnostic[] = [];
   private readonly crops: RecognitionCropDiagnostic[] = [];
 
   setImage(
@@ -114,6 +133,15 @@ export class RecognitionDiagnosticsCollector
       ...geometry,
       rects: geometry.rects.map(normalizeDiagnosticRect),
       notes: geometry.notes ? [...geometry.notes] : undefined,
+    });
+  }
+
+  addAnchor(anchor: RecognitionAnchorDiagnostic): void {
+    this.anchors.push({
+      ...anchor,
+      rect: normalizeDiagnosticRect(anchor.rect),
+      confidence: Math.max(0, Math.min(1, finiteNonNegative(anchor.confidence))),
+      notes: anchor.notes ? [...anchor.notes] : undefined,
     });
   }
 
@@ -149,6 +177,11 @@ export class RecognitionDiagnosticsCollector
         ...item,
         rects: item.rects.map((rect) => ({ ...rect })),
         notes: item.notes ? [...item.notes] : undefined,
+      })),
+      anchors: this.anchors.map((anchor) => ({
+        ...anchor,
+        rect: { ...anchor.rect },
+        notes: anchor.notes ? [...anchor.notes] : undefined,
       })),
       crops: this.crops.map((crop) => ({
         ...crop,

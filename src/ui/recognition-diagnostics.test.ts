@@ -25,6 +25,14 @@ describe("recognition diagnostics", () => {
       kind: "tableau-lattice",
       rects: [{ x: -1, y: 2, width: 0, height: 10 }],
     });
+    diagnostics.addAnchor({
+      id: "anchor",
+      kind: "column-center",
+      rect: { x: 5, y: 6, width: 2, height: 2 },
+      confidence: 1.2,
+      method: "test",
+      notes: ["registered"],
+    });
     diagnostics.addCrop({
       id: "crop",
       kind: "tableau-rank",
@@ -49,6 +57,8 @@ describe("recognition diagnostics", () => {
       width: 1,
       height: 10,
     });
+    expect(snapshot.anchors[0].confidence).toBe(1);
+    expect(snapshot.anchors[0].notes).toEqual(["registered"]);
     expect(snapshot.crops[0].prediction?.confidence).toBe(1);
     expect(snapshot.crops[0].prediction?.rankScores).toEqual([0.9]);
   });

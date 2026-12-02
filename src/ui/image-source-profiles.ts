@@ -273,6 +273,20 @@ export function detectImageSourceProfile(
   }
 
   if (
+    aspect >= 0.82 &&
+    aspect <= 1.22 &&
+    (signals.greenBackground || signals.theme === "green") &&
+    mobileHeaderCue(header)
+  ) {
+    return match(
+      IMAGE_SOURCE_PROFILES["microsoft-solitaire-desktop"],
+      0.74,
+      "theme-and-aspect",
+      "The compact green tabletop and game toolbar match Microsoft Solitaire desktop.",
+    );
+  }
+
+  if (
     (aspect <= 1 / 1.75 || aspect >= 1.75) &&
     (mobileHeaderCue(header) ||
       signals.greenBackground ||

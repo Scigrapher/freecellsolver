@@ -112,6 +112,22 @@ describe("image source profiles", () => {
     expect(result.confidence).toBeLessThan(0.5);
   });
 
+  it("recognizes the Microsoft shell from a compact green desktop tabletop", () => {
+    const result = detectImageSourceProfile(
+      signals({
+        width: 1004,
+        height: 966,
+        headerText: "Menu 0 XP Game: 0:00",
+        theme: "green",
+        greenBackground: true,
+      }),
+    );
+
+    expect(result.profile.id).toBe("microsoft-solitaire-desktop");
+    expect(result.method).toBe("theme-and-aspect");
+    expect(result.confidence).toBeGreaterThan(0.7);
+  });
+
   it("uses profile proportions to recover empty columns around observed cards", () => {
     const profile = IMAGE_SOURCE_PROFILES["microsoft-solitaire-desktop"];
     const layout = profile.layout!;

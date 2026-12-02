@@ -234,7 +234,11 @@ and never uploaded. The recognizer:
    Known profiles cover Microsoft Solitaire desktop, Microsoft Solitaire iOS
    portrait and landscape, Solitaired, and Freecell.game. Each profile supplies
    proportional card, stack, top-cell, and empty-column-position hints.
-2. Aligns the fixed eight-column tableau grid to the recognized app profile.
+2. Registers the fixed eight-column tableau grid to visible card evidence,
+   using the recognized app profile as a prior. Card-face edges, aligned rank
+   rows, top-cell faces, and observed column runs refine translation, pitch,
+   tableau top, stack spacing, and top-cell regions for resized windows and
+   fixed window chrome. Empty columns retain the registered profile lattice.
    When no app signature matches, it first locates visible rank/suit pairs with
    local OCR and glyph templates, estimates the tableau stack interval, groups
    aligned cards into columns, and fits the eight-slot lattice including empty
@@ -244,8 +248,10 @@ and never uploaded. The recognizer:
 3. Reads the Microsoft game/deal number when it is present.
 4. Reconstructs the exact opening layout for a recognized Microsoft deal.
 5. For screenshots that do not show a deal number, reads card ranks and suits
-   with local Tesseract OCR plus small glyph templates learned from the
-   representative Microsoft, Solitaired, and Freecell.game card themes.
+   from original-resolution source crops with local Tesseract OCR plus small
+   glyph templates learned from the representative Microsoft, Solitaired, and
+   Freecell.game card themes. Weak corner crops are locally translated and
+   rescaled to the detected glyph bounds before classification.
 6. Uses the one-of-each-card rule in a FreeCell deck to correct ambiguous rank
    labels, then opens the detected position in the editor for review.
 7. If only part of the layout is readable, opens the position editor with every
@@ -259,9 +265,8 @@ service.
 
 ### Recognition benchmark and diagnostics
 
-Phase 0 of the recognition improvement work adds a versioned ground-truth
-corpus and a browser/runtime benchmark before replacing the existing detector
-or classifier:
+The recognition benchmark uses a versioned ground-truth corpus and exercises
+the browser/runtime path directly:
 
 - `public/recognition/corpus.v1.json` contains representative Microsoft
   desktop light/dark, Microsoft iOS portrait/landscape, Solitaired, and
@@ -272,8 +277,8 @@ or classifier:
   rank-ascending and indexed Clubs, Diamonds, Hearts, Spades.
 - `recognition-benchmark.html` is a development-only harness. It runs the
   actual browser `recognizeGameImage` path and can show an opt-in SVG overlay
-  of detected column/top-cell rectangles, rank crops, per-crop predictions,
-  and confidence values.
+  of detected column/top-cell rectangles, registered anchor evidence,
+  refined rank crops, per-crop predictions, and confidence values.
 - `npm run benchmark:recognition` starts a local Vite server and headless Edge,
   runs every corpus entry, and writes
   `coverage/recognition-baseline.json` plus
