@@ -66,9 +66,9 @@ describe("paused solution move transition", () => {
     );
   });
 
-  it("shows a source glow and thirty-percent destination opacity", () => {
+  it("shows a source glow and fifty-percent destination opacity", () => {
     expect(styles).toMatch(
-      /\.playing-card\.is-transition-destination\s*\{[^}]*opacity:\s*0\.3;/,
+      /\.playing-card\.is-transition-destination\s*\{[^}]*opacity:\s*0\.5;/,
     );
     expect(styles).toMatch(
       /\.move-transition-source-card \.playing-card\s*\{[^}]*box-shadow:[^}]*rgba\(255, 209, 78/,
