@@ -1237,7 +1237,9 @@ h1 span {
 .standard-notation pre {
   max-height: 104px;
   margin: 8px 0 0;
-  overflow: auto;
+  padding: 4px 10px;
+  overflow-x: hidden;
+  overflow-y: auto;
   color: var(--green);
   font-family: "DM Mono", monospace;
   font-size: 0.68rem;

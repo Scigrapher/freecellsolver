@@ -18,4 +18,15 @@ describe("linked solution highlighting styles", () => {
       /\.notation-move:focus-visible\s*\{[^}]*outline:/,
     );
   });
+
+  it("keeps notation highlight bounds inside the scroll container", () => {
+    const notationRule = styles.match(
+      /\.standard-notation pre\s*\{([^}]*)\}/,
+    )?.[1];
+
+    expect(notationRule).toBeDefined();
+    expect(notationRule).toMatch(/padding:\s*4px\s+10px/);
+    expect(notationRule).toMatch(/overflow-x:\s*hidden/);
+    expect(notationRule).toMatch(/overflow-y:\s*auto/);
+  });
 });
