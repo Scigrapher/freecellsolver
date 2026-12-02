@@ -9,6 +9,7 @@ import {
   foundationFinishStartIndex,
   movingCardGeometry,
   scaledPlaybackDuration,
+  shouldHighlightPlaybackMove,
 } from "./card-animation";
 
 describe("moving card overlay geometry", () => {
@@ -192,5 +193,12 @@ describe("foundation-only playback ending", () => {
     expect(scaledPlaybackDuration(timings.moveMs, playbackSpeed)).toBe(84);
     expect(scaledPlaybackDuration(timings.staggerMs, playbackSpeed)).toBe(9);
     expect(scaledPlaybackDuration(timings.pauseMs, playbackSpeed)).toBe(26);
+  });
+
+  it("skips the source preview only during the foundation suffix", () => {
+    expect(shouldHighlightPlaybackMove(3, 2)).toBe(true);
+    expect(shouldHighlightPlaybackMove(3, 3)).toBe(false);
+    expect(shouldHighlightPlaybackMove(3, 4)).toBe(false);
+    expect(shouldHighlightPlaybackMove(null, 4)).toBe(true);
   });
 });

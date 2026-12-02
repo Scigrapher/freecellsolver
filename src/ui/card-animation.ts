@@ -130,6 +130,17 @@ export function effectivePlaybackSpeed(
     : selected;
 }
 
+/**
+ * Foundation finish moves start moving immediately at the accelerated speed.
+ * Moves before that suffix retain the normal source-card preview.
+ */
+export function shouldHighlightPlaybackMove(
+  foundationFinishStart: number | null,
+  stepIndex: number,
+): boolean {
+  return foundationFinishStart === null || stepIndex < foundationFinishStart;
+}
+
 export function movingCardGeometry(
   source: CardAnimationRect,
   destination: CardAnimationRect,

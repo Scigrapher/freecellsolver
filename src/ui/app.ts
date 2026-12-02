@@ -30,6 +30,7 @@ import {
   foundationFinishStartIndex,
   movingCardGeometry,
   scaledPlaybackDuration,
+  shouldHighlightPlaybackMove,
   type AnimationTimings,
   type CardAnimationRect,
   type ConfigurableAnimationTiming,
@@ -1765,10 +1766,15 @@ export class FreeCellApp {
         foundationFinishStart,
         this.stepIndex,
       );
+      const highlightBeforeMove = shouldHighlightPlaybackMove(
+        foundationFinishStart,
+        this.stepIndex,
+      );
       const advancing = this.advanceToStep(
         this.stepIndex + 1,
         true,
         playbackSpeed,
+        highlightBeforeMove,
       );
       this.activePlaybackAdvance = advancing;
       try {
@@ -1898,10 +1904,16 @@ export class FreeCellApp {
     targetIndex: number,
     animate: boolean,
     playbackSpeed = this.speed,
+    highlightBeforeMove = true,
   ): Promise<void> {
     while (this.stepIndex < targetIndex) {
       const step = this.steps[this.stepIndex];
-      const advanced = await this.animateStep(step, animate, playbackSpeed);
+      const advanced = await this.animateStep(
+        step,
+        animate,
+        playbackSpeed,
+        highlightBeforeMove,
+      );
       if (!advanced) {
         return;
       }
@@ -1920,6 +1932,7 @@ export class FreeCellApp {
     step: TimelineStep,
     animate: boolean,
     playbackSpeed = this.speed,
+    highlightBeforeMove = true,
   ): Promise<boolean> {
     const destinationState = this.currentState.clone();
     applyMove(destinationState, step.move);
@@ -1928,6 +1941,7 @@ export class FreeCellApp {
       destinationState,
       animate,
       playbackSpeed,
+      highlightBeforeMove,
     );
   }
 
@@ -1936,6 +1950,7 @@ export class FreeCellApp {
     destinationState: GameState,
     animate: boolean,
     playbackSpeed = this.speed,
+    highlightBeforeMove = true,
   ): Promise<boolean> {
     this.clearMovingCardAnimation();
     const sourceElements = animate
@@ -1973,7 +1988,9 @@ export class FreeCellApp {
         window.scrollY,
       );
       const wrapper = document.createElement("div");
-      wrapper.className = "card-animation-layer-card is-move-highlight";
+      wrapper.className = highlightBeforeMove
+        ? "card-animation-layer-card is-move-highlight"
+        : "card-animation-layer-card";
       wrapper.style.left = `${geometry.documentLeft}px`;
       wrapper.style.top = `${geometry.documentTop}px`;
       wrapper.style.width = `${geometry.width}px`;
@@ -1999,14 +2016,16 @@ export class FreeCellApp {
       return true;
     }
 
-    const highlighted = await this.waitForPlayback(
-      scaledPlaybackDuration(
-        this.animationTimings.highlightMs,
-        playbackSpeed,
-      ),
-    );
-    if (!highlighted || this.movingCardLayer !== layer) {
-      return false;
+    if (highlightBeforeMove) {
+      const highlighted = await this.waitForPlayback(
+        scaledPlaybackDuration(
+          this.animationTimings.highlightMs,
+          playbackSpeed,
+        ),
+      );
+      if (!highlighted || this.movingCardLayer !== layer) {
+        return false;
+      }
     }
 
     for (const { wrapper } of movingCards) {
