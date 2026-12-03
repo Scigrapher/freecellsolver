@@ -588,8 +588,8 @@ export function decodeCardCnnClassifierModel(
     suitBias: required("suit_bias"),
     rankCount: CARD_MODEL_RANK_LABELS.length,
     suitCount: CARD_MODEL_SUIT_LABELS.length,
-    conv1Filters: 12,
-    conv2Filters: 24,
-    hiddenSize: 96,
+    conv1Filters: required("conv1_bias").length,
+    conv2Filters: required("conv2_bias").length,
+    hiddenSize: required("hidden_bias").length,
   };
 }

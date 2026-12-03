@@ -3,6 +3,7 @@ import { cardCode, parseCard } from "../solver/cards";
 import { GameState } from "../solver/state";
 import { type RecognitionCorpusEntry } from "./corpus";
 import {
+  aggregateRecognitionByProfile,
   aggregateRecognitionScores,
   observationFromRecognitionResult,
   scoreRecognitionEntry,
@@ -48,6 +49,8 @@ function observationForEntry(
     runtimeMs: 500,
     complete: true,
     usedOpeningLayout: false,
+    profileMethod: "header",
+    profileReason: "Test profile match.",
     error: null,
   };
 }
@@ -123,6 +126,8 @@ describe("recognition scoring", () => {
     const score = scoreRecognitionEntry(entry, observation);
     expect(score.exactBoard).toBe(true);
     expect(observation.runtimeMs).toBe(123);
+    expect(observation.profileMethod).toBe("header");
+    expect(observation.profileReason).toBe("test");
   });
 
   it("aggregates exact-board and accuracy metrics", () => {
@@ -138,5 +143,39 @@ describe("recognition scoring", () => {
     expect(aggregate.exactBoardRate).toBe(0.5);
     expect(aggregate.meanRuntimeMs).toBe(500);
     expect(aggregate.profileAccuracy).toBe(1);
+  });
+
+  it("breaks benchmark scores down by expected source profile", () => {
+    const entry = sampleEntry();
+    const exact = scoreRecognitionEntry(entry, observationForEntry(entry));
+    const observation = observationForEntry(entry);
+    observation.columns[0][0] = "AC";
+    const incorrect = scoreRecognitionEntry(entry, observation);
+    const genericEntry: RecognitionCorpusEntry = {
+      ...entry,
+      id: "generic-sample",
+      expected: {
+        ...entry.expected,
+        profileId: "generic",
+      },
+    };
+    const generic = scoreRecognitionEntry(
+      genericEntry,
+      observationForEntry(genericEntry),
+    );
+
+    const profiles = aggregateRecognitionByProfile([
+      { groundTruth: entry, score: exact },
+      { groundTruth: entry, score: incorrect },
+      { groundTruth: genericEntry, score: generic },
+    ]);
+
+    expect(profiles.map((profile) => profile.profileId)).toEqual([
+      "microsoft-solitaire-desktop",
+      "generic",
+    ]);
+    expect(profiles[0].aggregate.exactBoards).toBe(1);
+    expect(profiles[0].aggregate.entries).toBe(2);
+    expect(profiles[1].aggregate.exactBoards).toBe(1);
   });
 });

@@ -65,6 +65,20 @@ function milliseconds(value: number): string {
 
 function renderSummary(run: RecognitionBenchmarkRun): void {
   const aggregate = run.report.aggregate;
+  const profileRows = run.report.profiles
+    .map(
+      (profile) => `
+        <tr>
+          <td>${escapeHtml(profile.label)}</td>
+          <td>${profile.aggregate.exactBoards} / ${profile.aggregate.completeGroundTruthEntries}</td>
+          <td>${percent(profile.aggregate.exactBoardRate)}</td>
+          <td>${percent(profile.aggregate.cardAccuracy)}</td>
+          <td>${percent(profile.aggregate.profileAccuracy)}</td>
+          <td>${milliseconds(profile.aggregate.meanRuntimeMs)}</td>
+        </tr>
+      `,
+    )
+    .join("");
   summaryElement.hidden = false;
   summaryElement.innerHTML = `
     <h2>Baseline summary</h2>
@@ -79,6 +93,15 @@ function renderSummary(run: RecognitionBenchmarkRun): void {
       <div><span>Complete recognition</span><strong>${percent(aggregate.completeRecognitionRate)}</strong></div>
       <div><span>Mean runtime</span><strong>${milliseconds(aggregate.meanRuntimeMs)}</strong></div>
       <div><span>P95 runtime</span><strong>${milliseconds(aggregate.p95RuntimeMs)}</strong></div>
+    </div>
+    <h2>Per-profile results</h2>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr><th>Profile</th><th>Exact</th><th>Exact rate</th><th>Card accuracy</th><th>Profile accuracy</th><th>Mean runtime</th></tr>
+        </thead>
+        <tbody>${profileRows}</tbody>
+      </table>
     </div>
   `;
 }
@@ -250,6 +273,7 @@ function renderResults(run: RecognitionBenchmarkRun): void {
             <div><span>Suit accuracy</span><strong>${percent(score.suitAccuracy)}</strong></div>
             <div><span>Tableau counts</span><strong>${observation.tableauCounts.join(" · ")}</strong></div>
             <div><span>Profile</span><strong>${escapeHtml(observation.profileId)} ${score.profileCorrect ? "✓" : `(wanted ${escapeHtml(score.expectedProfileId)})`}</strong></div>
+            <div><span>Profile evidence</span><strong>${escapeHtml(`${observation.profileMethod}: ${observation.profileReason}`)}</strong></div>
             <div><span>Confidence</span><strong>${percent(score.confidence)}</strong></div>
             <div><span>Runtime</span><strong>${milliseconds(score.runtimeMs)}</strong></div>
             <div><span>Complete recognition</span><strong>${score.completeRecognition ? "Yes" : "No"}</strong></div>

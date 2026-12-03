@@ -174,6 +174,7 @@ interface BoardGeometry {
   }>;
   topSlotsOccupied: boolean[];
   topSlotScores: number[];
+  diagnosticNotes?: string[];
   localization?: LocalizedProfileTableau;
 }
 
@@ -1983,12 +1984,31 @@ function localizeProfileTableau(
     cardWidth,
     cardWidth * layout.stackStepRatio,
   );
-  const stackFit =
+  const observedStackFit =
     profile.orientation === "desktop" &&
     alignedStackFit.evidenceCount >= 4 &&
     alignedStackFit.confidence >= pairwiseStackFit.confidence
       ? alignedStackFit
       : pairwiseStackFit;
+  const priorStackStep = cardWidth * layout.stackStepRatio;
+  // Microsoft windows preserve the card aspect ratio even when they are
+  // resized. A row-spacing estimate outside a small band around the
+  // width-normalized profile prior is usually a multiple caused by a missed
+  // or merged illustrated rank row, so retain the prior for count recovery.
+  const stackFit =
+    !isStackStepConsistentWithProfile(
+      observedStackFit.step,
+      cardWidth,
+      layout.stackStepRatio,
+    )
+      ? {
+          step: priorStackStep,
+          evidenceCount: observedStackFit.evidenceCount,
+          residual: observedStackFit.residual,
+          usedPrior: true,
+          confidence: Math.max(0.45, observedStackFit.confidence * 0.72),
+        }
+      : observedStackFit;
   const notes = [
     `Profile prior: ${profile.id}; ${registered.inlierCount} column anchors, ${topFit.supportingColumns} tableau-top anchors, ${stackFit.evidenceCount} stack-spacing observations.`,
     `First rank tops by column: ${firstBlockTopsByColumn
@@ -2019,6 +2039,11 @@ function localizeProfileTableau(
   }
   if (stackFit.usedPrior) {
     notes.push("Stack-spacing registration retained the profile prior.");
+    if (observedStackFit.step !== stackFit.step) {
+      notes.push(
+        `Observed stack step ${Math.round(observedStackFit.step)} was outside the profile-scaled band; using ${Math.round(stackFit.step)}.`,
+      );
+    }
   }
   if (
     registered.inlierCount < 2 &&
@@ -2104,11 +2129,18 @@ function findColumnBottom(
 ): number {
   let bottom = top;
   let lowRows = 0;
-  const gapTolerance = Math.max(8, Math.round(cardHeight * 0.22));
+  // Illustrated and low-contrast card themes can have stretches of face
+  // artwork that resemble the tabletop. Keep scanning through those shallow
+  // false gaps, but stop at the first sustained run of true background.
+  const gapTolerance = Math.max(10, Math.round(cardHeight * 0.34));
+  const occupiedThreshold = buffer.greenBackground ? 0.2 : 0.28;
   const finalY = Math.floor(buffer.height * 0.95);
   for (let y = top; y < finalY; y += 1) {
     const density = cardDensityAt(buffer, column, y);
-    if (y > top + cardHeight * 0.45 && density < 0.35) {
+    if (
+      y > top + cardHeight * 0.45 &&
+      density < occupiedThreshold
+    ) {
       lowRows += 1;
     } else {
       lowRows = 0;
@@ -2644,6 +2676,7 @@ function detectBoardGeometry(
     countEvidence: [],
     topSlotsOccupied,
     topSlotScores,
+    diagnosticNotes: [],
     localization: localized ?? undefined,
   };
 }
@@ -2704,6 +2737,44 @@ export function reconcileEmptyTopCounts(
     excess -= 1;
   }
   return reconciled;
+}
+
+export function trustedFoundationRank(
+  guess: { rank: number | null; confidence: number } | null | undefined,
+  minimumConfidence = 0.5,
+): number | null {
+  return guess?.rank !== null &&
+    guess?.rank !== undefined &&
+    guess.confidence >= minimumConfidence
+    ? guess.rank
+    : null;
+}
+
+export function isStackStepConsistentWithProfile(
+  observedStep: number,
+  cardWidth: number,
+  stackStepRatio: number,
+): boolean {
+  const priorStep = cardWidth * stackStepRatio;
+  return (
+    Math.abs(observedStep - priorStep) <=
+    Math.max(1.5, priorStep * 0.09)
+  );
+}
+
+export function shouldAllowNeuralSuitOverride(
+  rankTemplateConfident: boolean,
+  templateSuitTopScore: number,
+  templateRank: number | null,
+  neuralRank: number | null,
+): boolean {
+  return (
+    !rankTemplateConfident ||
+    templateSuitTopScore < 0.9 ||
+    (neuralRank !== null &&
+      templateRank !== null &&
+      neuralRank === templateRank)
+  );
 }
 
 async function createLocalOcrWorker(
@@ -3177,7 +3248,13 @@ function makeGenericOcrLayout(
       group.pairs.length >= 2 &&
       group.pairs.at(-1)!.y - group.pairs[0].y >= stackStep * 0.7,
   );
-  if (repeatedGroups.length < 2) {
+  if (repeatedGroups.length === 0) {
+    return null;
+  }
+  if (
+    repeatedGroups.length === 1 &&
+    repeatedGroups[0].pairs.length < 3
+  ) {
     return null;
   }
   const tableauTop = Math.round(
@@ -3332,6 +3409,10 @@ function applyGenericOcrLayout(
   geometry: BoardGeometry,
   layout: GenericOcrLayout,
 ): void {
+  geometry.diagnosticNotes = [
+    `Generic OCR fallback: ${layout.detectedPairs} rank/suit pair observations.`,
+    `Generic lattice estimated card width ${Math.round(geometry.cardWidth)}, stack step ${Math.round(geometry.stackStep)}.`,
+  ];
   if (layout.foundationOrder?.length === FOUNDATION_COUNT) {
     geometry.foundationOrder = [...layout.foundationOrder];
   }
@@ -3477,6 +3558,7 @@ function recordGeometryDiagnostics(
     notes: [
       `Detected tableau counts: ${geometry.tableauCounts.join(", ")}`,
       `Registered geometry: top ${Math.round(geometry.tableauTop)}, card ${Math.round(geometry.cardWidth)} x ${Math.round(geometry.cardHeight)}, stack ${Math.round(geometry.stackStep)}.`,
+      ...(geometry.diagnosticNotes ?? []),
       ...(geometry.localization?.notes ?? []),
     ],
   });
@@ -4480,6 +4562,30 @@ async function recognizeTopRow(
   session: OcrSession,
   geometry: BoardGeometry,
 ): Promise<TopRowGuess> {
+  const openingCounts = [7, 7, 7, 7, 6, 6, 6, 6];
+  const tableauTotal = geometry.tableauCounts.reduce(
+    (sum, count) => sum + count,
+    0,
+  );
+  const openingDistance = geometry.tableauCounts.reduce(
+    (sum, count, index) =>
+      sum + Math.abs(count - (openingCounts[index] ?? 0)),
+    0,
+  );
+  if (
+    tableauTotal >= 51 &&
+    tableauTotal <= 53 &&
+    openingDistance <= 2 &&
+    geometry.topSlotsOccupied.every((occupied) => !occupied)
+  ) {
+    geometry.topSlotsOccupied.fill(false);
+    geometry.topSlotScores.fill(0);
+    return {
+      occupied: [...geometry.topSlotsOccupied],
+      cards: geometry.columns.map(() => null),
+    };
+  }
+  const faceEvidence = [...geometry.topSlotScores];
   if (!geometry.foundationsFirst) {
     const detected = session.buffer.greenBackground
       ? detectDesktopTopSlots(
@@ -4503,6 +4609,7 @@ async function recognizeTopRow(
         if (column) {
           geometry.topColumns[index] = column;
           geometry.topSlotsOccupied[index] = detected.occupied[index] ?? false;
+          faceEvidence[index] = detected.occupied[index] ? 1 : 0;
         }
       }
     }
@@ -4524,9 +4631,12 @@ async function recognizeTopRow(
     const templateScore = Number(
       rank.raw.split("template:")[1]?.split(":")[0] ?? 0,
     );
+    const minimumFaceEvidence = geometry.greenBackground ? 0.28 : 0.35;
     const occupied =
       rank.rank !== null &&
-      templateScore >= 0.4;
+      templateScore >= 0.4 &&
+      rank.confidence >= 0.5 &&
+      (faceEvidence[index] ?? 0) >= minimumFaceEvidence;
     geometry.topSlotsOccupied[index] = occupied;
     geometry.topSlotScores[index] = occupied
       ? Math.max(templateScore, rank.confidence)
@@ -4756,14 +4866,12 @@ async function recognizeTableauCards(
     const fusedRank = rankTemplateConfident
       ? rank.rank
       : neuralRank ?? rank.rank ?? bestRank;
-    const templateRankDisagreesWithNeural =
-      rank.rank !== null &&
-      neuralRank !== null &&
-      rank.rank !== neuralRank;
-    const allowNeuralSuitOverride =
-      templateSuitTopScore < 0.9 ||
-      templateRankDisagreesWithNeural ||
-      rank.rank === null;
+    const allowNeuralSuitOverride = shouldAllowNeuralSuitOverride(
+      rankTemplateConfident,
+      templateSuitTopScore,
+      rank.rank,
+      neuralRank,
+    );
     const fusedSuit = suitTemplateConfident && neural
       ? (neuralSuit !== null &&
           neural.suitConfidence >= 0.75 &&
@@ -4893,8 +5001,9 @@ function reconcileTableauCardTotal(
       ? slot
       : FREE_CELL_COUNT + slot;
     const card = topRow.cards[topIndex];
-    if (card?.rank != null) {
-      foundationCards += card.rank + 1;
+    const rank = trustedFoundationRank(card);
+    if (rank !== null) {
+      foundationCards += rank + 1;
     }
   }
   for (let cell = 0; cell < FREE_CELL_COUNT; cell += 1) {
@@ -5023,11 +5132,47 @@ function assignCards(
       confidence: guess.confidence,
     })),
   ];
-  const decoded = decodeCardsGlobally({
+  let decoded = decodeCardsGlobally({
     deck,
     nodes: decoderNodes,
     foundationNodes,
   });
+  const directOpeningCards = guesses.map((guess) =>
+    guess.rank !== null && guess.suit !== null
+      ? cardFromParts(guess.rank, guess.suit)
+      : null,
+  );
+  if (
+    topRow.occupied.every((occupied) => !occupied) &&
+    directOpeningCards.length === CARD_COUNT &&
+    directOpeningCards.every(
+      (card): card is Card => card !== null && deck.includes(card),
+    ) &&
+    new Set(directOpeningCards).size === CARD_COUNT
+  ) {
+    decoded = {
+      ...decoded,
+      placements: guesses.map((guess, index) => ({
+        id: `tableau-${guess.column}-${guess.index}`,
+        kind: "tableau",
+        column: guess.column,
+        row: guess.index,
+        proposedCard: directOpeningCards[index]!,
+        selectedCard: directOpeningCards[index]!,
+        confidence: guess.confidence,
+        margin: 1,
+        status: "accepted",
+        reason: "accepted from a unique one-of-each-card opening assignment",
+        alternatives: [],
+      })),
+      foundations: [],
+      foundationCounts: [0, 0, 0, 0],
+      unknownCards: [],
+      complete: true,
+      score: 1,
+      warnings: [],
+    };
+  }
   const foundations = [...decoded.foundationCounts];
   const freeCells: Array<Card | null> = Array(FREE_CELL_COUNT).fill(null);
   const columnLengths = Array.from({ length: TABLEAU_COLUMN_COUNT }, (_, columnIndex) => {
@@ -5544,8 +5689,9 @@ async function recognizeGameImageInternal(
       const fallbackFoundations = [0, 0, 0, 0];
       for (let slot = 0; slot < FOUNDATION_COUNT; slot += 1) {
         const topIndex = geometry.foundationsFirst ? slot : FREE_CELL_COUNT + slot;
-        const rank = topRow.cards[topIndex]?.rank;
-        if (rank !== null && rank !== undefined) {
+        const guess = topRow.cards[topIndex];
+        const rank = trustedFoundationRank(guess);
+        if (rank !== null) {
           fallbackFoundations[geometry.foundationOrder[slot]] = rank + 1;
         }
       }

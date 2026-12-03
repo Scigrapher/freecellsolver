@@ -289,8 +289,8 @@ export function detectImageSourceProfile(
   if (
     (aspect <= 1 / 1.75 || aspect >= 1.75) &&
     (mobileHeaderCue(header) ||
-      signals.greenBackground ||
-      signals.theme === "dark")
+      ((signals.greenBackground || signals.theme === "dark") &&
+        /microsoft|casual games|freecell/.test(header)))
   ) {
     const profile =
       aspect < 1

@@ -21,11 +21,11 @@ import { SUIT_TEMPLATES } from "../src/ui/suit-templates";
 import { encodeCardCnnClassifierModel } from "./onnx-model-encoder";
 
 const MODEL_VERSION = "freecell-card-classifier-v1";
-const CONV1_FILTERS = 12;
-const CONV2_FILTERS = 24;
-const HIDDEN_SIZE = 96;
-const AUGMENTATIONS_PER_CARD = 16;
-const EPOCHS = Number(process.env.RECOGNITION_EPOCHS ?? 40);
+const CONV1_FILTERS = 24;
+const CONV2_FILTERS = 48;
+const HIDDEN_SIZE = 192;
+const AUGMENTATIONS_PER_CARD = 20;
+const EPOCHS = Number(process.env.RECOGNITION_EPOCHS ?? 50);
 const BATCH_SIZE = 16;
 const LEARNING_RATE = 0.0015;
 const SUIT_LOSS_WEIGHT = 0.8;
