@@ -765,7 +765,12 @@ export function decodeCardsGlobally(input: CardDecoderInput): CardDecoderResult 
         deckSet.has(observedCard) &&
         observedCounts.get(observedCard) === 1 &&
         !cardUsed(state.usedMask, observedCard);
-      if (uniqueObservedCard) {
+      const fixedFreeCellObservation =
+        node.kind === "freecell" &&
+        observedCard !== null &&
+        deckSet.has(observedCard) &&
+        !cardUsed(state.usedMask, observedCard);
+      if (uniqueObservedCard || fixedFreeCellObservation) {
         options.set(observedCard, scoreCardForNode(node, observedCard));
       } else {
         for (const candidate of staticCandidates) {
@@ -794,9 +799,14 @@ export function decodeCardsGlobally(input: CardDecoderInput): CardDecoderResult 
       // positions is absent from the complete observation set. Keep those
       // repair candidates available even when their local probability is not
       // in the node's top-k list.
-      for (const repairCard of globallyMissingCards) {
-        if (!cardUsed(state.usedMask, repairCard) && !options.has(repairCard)) {
-          options.set(repairCard, scoreCardForNode(node, repairCard));
+      if (!uniqueObservedCard && !fixedFreeCellObservation) {
+        for (const repairCard of globallyMissingCards) {
+          if (
+            !cardUsed(state.usedMask, repairCard) &&
+            !options.has(repairCard)
+          ) {
+            options.set(repairCard, scoreCardForNode(node, repairCard));
+          }
         }
       }
       for (const [card, score] of options) {

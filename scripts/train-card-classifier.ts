@@ -485,6 +485,9 @@ async function buildBaseSamples(
     const columns = diagnostics?.geometry.find(
       (item) => item.id === "tableau-columns",
     )?.rects;
+    const topCells = diagnostics?.geometry.find(
+      (item) => item.id === "top-cells",
+    )?.rects;
     if (!columns || columns.length < 8) {
       throw new Error(`No tableau geometry is available for ${entry.id}.`);
     }
@@ -523,6 +526,68 @@ async function buildBaseSamples(
           },
         });
       }
+    }
+    if (topCells && topCells.length >= 8) {
+      const foundationsFirst =
+        entry.expected.profileId === "microsoft-solitaire-ios-portrait" ||
+        entry.expected.profileId === "microsoft-solitaire-ios-landscape";
+      const foundationOrder =
+        entry.expected.profileId === "microsoft-solitaire-desktop" ||
+        foundationsFirst
+          ? [2, 0, 1, 3]
+          : [0, 1, 2, 3];
+      entry.expected.position.freeCells.forEach((card, cellIndex) => {
+        if (card === null) {
+          return;
+        }
+        const rect = topCells[foundationsFirst ? 4 + cellIndex : cellIndex];
+        const parsed = parseCard(card);
+        samples.push({
+          baseId: `${entry.id}:freecell:${cellIndex}`,
+          entryId: entry.id,
+          card,
+          rank: parsed.rank,
+          suit: parsed.suit,
+          crop: {
+            image,
+            rect: cardModelCornerRect(
+              rect.x,
+              rect.y,
+              rect.width,
+              rect.width * 0.3,
+            ),
+          },
+        });
+      });
+      entry.expected.position.foundations.forEach((foundation, suit) => {
+        if (foundation.length === 0) {
+          return;
+        }
+        const displaySlot = foundationOrder.indexOf(suit);
+        if (displaySlot < 0) {
+          return;
+        }
+        const rect =
+          topCells[foundationsFirst ? displaySlot : 4 + displaySlot];
+        const card = foundation.at(-1)!;
+        const parsed = parseCard(card);
+        samples.push({
+          baseId: `${entry.id}:foundation:${suit}`,
+          entryId: entry.id,
+          card,
+          rank: parsed.rank,
+          suit: parsed.suit,
+          crop: {
+            image,
+            rect: cardModelCornerRect(
+              rect.x,
+              rect.y,
+              rect.width,
+              rect.width * 0.3,
+            ),
+          },
+        });
+      });
     }
   }
   return samples;

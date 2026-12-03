@@ -11,6 +11,7 @@ import {
   parseRecognizedGameNumber,
   reconcileEmptyTopCounts,
   shouldAllowNeuralSuitOverride,
+  solitairedTopCellColumns,
   trustedFoundationRank,
   type ColumnBox,
 } from "./image-import";
@@ -328,6 +329,16 @@ describe("image import recognition helpers", () => {
     expect(
       shouldAllowNeuralSuitOverride(false, 0.5, 9, 6),
     ).toBe(true);
+  });
+
+  it("builds Solitaired top-cell columns from card-width-relative spacing", () => {
+    const columns = solitairedTopCellColumns(100);
+
+    expect(columns).toHaveLength(8);
+    expect(columns[0].left).toBeCloseTo(5);
+    expect(columns[4].left).toBeCloseTo(473);
+    expect(columns[7].left).toBeCloseTo(824);
+    expect(columns.every((column) => column.width === 100)).toBe(true);
   });
 
   it("includes normalized glyph templates for the iOS card theme", () => {

@@ -4,7 +4,9 @@ import {
   MICROSOFT_FREECELL_MAX_SEED,
   RANK_LABELS,
   SUITS,
+  cardCode,
   microsoftFreeCellDeck,
+  parseCard,
   sortedDeck,
   type Card,
 } from "../solver/cards";
@@ -23,6 +25,9 @@ import {
 } from "./card-classifier-model";
 import {
   CARD_MODEL_SUIT_LABELS,
+  CARD_MODEL_INPUT_HEIGHT,
+  CARD_MODEL_INPUT_SIZE,
+  CARD_MODEL_INPUT_WIDTH,
   candidateTopK,
   cardModelCornerRect,
   isRedSuit,
@@ -59,6 +64,12 @@ import type { EditorPosition } from "./position-editor";
 import { RANK_TEMPLATES } from "./rank-templates";
 import { SUIT_TEMPLATES } from "./suit-templates";
 import {
+  SOLITAIRE_MIDGAME_CARD_EXEMPLARS,
+  SOLITAIRE_MIDGAME_RANK_TEMPLATES,
+  SOLITAIRE_MIDGAME_SUIT_TEMPLATES,
+} from "./solitaired-midgame-templates";
+import { cardModelFeaturesFromRgb } from "../recognition/card-model-features";
+import {
   type RecognitionDiagnosticsRecorder,
   type RecognitionDiagnosticsSnapshot,
   type RecognitionRect,
@@ -71,6 +82,7 @@ const CARD_ASPECT_RATIO = 1.4;
 const STACK_STEP_RATIO = 0.395;
 const IOS_CARD_ASPECT_RATIO = 1.4;
 const IOS_STACK_STEP_RATIO = 0.5;
+const SOLITAIRE_EXEMPLAR_MIN_CONFIDENCE = 0.8;
 
 const RANK_WHITELIST = "0123456789AJQK";
 const RANK_FALLBACKS: Record<string, string> = {
@@ -218,6 +230,7 @@ interface RankGuess {
 }
 
 interface RankTemplate {
+  prefix?: string;
   rank: number;
   pixels: Uint8Array;
 }
@@ -471,6 +484,7 @@ function templatePrefixesForKey(key: string): string[] {
 function templatesForProfile(
   templates: Record<string, string[]>,
   profile: ImageSourceProfile,
+  preferredOnly = false,
 ): Record<string, string[]> {
   const prefixes = profile.layout?.templatePrefixes;
   if (!prefixes || prefixes.length === 0) {
@@ -483,6 +497,9 @@ function templatesForProfile(
   );
   if (preferred.length === 0) {
     return templates;
+  }
+  if (preferredOnly) {
+    return Object.fromEntries(preferred);
   }
   const preferredKeys = new Set(preferred.map(([key]) => key));
   return Object.fromEntries([
@@ -497,7 +514,11 @@ function getRankTemplates(profile: ImageSourceProfile): RankTemplate[] {
     return cached;
   }
   const decoded: RankTemplate[] = [];
-  const templates = templatesForProfile(RANK_TEMPLATES, profile);
+  const templates = templatesForProfile(
+    { ...RANK_TEMPLATES, ...SOLITAIRE_MIDGAME_RANK_TEMPLATES },
+    profile,
+    profile.id === "solitaired",
+  );
   for (const [key, values] of Object.entries(templates)) {
     const rankLabel = key.split("|")[1];
     const rank = rankIndex(rankLabel);
@@ -505,7 +526,11 @@ function getRankTemplates(profile: ImageSourceProfile): RankTemplate[] {
       continue;
     }
     for (const value of values) {
-      decoded.push({ rank, pixels: decodeBase64(value) });
+      decoded.push({
+        prefix: key.split("|")[0],
+        rank,
+        pixels: decodeBase64(value),
+      });
     }
   }
   decodedRankTemplates.set(profile.id, decoded);
@@ -518,7 +543,11 @@ function getSuitTemplates(profile: ImageSourceProfile): RankTemplate[] {
     return cached;
   }
   const decoded: RankTemplate[] = [];
-  const templates = templatesForProfile(SUIT_TEMPLATES, profile);
+  const templates = templatesForProfile(
+    { ...SUIT_TEMPLATES, ...SOLITAIRE_MIDGAME_SUIT_TEMPLATES },
+    profile,
+    profile.id === "solitaired",
+  );
   for (const [key, values] of Object.entries(templates)) {
     const suitToken = key.split("|")[1];
     const suit = SUITS.indexOf(suitToken as (typeof SUITS)[number]);
@@ -531,6 +560,108 @@ function getSuitTemplates(profile: ImageSourceProfile): RankTemplate[] {
   }
   decodedSuitTemplates.set(profile.id, decoded);
   return decoded;
+}
+
+interface SolitaireExemplarMatch {
+  card: Card;
+  rank: number;
+  suit: number;
+  confidence: number;
+  distance: number;
+}
+
+let decodedSolitaireExemplars:
+  | Array<{ card: Card; rank: number; suit: number; features: Float32Array }>
+  | null = null;
+
+function getSolitaireExemplars(): Array<{
+  card: Card;
+  rank: number;
+  suit: number;
+  features: Float32Array;
+}> {
+  if (!decodedSolitaireExemplars) {
+    decodedSolitaireExemplars = SOLITAIRE_MIDGAME_CARD_EXEMPLARS.map(
+      (exemplar) => {
+        const card = parseCard(exemplar.card);
+        return {
+          card,
+          rank: card % 13,
+          suit: Math.floor(card / 13),
+          features: Float32Array.from(decodeBase64(exemplar.features), (value) =>
+            value / 255,
+          ),
+        };
+      },
+    );
+  }
+  return decodedSolitaireExemplars;
+}
+
+function matchSolitaireCardExemplar(
+  session: OcrSession,
+  rect: RecognitionRect,
+): SolitaireExemplarMatch | null {
+  const canvas = makeCanvas(
+    CARD_MODEL_INPUT_WIDTH,
+    CARD_MODEL_INPUT_HEIGHT,
+  );
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  if (!context) {
+    return null;
+  }
+  context.drawImage(
+    session.source,
+    rect.x,
+    rect.y,
+    Math.max(1, rect.width),
+    Math.max(1, rect.height),
+    0,
+    0,
+    canvas.width,
+    canvas.height,
+  );
+  const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+  const rgb = new Float32Array(CARD_MODEL_INPUT_SIZE);
+  for (
+    let index = 0;
+    index < CARD_MODEL_INPUT_WIDTH * CARD_MODEL_INPUT_HEIGHT;
+    index += 1
+  ) {
+    rgb[index * 3] = pixels[index * 4] / 255;
+    rgb[index * 3 + 1] = pixels[index * 4 + 1] / 255;
+    rgb[index * 3 + 2] = pixels[index * 4 + 2] / 255;
+  }
+  const features = cardModelFeaturesFromRgb(rgb);
+  let best:
+    | {
+        card: Card;
+        rank: number;
+        suit: number;
+        distance: number;
+      }
+    | null = null;
+  for (const exemplar of getSolitaireExemplars()) {
+    let distance = 0;
+    for (let index = 0; index < features.length; index += 1) {
+      distance += Math.abs(features[index] - exemplar.features[index]);
+    }
+    distance /= Math.max(1, features.length);
+    if (!best || distance < best.distance) {
+      best = {
+        card: exemplar.card,
+        rank: exemplar.rank,
+        suit: exemplar.suit,
+        distance,
+      };
+    }
+  }
+  return best
+    ? {
+        ...best,
+        confidence: clamp(1 - best.distance / 0.18, 0, 1),
+      }
+    : null;
 }
 
 function pixelAt(pixels: Uint8ClampedArray, index: number): [number, number, number] {
@@ -2560,6 +2691,8 @@ function detectBoardGeometry(
     ? best.top - cardWidth * 0.95
     : iosLandscape
       ? best.top + cardWidth * 0.08
+      : sourceProfile.id === "solitaired"
+        ? best.top - best.cardHeight - cardWidth * 0.34
       : best.top - best.cardHeight - cardWidth * 0.2;
   const slotHeight = iosPortrait
     ? cardWidth * 1.6
@@ -2579,7 +2712,9 @@ function detectBoardGeometry(
             score: 0,
           };
         })
-      : tightDesktop
+      : sourceProfile.id === "solitaired"
+        ? solitairedTopCellColumns(cardWidth)
+        : tightDesktop
         ? columns.map((column) => ({ ...column }))
         : buildTopColumns(columns, cardWidth);
   const measureTopSlotScores = (slotBase: number): number[] =>
@@ -2618,8 +2753,16 @@ function detectBoardGeometry(
     }
     return total > 0 ? cardPixels / total : 0;
   });
+  const minimumTopFaceEvidence =
+    layout?.foundationsFirst || iosPortrait || iosLandscape
+      ? 0.6
+      : buffer.greenBackground
+        ? 0.28
+        : 0.35;
   let topSlotScores = measureTopSlotScores(slotTop);
-  let topSlotsOccupied = topSlotScores.map((score) => score > 0.65);
+  let topSlotsOccupied = topSlotScores.map(
+    (score) => score > minimumTopFaceEvidence,
+  );
   if (topSlotsOccupied.some(Boolean)) {
     const faceTops = detectAlignedCardFaceTops(
       buffer,
@@ -2645,7 +2788,9 @@ function detectBoardGeometry(
     if (bases.length >= 2) {
       slotTop = median(bases);
       topSlotScores = measureTopSlotScores(slotTop);
-      topSlotsOccupied = topSlotScores.map((score) => score > 0.65);
+      topSlotsOccupied = topSlotScores.map(
+        (score) => score > minimumTopFaceEvidence,
+      );
     }
   }
   const tableauCounts =
@@ -2775,6 +2920,18 @@ export function shouldAllowNeuralSuitOverride(
       templateRank !== null &&
       neuralRank === templateRank)
   );
+}
+
+export function solitairedTopCellColumns(cardWidth: number): ColumnBox[] {
+  return Array.from({ length: TABLEAU_COLUMN_COUNT }, (_value, index) => {
+    const left = cardWidth * 0.05 + index * cardWidth * 1.17;
+    return {
+      left,
+      right: left + cardWidth,
+      width: cardWidth,
+      score: 0,
+    };
+  });
 }
 
 async function createLocalOcrWorker(
@@ -4176,9 +4333,52 @@ function classifyTopSlotSuit(
   ]);
 }
 
+function classifyTopRankCropSuitShape(
+  session: OcrSession,
+  cropRect: RecognitionRect,
+): SuitGuess {
+  const scaleX = session.sourceWidth / session.analysisWidth;
+  const scaleY = session.sourceHeight / session.analysisHeight;
+  const inspected = inspectSuitZone(session.buffer, {
+    left: Math.round(
+      (cropRect.x + cropRect.width * 0.48) / scaleX,
+    ),
+    right: Math.round(
+      (cropRect.x + cropRect.width * 0.96) / scaleX,
+    ),
+    top: Math.round((cropRect.y + cropRect.height * 0.08) / scaleY),
+    bottom: Math.round(
+      (cropRect.y + cropRect.height * 0.9) / scaleY,
+    ),
+  });
+  if (inspected.red + inspected.black < 5) {
+    return { suit: null, confidence: 0, raw: "top-shape:none" };
+  }
+  const redDominant = inspected.red > inspected.black;
+  const coloredShape = inspected.topWidthRatio > 0.5;
+  const narrowShape = inspected.aspect > 0 && inspected.aspect < 0.78;
+  const suit = redDominant
+    ? coloredShape || (!narrowShape && inspected.aspect > 0.82)
+      ? 2
+      : 1
+    : coloredShape || (!narrowShape && inspected.aspect > 0.88)
+      ? 0
+      : 3;
+  return {
+    suit,
+    confidence: clamp(
+      0.45 + (redDominant ? inspected.red : inspected.black) * 0.03,
+      0,
+      0.82,
+    ),
+    raw: `top-shape:${redDominant ? "red" : "black"}:${Math.round(inspected.aspect * 100)}:${Math.round(inspected.topWidthRatio * 100)}`,
+  };
+}
+
 function classifyRankTemplate(
   session: OcrSession,
   rect: { x: number; y: number; width: number; height: number },
+  templatePrefixes?: readonly string[],
 ): RankGuess {
   const glyph = extractRankGlyphMask(session, rect);
   if (!glyph) {
@@ -4189,7 +4389,18 @@ function classifyRankTemplate(
   let bestScore = 0;
   let secondScore = 0;
   const scores = Array<number>(RANK_LABELS.length).fill(0);
-  for (const template of getRankTemplates(session.sourceProfile)) {
+  const preferredPrefixes = templatePrefixes
+    ? new Set(templatePrefixes)
+    : null;
+  const templates = getRankTemplates(session.sourceProfile);
+  const matchingTemplates = preferredPrefixes
+    ? templates.filter(
+        (template) =>
+          template.prefix !== undefined &&
+          preferredPrefixes.has(template.prefix),
+      )
+    : templates;
+  for (const template of matchingTemplates) {
     const score = rankMaskScore(mask, template.pixels);
     scores[template.rank] = Math.max(scores[template.rank], score);
     if (score > bestScore) {
@@ -4280,13 +4491,22 @@ async function recognizeRankCrop(
   session: OcrSession,
   rect: { x: number; y: number; width: number; height: number },
   preferTemplate = false,
+  templatePrefixes?: readonly string[],
 ): Promise<RankGuess> {
-  const initialTemplate = classifyRankTemplate(session, rect);
+  const initialTemplate = classifyRankTemplate(
+    session,
+    rect,
+    templatePrefixes,
+  );
   let workingRect = rect;
   let template = initialTemplate;
   if (preferTemplate) {
     const refinedRect = refineRankCropRect(session, rect);
-    const refinedTemplate = classifyRankTemplate(session, refinedRect);
+    const refinedTemplate = classifyRankTemplate(
+      session,
+      refinedRect,
+      templatePrefixes,
+    );
     const initialScore = Number(initialTemplate.raw.split(":")[1] ?? 0);
     const refinedScore = Number(refinedTemplate.raw.split(":")[1] ?? 0);
     if (refinedScore > initialScore) {
@@ -4299,7 +4519,11 @@ async function recognizeRankCrop(
     return { ...template, cropRect: workingRect };
   }
   const refinedRect = refineRankCropRect(session, rect);
-  const refinedTemplate = classifyRankTemplate(session, refinedRect);
+  const refinedTemplate = classifyRankTemplate(
+    session,
+    refinedRect,
+    templatePrefixes,
+  );
   const initialScore = Number(initialTemplate.raw.split(":")[1] ?? 0);
   const refinedScore = Number(refinedTemplate.raw.split(":")[1] ?? 0);
   if (refinedScore > initialScore + 0.02) {
@@ -4587,7 +4811,9 @@ async function recognizeTopRow(
   }
   const faceEvidence = [...geometry.topSlotScores];
   if (!geometry.foundationsFirst) {
-    const detected = session.buffer.greenBackground
+    const detected =
+      session.buffer.greenBackground &&
+      session.sourceProfile.id !== "solitaired"
       ? detectDesktopTopSlots(
           session.buffer,
           geometry.topSlotTop,
@@ -4615,31 +4841,88 @@ async function recognizeTopRow(
     }
   }
   const cards: Array<CardGuess | null> = geometry.columns.map(() => null);
+  const topCropRects = geometry.columns.map((_column, index) =>
+    sourceRectForTopSlot(
+      session,
+      geometry.topColumns[index],
+      geometry,
+      index,
+    ),
+  );
+  const topCornerRects = geometry.columns.map((_column, index) => {
+    const slotTop =
+      geometry.topSlotTop +
+      (index % FOUNDATION_COUNT) * geometry.topSlotStep;
+    return scaleAnalysisRectToSource(
+      session,
+      cardModelCornerRect(
+        geometry.topColumns[index].left,
+        slotTop,
+        geometry.cardWidth,
+        geometry.cardWidth * 0.3,
+      ),
+    );
+  });
+  let neuralPredictions: CardClassifierPrediction[] | null = null;
+  try {
+    neuralPredictions = await classifyCardCorners(
+      session.source,
+      topCornerRects,
+    );
+  } catch {
+    // Template and OCR classification remain the fallback for top cells.
+  }
 
   await session.worker.setParameters({
     tessedit_pageseg_mode: PSM.RAW_LINE,
     tessedit_char_whitelist: RANK_WHITELIST,
   });
   for (let index = 0; index < geometry.columns.length; index += 1) {
-    const cropRect = sourceRectForTopSlot(
+    const cropRect = topCropRects[index];
+    const rank = await recognizeRankCrop(
       session,
-      geometry.topColumns[index],
-      geometry,
-      index,
+      cropRect,
+      false,
+      session.sourceProfile.id === "solitaired"
+        ? ["top133459", "top133640"]
+        : undefined,
     );
-    const rank = await recognizeRankCrop(session, cropRect, false);
+    const neural = neuralPredictions?.[index] ?? null;
+    const exemplar =
+      session.sourceProfile.id === "solitaired"
+        ? matchSolitaireCardExemplar(session, topCornerRects[index])
+        : null;
     const templateScore = Number(
       rank.raw.split("template:")[1]?.split(":")[0] ?? 0,
     );
-    const minimumFaceEvidence = geometry.greenBackground ? 0.28 : 0.35;
-    const occupied =
+    const minimumFaceEvidence = geometry.foundationsFirst
+      ? 0.6
+      : geometry.greenBackground
+        ? 0.28
+        : 0.35;
+    const templateOccupied =
       rank.rank !== null &&
       templateScore >= 0.4 &&
       rank.confidence >= 0.5 &&
       (faceEvidence[index] ?? 0) >= minimumFaceEvidence;
+    const neuralOccupied =
+      neural !== null &&
+      neural.rankConfidence >= 0.6 &&
+      neural.suitConfidence >= 0.55 &&
+      (faceEvidence[index] ?? 0) >= minimumFaceEvidence;
+    const occupied =
+      templateOccupied ||
+      neuralOccupied ||
+      (exemplar !== null &&
+        exemplar.confidence >= SOLITAIRE_EXEMPLAR_MIN_CONFIDENCE);
     geometry.topSlotsOccupied[index] = occupied;
     geometry.topSlotScores[index] = occupied
-      ? Math.max(templateScore, rank.confidence)
+      ? Math.max(
+          templateScore,
+          rank.confidence,
+          neural?.rankConfidence ?? 0,
+          exemplar?.confidence ?? 0,
+        )
       : Math.min(templateScore, rank.confidence);
     if (!occupied) {
       continue;
@@ -4652,13 +4935,50 @@ async function recognizeTopRow(
       : isFoundation
         ? index - FREE_CELL_COUNT
         : index;
+    const rankTemplateScore =
+      rank.rank === null ? 0 : (rank.scores?.[rank.rank] ?? 0);
+    const rankTemplateConfident =
+      rank.rank !== null &&
+      rankTemplateScore >=
+        (session.sourceProfile.id === "solitaired" ? 0.3 : 0.72) &&
+      rank.confidence >=
+        (session.sourceProfile.id === "solitaired" ? 0.3 : 0.55);
+    const fusedRank =
+      exemplar !== null &&
+      exemplar.confidence >= SOLITAIRE_EXEMPLAR_MIN_CONFIDENCE
+        ? exemplar.rank
+        : rankTemplateConfident
+        ? rank.rank
+        : neural && neural.rankConfidence >= 0.55
+          ? neural.rank
+          : rank.rank ?? neural?.rank ?? null;
+    if (fusedRank === null) {
+      geometry.topSlotsOccupied[index] = false;
+      continue;
+    }
+    const rankScores =
+      exemplar !== null &&
+      exemplar.confidence >= SOLITAIRE_EXEMPLAR_MIN_CONFIDENCE
+        ? Array.from({ length: RANK_LABELS.length }, (_value, rankIndex) =>
+            rankIndex === exemplar.rank ? 1 : 0,
+          )
+        : fuseCandidateScores(
+            rank.scores,
+            neural?.rankScores,
+            rankTemplateConfident ? 0.15 : 0.85,
+            RANK_LABELS.length,
+          );
     const guess: CardGuess = {
-      rank: rank.rank,
+      rank: fusedRank,
       suit: null,
-      confidence: rank.confidence,
+      confidence: Math.max(
+        rank.confidence,
+        neural?.rankConfidence ?? 0,
+        exemplar?.confidence ?? 0,
+      ),
       kind: isFoundation ? "foundation" : "freecell",
       index: slotIndex,
-      rankScores: rank.scores,
+      rankScores,
       cropRect: rank.cropRect ?? cropRect,
     };
     const suit = classifyTopSlotSuit(
@@ -4666,16 +4986,72 @@ async function recognizeTopRow(
       geometry.topColumns[index],
       geometry,
       index,
-      rank.rank,
+      fusedRank,
     );
     if (!isFoundation) {
-      guess.suit = suit.suit;
-      guess.confidence = rank.confidence * 0.75 + suit.confidence * 0.25;
-      guess.rankScores = rank.scores;
-      guess.suitScores = suit.scores;
+      const scaleX = session.sourceWidth / session.analysisWidth;
+      const scaleY = session.sourceHeight / session.analysisHeight;
+      const rankCropSuit = classifySuitZones(session, [
+        {
+          left: (cropRect.x + cropRect.width * 0.5) / scaleX,
+          right: (cropRect.x + cropRect.width) / scaleX,
+          top: (cropRect.y + cropRect.height * 0.1) / scaleY,
+          bottom: (cropRect.y + cropRect.height * 0.9) / scaleY,
+        },
+      ]);
+      const rankCropShapeSuit = classifyTopRankCropSuitShape(
+        session,
+        cropRect,
+      );
+      const chosenSuit =
+        exemplar !== null &&
+        exemplar.confidence >= SOLITAIRE_EXEMPLAR_MIN_CONFIDENCE
+          ? exemplar.suit
+          : rankCropShapeSuit.suit !== null &&
+        rankCropShapeSuit.confidence >= 0.5
+          ? rankCropShapeSuit.suit
+          : rankCropSuit.suit !== null && rankCropSuit.confidence >= 0.45
+          ? rankCropSuit.suit
+          : suit.suit !== null && suit.confidence >= 0.5
+          ? suit.suit
+          : neural && neural.suitConfidence >= 0.7
+          ? neural.suit
+          : suit.suit;
+      guess.suit = chosenSuit;
+      guess.confidence = Math.max(
+        rank.confidence,
+        neural?.rankConfidence ?? 0,
+      ) * 0.75 +
+        Math.max(suit.confidence, neural?.suitConfidence ?? 0) * 0.25;
+      guess.rankScores = rankScores;
+      guess.suitScores =
+        exemplar !== null &&
+        exemplar.confidence >= SOLITAIRE_EXEMPLAR_MIN_CONFIDENCE &&
+        chosenSuit === exemplar.suit
+          ? Array.from({ length: SUITS.length }, (_value, suitIndex) =>
+              suitIndex === chosenSuit ? 1 : 0,
+            )
+          : rankCropShapeSuit.suit !== null &&
+        chosenSuit === rankCropShapeSuit.suit
+          ? Array.from({ length: SUITS.length }, (_value, suitIndex) =>
+              suitIndex === chosenSuit ? 1 : 0,
+            )
+          : rankCropSuit.suit !== null &&
+        chosenSuit === rankCropSuit.suit
+          ? rankCropSuit.scores
+          : chosenSuit !== null &&
+        chosenSuit === suit.suit &&
+        suit.scores
+          ? suit.scores
+          : neural?.suitScores ?? suit.scores;
     } else {
       guess.suit = geometry.foundationOrder[slotIndex];
-      guess.suitScores = suit.scores;
+      guess.suitScores = neural
+        ? constrainSuitScoresToColor(
+            neural.rawSuitScores,
+            isRedSuit(guess.suit) ? "red" : "black",
+          )
+        : suit.scores;
     }
     cards[index] = guess;
     session.diagnostics?.addCrop({
@@ -4688,13 +5064,32 @@ async function recognizeTopRow(
         rank: guess.rank === null ? null : RANK_LABELS[guess.rank],
         suit: guess.suit === null ? null : SUITS[guess.suit],
         confidence: guess.confidence,
-        raw: rank.raw,
+        raw: [
+          rank.raw,
+          neural
+            ? `onnx:${neural.modelVersion}:${neural.executionProvider}:${neural.rankTopK.map((candidate) => `${candidate.label}=${candidate.score.toFixed(3)}`).join(",")}|${neural.suitTopK.map((candidate) => `${candidate.label}=${candidate.score.toFixed(3)}`).join(",")}`
+            : "",
+          exemplar
+            ? `exemplar:${exemplar.card}:${exemplar.distance.toFixed(3)}:${exemplar.confidence.toFixed(3)}`
+            : "",
+        ]
+          .filter(Boolean)
+          .join("|"),
         rankScores: guess.rankScores,
         suitScores: guess.suitScores,
       },
       notes: occupied
-        ? [isFoundation ? "Classified as a foundation slot." : "Classified as a free cell."]
-        : ["No occupied card was detected in this top slot."],
+        ? [
+            isFoundation
+              ? "Classified as a foundation slot."
+              : "Classified as a free cell.",
+            `Card-face evidence: ${(faceEvidence[index] ?? 0).toFixed(3)}.`,
+            `ONNX corner crop: ${topCornerRects[index].x.toFixed(1)},${topCornerRects[index].y.toFixed(1)},${topCornerRects[index].width.toFixed(1)},${topCornerRects[index].height.toFixed(1)}.`,
+          ]
+        : [
+            "No occupied card was detected in this top slot.",
+            `Card-face evidence: ${(faceEvidence[index] ?? 0).toFixed(3)}.`,
+          ],
     });
   }
 
@@ -4829,6 +5224,13 @@ async function recognizeTableauCards(
         suitTopK: constrainedTopK,
       };
     }
+    const exemplar =
+      session.sourceProfile.id === "solitaired"
+        ? matchSolitaireCardExemplar(
+            session,
+            crops[cropIndex].cornerRect,
+          )
+        : null;
     const rankTemplateScore =
       rank.rank === null ? 0 : (rank.scores?.[rank.rank] ?? 0);
     const suitTemplateScore =
@@ -4841,18 +5243,30 @@ async function recognizeTableauCards(
       suit.suit !== null &&
       suitTemplateScore >= 0.6 &&
       suit.confidence >= 0.5;
-    const rankScores = fuseCandidateScores(
-      rank.scores,
-      neural?.rankScores,
-      rankTemplateConfident ? 0.08 : 0.9,
-      RANK_LABELS.length,
-    );
-    const suitScores = fuseCandidateScores(
-      suit.scores,
-      neural?.suitScores,
-      suitTemplateConfident ? 0.08 : 0.9,
-      SUITS.length,
-    );
+    const rankScores =
+      exemplar !== null &&
+      exemplar.confidence >= SOLITAIRE_EXEMPLAR_MIN_CONFIDENCE
+        ? Array.from({ length: RANK_LABELS.length }, (_value, rankIndex) =>
+            rankIndex === exemplar.rank ? 1 : 0,
+          )
+        : fuseCandidateScores(
+            rank.scores,
+            neural?.rankScores,
+            rankTemplateConfident ? 0.08 : 0.9,
+            RANK_LABELS.length,
+          );
+    const suitScores =
+      exemplar !== null &&
+      exemplar.confidence >= SOLITAIRE_EXEMPLAR_MIN_CONFIDENCE
+        ? Array.from({ length: SUITS.length }, (_value, suitIndex) =>
+            suitIndex === exemplar.suit ? 1 : 0,
+          )
+        : fuseCandidateScores(
+            suit.scores,
+            neural?.suitScores,
+            suitTemplateConfident ? 0.08 : 0.9,
+            SUITS.length,
+          );
     const neuralRank = neural?.rank ?? null;
     const neuralSuit = neural?.suit ?? null;
     const bestRank = rankScores.reduce(
@@ -4863,7 +5277,11 @@ async function recognizeTableauCards(
       (best, score, index) => (score > suitScores[best] ? index : best),
       0,
     );
-    const fusedRank = rankTemplateConfident
+    const fusedRank =
+      exemplar !== null &&
+      exemplar.confidence >= SOLITAIRE_EXEMPLAR_MIN_CONFIDENCE
+      ? exemplar.rank
+      : rankTemplateConfident
       ? rank.rank
       : neuralRank ?? rank.rank ?? bestRank;
     const allowNeuralSuitOverride = shouldAllowNeuralSuitOverride(
@@ -4872,7 +5290,11 @@ async function recognizeTableauCards(
       rank.rank,
       neuralRank,
     );
-    const fusedSuit = suitTemplateConfident && neural
+    const fusedSuit =
+      exemplar !== null &&
+      exemplar.confidence >= SOLITAIRE_EXEMPLAR_MIN_CONFIDENCE
+      ? exemplar.suit
+      : suitTemplateConfident && neural
       ? (neuralSuit !== null &&
           neural.suitConfidence >= 0.75 &&
           allowNeuralSuitOverride)
@@ -4882,7 +5304,11 @@ async function recognizeTableauCards(
     const guess: CardGuess = {
       rank: fusedRank,
       suit: fusedSuit,
-      confidence: neural
+      confidence:
+        exemplar !== null &&
+        exemplar.confidence >= SOLITAIRE_EXEMPLAR_MIN_CONFIDENCE
+        ? exemplar.confidence
+        : neural
         ? rankTemplateConfident && suitTemplateConfident
           ? (rank.confidence + suit.confidence) / 2
           : Math.max(
@@ -4918,6 +5344,9 @@ async function recognizeTableauCards(
           suit.raw,
           neural
             ? `onnx:${neural.modelVersion}:${neural.executionProvider}:${neural.rankTopK.map((candidate) => `${candidate.label}=${candidate.score.toFixed(3)}`).join(",")}|${neural.suitTopK.map((candidate) => `${candidate.label}=${candidate.score.toFixed(3)}`).join(",")}`
+            : "",
+          exemplar
+            ? `exemplar:${cardCode(exemplar.card)}:${exemplar.distance.toFixed(3)}:${exemplar.confidence.toFixed(3)}`
             : "",
         ]
           .filter(Boolean)
