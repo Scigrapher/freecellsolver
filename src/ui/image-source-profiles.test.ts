@@ -112,6 +112,36 @@ describe("image source profiles", () => {
     expect(result.confidence).toBeLessThan(0.5);
   });
 
+  it("does not mistake an unknown widescreen dark app for Microsoft iOS", () => {
+    const result = detectImageSourceProfile(
+      signals({
+        width: 2560,
+        height: 1080,
+        headerText: "Other Solitaire Dashboard",
+        theme: "dark",
+      }),
+    );
+
+    expect(result.profile.id).toBe("generic");
+    expect(result.method).toBe("fallback");
+    expect(result.reason).toContain("No known app signature");
+  });
+
+  it("keeps a plainer green FreeCell page on the generic fallback", () => {
+    const result = detectImageSourceProfile(
+      signals({
+        width: 1440,
+        height: 900,
+        headerText: "FreeCell",
+        theme: "green",
+        greenBackground: true,
+      }),
+    );
+
+    expect(result.profile.id).toBe("generic");
+    expect(result.method).toBe("fallback");
+  });
+
   it("recognizes the Microsoft shell from a compact green desktop tabletop", () => {
     const result = detectImageSourceProfile(
       signals({

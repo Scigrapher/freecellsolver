@@ -13,6 +13,28 @@ import { join, resolve } from "node:path";
 import { createServer as createViteServer } from "vite";
 import { validateRecognitionCorpus } from "../src/recognition/corpus";
 
+interface BenchmarkAggregate {
+  entries: number;
+  completeGroundTruthEntries: number;
+  exactBoards: number;
+  exactBoardRate: number;
+  cardAccuracy: number;
+  rankAccuracy: number;
+  suitAccuracy: number;
+  tableauCountsExactRate: number;
+  tableauCountMeanAbsoluteError: number;
+  profileAccuracy: number;
+  completeRecognitionRate: number;
+  warningEntries: number;
+  warnings: number;
+  averageConfidence: number;
+  meanRuntimeMs: number;
+  medianRuntimeMs: number;
+  p95RuntimeMs: number;
+  rankConfusion: number[][];
+  suitConfusion: number[][];
+}
+
 interface BenchmarkReport {
   reportSchemaVersion: string;
   corpusSchemaVersion: string;
@@ -21,27 +43,12 @@ interface BenchmarkReport {
     userAgent: string;
     browser: string;
   };
-  aggregate: {
-    entries: number;
-    completeGroundTruthEntries: number;
-    exactBoards: number;
-    exactBoardRate: number;
-    cardAccuracy: number;
-    rankAccuracy: number;
-    suitAccuracy: number;
-    tableauCountsExactRate: number;
-    tableauCountMeanAbsoluteError: number;
-    profileAccuracy: number;
-    completeRecognitionRate: number;
-    warningEntries: number;
-    warnings: number;
-    averageConfidence: number;
-    meanRuntimeMs: number;
-    medianRuntimeMs: number;
-    p95RuntimeMs: number;
-    rankConfusion: number[][];
-    suitConfusion: number[][];
-  };
+  aggregate: BenchmarkAggregate;
+  profiles: Array<{
+    profileId: string;
+    label: string;
+    aggregate: BenchmarkAggregate;
+  }>;
   entries: Array<{
     groundTruth: {
       id: string;
@@ -54,6 +61,8 @@ interface BenchmarkReport {
       confidence: number;
       runtimeMs: number;
       warnings: string[];
+      profileMethod: string;
+      profileReason: string;
     };
     score: {
       exactBoard: boolean;
@@ -66,6 +75,10 @@ interface BenchmarkReport {
       profileCorrect: boolean;
       expectedProfileId: string;
       completeRecognition: boolean;
+      cardMismatches: Array<{
+        expected: string;
+        predicted: string | null;
+      }>;
     };
   }>;
 }
@@ -323,16 +336,44 @@ function markdownReport(
 | Median runtime | ${Math.round(aggregate.medianRuntimeMs).toLocaleString()} ms |
 | P95 runtime | ${Math.round(aggregate.p95RuntimeMs).toLocaleString()} ms |
 
+## Per profile
+
+| Profile | Exact boards | Card accuracy | Profile accuracy | Mean runtime |
+|---|---:|---:|---:|---:|
+${report.profiles
+  .map(
+    (profile) =>
+      `| ${profile.label} | ${profile.aggregate.exactBoards} / ${profile.aggregate.completeGroundTruthEntries} (${percent(profile.aggregate.exactBoardRate)}) | ${percent(profile.aggregate.cardAccuracy)} | ${percent(profile.aggregate.profileAccuracy)} | ${Math.round(profile.aggregate.meanRuntimeMs).toLocaleString()} ms |`,
+  )
+  .join("\n")}
+
 ## Per image
 
-| Entry | Exact | Cards | Rank | Suit | Tableau counts | Profile | Complete | Confidence | Runtime |
-|---|---:|---:|---:|---:|---:|---|---:|---:|---:|
+| Entry | Exact | Cards | Rank | Suit | Tableau counts | Profile | Evidence | Complete | Confidence | Runtime |
+|---|---:|---:|---:|---:|---:|---|---|---|---:|---:|---:|
 ${report.entries
   .map(
     ({ groundTruth, observation, score }) =>
-      `| ${groundTruth.id} | ${score.exactBoard ? "yes" : "no"} | ${score.correctlyPlacedCards}/${score.comparedCards} (${percent(score.cardAccuracy)}) | ${percent(score.rankAccuracy)} | ${percent(score.suitAccuracy)} | ${score.tableauCountsExact ? "exact" : observation.tableauCounts.join("·")} | ${score.profileCorrect ? "correct" : `${observation.profileId} (wanted ${score.expectedProfileId})`} | ${score.completeRecognition ? "yes" : "no"} | ${percent(observation.confidence)} | ${Math.round(observation.runtimeMs).toLocaleString()} ms |`,
+      `| ${groundTruth.id} | ${score.exactBoard ? "yes" : "no"} | ${score.correctlyPlacedCards}/${score.comparedCards} (${percent(score.cardAccuracy)}) | ${percent(score.rankAccuracy)} | ${percent(score.suitAccuracy)} | ${score.tableauCountsExact ? "exact" : observation.tableauCounts.join("·")} | ${score.profileCorrect ? "correct" : `${observation.profileId} (wanted ${score.expectedProfileId})`} | ${observation.profileMethod}: ${observation.profileReason.replaceAll("|", "\\|")} | ${score.completeRecognition ? "yes" : "no"} | ${percent(observation.confidence)} | ${Math.round(observation.runtimeMs).toLocaleString()} ms |`,
   )
   .join("\n")}
+
+## Entries below the 98% exact-board target
+
+${(() => {
+  const belowTarget = report.entries.filter(
+    ({ groundTruth, score }) =>
+      groundTruth.completeness === "complete" && !score.exactBoard,
+  );
+  return belowTarget.length === 0
+    ? "None. Every complete corpus entry produced the exact board."
+    : belowTarget
+        .map(
+          ({ groundTruth, observation, score }) =>
+            `- \`${groundTruth.id}\`: ${score.correctlyPlacedCards}/${score.comparedCards} cards; ${observation.error ?? observation.warnings[0] ?? (score.cardMismatches[0] ? `first mismatch expected ${score.cardMismatches[0].expected}, got ${score.cardMismatches[0].predicted ?? "unknown"}` : "no diagnostic detail")}.`,
+        )
+        .join("\n");
+})()}
 
 ## Notes
 
@@ -501,6 +542,13 @@ async function main(): Promise<void> {
         result.report.aggregate.profileAccuracy,
       )}\n`,
     );
+    if (result.report.aggregate.exactBoardRate < 0.98) {
+      process.stdout.write(
+        `Target: below 98% exact-board rate; see the per-entry exceptions in coverage/recognition-baseline.md.\n`,
+      );
+    } else {
+      process.stdout.write("Target: 98% exact-board rate met.\n");
+    }
   } finally {
     session?.close();
     if (edge && edge.exitCode === null) {

@@ -12,6 +12,7 @@ import {
   positionSnapshotFromCorpusEntry,
   type RecognitionCorpus,
   type RecognitionCorpusEntry,
+  type RecognitionCorpusProfileId,
 } from "./corpus";
 import type { ImageRecognitionResult } from "../ui/image-import";
 
@@ -26,6 +27,8 @@ export interface RecognitionObservation {
   runtimeMs: number;
   complete: boolean;
   usedOpeningLayout: boolean;
+  profileMethod: string;
+  profileReason: string;
   error: string | null;
 }
 
@@ -93,7 +96,7 @@ export interface RecognitionBenchmarkAggregate {
 }
 
 export interface RecognitionBenchmarkReport {
-  reportSchemaVersion: "freecell-recognition-baseline/v1";
+  reportSchemaVersion: "freecell-recognition-baseline/v2";
   corpusSchemaVersion: string;
   generatedAt: string;
   environment: {
@@ -101,6 +104,11 @@ export interface RecognitionBenchmarkReport {
     browser: string;
   };
   aggregate: RecognitionBenchmarkAggregate;
+  profiles: Array<{
+    profileId: RecognitionCorpusProfileId;
+    label: string;
+    aggregate: RecognitionBenchmarkAggregate;
+  }>;
   entries: Array<{
     groundTruth: RecognitionCorpusEntry;
     observation: RecognitionObservation;
@@ -151,6 +159,8 @@ export function observationFromRecognitionResult(
     runtimeMs,
     complete: !result.isPartial,
     usedOpeningLayout: result.usedOpeningLayout,
+    profileMethod: result.sourceProfile.method,
+    profileReason: result.sourceProfile.reason,
     error: null,
   };
 }
@@ -170,8 +180,47 @@ export function failedRecognitionObservation(
     runtimeMs,
     complete: false,
     usedOpeningLayout: false,
+    profileMethod: "fallback",
+    profileReason: "The image could not be matched to a source profile.",
     error,
   };
+}
+
+const PROFILE_LABELS: Record<RecognitionCorpusProfileId, string> = {
+  "microsoft-solitaire-desktop": "Microsoft Solitaire desktop",
+  "microsoft-solitaire-ios-portrait": "Microsoft Solitaire iOS portrait",
+  "microsoft-solitaire-ios-landscape": "Microsoft Solitaire iOS landscape",
+  solitaired: "Solitaired",
+  "freecell-game": "Freecell.game",
+  generic: "Generic / no profile",
+};
+
+const PROFILE_ORDER = Object.keys(
+  PROFILE_LABELS,
+) as RecognitionCorpusProfileId[];
+
+export function aggregateRecognitionByProfile(
+  entries: ReadonlyArray<{
+    groundTruth: RecognitionCorpusEntry;
+    score: RecognitionEntryScore;
+  }>,
+): RecognitionBenchmarkReport["profiles"] {
+  return PROFILE_ORDER.flatMap((profileId) => {
+    const matching = entries.filter(
+      (entry) => entry.groundTruth.expected.profileId === profileId,
+    );
+    return matching.length === 0
+      ? []
+      : [
+          {
+            profileId,
+            label: PROFILE_LABELS[profileId],
+            aggregate: aggregateRecognitionScores(
+              matching.map((entry) => entry.score),
+            ),
+          },
+        ];
+  });
 }
 
 function ratio(numerator: number, denominator: number): number {
@@ -425,11 +474,12 @@ export function buildRecognitionBenchmarkReport(
     score: scoreRecognitionEntry(groundTruth, observation),
   }));
   return {
-    reportSchemaVersion: "freecell-recognition-baseline/v1",
+    reportSchemaVersion: "freecell-recognition-baseline/v2",
     corpusSchemaVersion: corpus.schemaVersion,
     generatedAt,
     environment,
     aggregate: aggregateRecognitionScores(entries.map((entry) => entry.score)),
+    profiles: aggregateRecognitionByProfile(entries),
     entries,
   };
 }

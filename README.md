@@ -278,8 +278,8 @@ npm run train:recognition
 ```
 
 The generated model and manifest are stored in `public/models/`. The current
-model is under 1 MB and the total model-asset budget is tested to stay below
-10 MB.
+model remains in the low-megabyte range and the total model-asset budget is
+tested to stay below 10 MB.
 
 ### Recognition benchmark and diagnostics
 
@@ -287,8 +287,11 @@ The recognition benchmark uses a versioned ground-truth corpus and exercises
 the browser/runtime path directly:
 
 - `public/recognition/corpus.v1.json` contains representative Microsoft
-  desktop light/dark, Microsoft iOS portrait/landscape, Solitaired, and
-  Freecell.game screenshots.
+  desktop light/dark, large-window card themes, a portrait-shaped desktop
+  window, Microsoft iOS portrait/landscape, Solitaired opening and midgame
+  layouts, Freecell.game, and a neutral no-profile generic regression image.
+  Complete entries use known seeds or independent manual transcription rather
+  than recognizer output as ground truth.
 - `public/recognition/corpus.schema.v1.json` documents the JSON schema. Tableau
   arrays are bottom-to-top: index 0 is the card at the bottom of the pile,
   which appears highest in an overlapped screenshot. Foundations are
@@ -308,11 +311,15 @@ the browser/runtime path directly:
   metrics.
 
 The report scores exact-board/card-placement accuracy, rank and suit
-confusion, tableau-count accuracy, source-profile detection, complete
-recognition, confidence, warnings, and runtime. Image processing stays in the
-browser; the Node runner only coordinates Vite, Edge DevTools Protocol, and
-report files. It uses PowerShell-compatible Node APIs and does not require
-Python.
+confusion, tableau-count accuracy, source-profile detection and profile
+selection evidence, complete recognition, confidence, warnings, and runtime.
+It also reports every source profile independently so a strong Microsoft
+desktop result cannot hide a generic or iOS regression. Image processing stays
+in the browser; the Node runner only coordinates Vite, Edge DevTools Protocol,
+and report files. It uses PowerShell-compatible Node APIs and does not require
+Python. The target is at least 98% exact boards across complete corpus entries;
+the generated Markdown report lists every complete entry below that target with
+its failure evidence.
 
 ## Offline use
 

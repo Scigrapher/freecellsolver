@@ -1470,6 +1470,10 @@ export class FreeCellApp {
         <strong>${escapeHtml(result.sourceProfile.profile.label)}</strong>
       </div>
       <div>
+        <span>Layout evidence</span>
+        <strong>${escapeHtml(`${result.sourceProfile.method}: ${result.sourceProfile.reason}`)}</strong>
+      </div>
+      <div>
         <span>Image</span>
         <strong>${result.imageWidth} × ${result.imageHeight}</strong>
       </div>

@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { CARD_COUNT, cardCode, parseCard, type Card } from "../solver/cards";
 import {
   decodeCardsGlobally,
+  maximumWeightAssignment,
+  optimalCardAssignment,
   type CardDecoderNode,
   type FoundationDecoderObservation,
 } from "./card-decoder";
@@ -34,6 +36,22 @@ function node(
 }
 
 describe("global constrained card decoder", () => {
+  it("solves a maximum-weight one-to-one assignment", () => {
+    const assignment = maximumWeightAssignment([
+      [1, 5, 2],
+      [4, 1, 2],
+      [2, 3, 5],
+    ]);
+
+    expect(assignment).toEqual([1, 0, 2]);
+    expect(
+      optimalCardAssignment(
+        [node("a", "AC"), node("b", "AS")],
+        [parseCard("AS"), parseCard("AC")],
+      ),
+    ).toEqual([parseCard("AC"), parseCard("AS")]);
+  });
+
   it("assigns every deck card exactly once", () => {
     const deck = [parseCard("AS"), parseCard("2H"), parseCard("3C")];
     const result = decodeCardsGlobally({
@@ -48,6 +66,33 @@ describe("global constrained card decoder", () => {
     );
     expect(new Set(result.placements.map((decision) => decision.selectedCard)).size)
       .toBe(deck.length);
+  });
+
+  it("keeps unique observations fixed while repairing a duplicate card", () => {
+    const deck = [parseCard("AC"), parseCard("AS"), parseCard("2C")];
+    const result = decodeCardsGlobally({
+      deck,
+      nodes: [
+        node("duplicate-a", "AC"),
+        node("duplicate-b", "AC"),
+        node("unique", "2C"),
+      ],
+      foundationNodes: [],
+      ambiguityThreshold: 0,
+      ambiguityMargin: 0,
+    });
+
+    expect(result.complete).toBe(true);
+    expect(
+      result.placements.find((decision) => decision.id === "unique")
+        ?.selectedCard,
+    ).toBe(parseCard("2C"));
+    expect(
+      result.placements
+        .slice(0, 2)
+        .map((decision) => decision.selectedCard)
+        .sort((left, right) => (left ?? 0) - (right ?? 0)),
+    ).toEqual([parseCard("AC"), parseCard("AS")]);
   });
 
   it("materializes contiguous foundation prefixes without reusing their cards", () => {

@@ -42,6 +42,16 @@ describe("generic OCR board layout", () => {
     expect(estimateOcrPairStackStep(pairs, 76, 800)).toBe(23);
   });
 
+  it("combines adjacent jittered buckets when a sparse OCR field has one row", () => {
+    const pairs = [
+      pair(100, 100, 4, 1),
+      pair(100, 123, 5, 1),
+      pair(100, 148, 6, 1),
+    ];
+
+    expect(estimateOcrPairStackStep(pairs, 76, 800)).toBe(25);
+  });
+
   it("groups only x-aligned pairs at repeating vertical intervals", () => {
     const pairs = [
       ...[100, 220, 340].flatMap((x, column) =>
@@ -108,6 +118,21 @@ describe("generic OCR board layout", () => {
       true,
     ]);
     expect(lattice?.cardWidth).toBeGreaterThanOrEqual(pitch * 0.55);
+  });
+
+  it("centers a single observed tableau column as a sparse generic fallback", () => {
+    const lattice = inferOcrTableauColumnLattice(
+      [{ x: 500, pairWidth: 18 }],
+      1000,
+    );
+
+    expect(lattice).not.toBeNull();
+    expect(lattice?.columns.filter((column) => column.observed)).toHaveLength(
+      1,
+    );
+    expect(
+      lattice?.columns.find((column) => column.observed)?.x,
+    ).toBeCloseTo(500, 0);
   });
 
   it("classifies aligned foundation and free-cell cards from suit evidence", () => {

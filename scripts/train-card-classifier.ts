@@ -21,11 +21,11 @@ import { SUIT_TEMPLATES } from "../src/ui/suit-templates";
 import { encodeCardCnnClassifierModel } from "./onnx-model-encoder";
 
 const MODEL_VERSION = "freecell-card-classifier-v1";
-const CONV1_FILTERS = 12;
-const CONV2_FILTERS = 24;
-const HIDDEN_SIZE = 96;
-const AUGMENTATIONS_PER_CARD = 16;
-const EPOCHS = Number(process.env.RECOGNITION_EPOCHS ?? 40);
+const CONV1_FILTERS = 24;
+const CONV2_FILTERS = 48;
+const HIDDEN_SIZE = 192;
+const AUGMENTATIONS_PER_CARD = 20;
+const EPOCHS = Number(process.env.RECOGNITION_EPOCHS ?? 50);
 const BATCH_SIZE = 16;
 const LEARNING_RATE = 0.0015;
 const SUIT_LOSS_WEIGHT = 0.8;
@@ -485,6 +485,9 @@ async function buildBaseSamples(
     const columns = diagnostics?.geometry.find(
       (item) => item.id === "tableau-columns",
     )?.rects;
+    const topCells = diagnostics?.geometry.find(
+      (item) => item.id === "top-cells",
+    )?.rects;
     if (!columns || columns.length < 8) {
       throw new Error(`No tableau geometry is available for ${entry.id}.`);
     }
@@ -523,6 +526,68 @@ async function buildBaseSamples(
           },
         });
       }
+    }
+    if (topCells && topCells.length >= 8) {
+      const foundationsFirst =
+        entry.expected.profileId === "microsoft-solitaire-ios-portrait" ||
+        entry.expected.profileId === "microsoft-solitaire-ios-landscape";
+      const foundationOrder =
+        entry.expected.profileId === "microsoft-solitaire-desktop" ||
+        foundationsFirst
+          ? [2, 0, 1, 3]
+          : [0, 1, 2, 3];
+      entry.expected.position.freeCells.forEach((card, cellIndex) => {
+        if (card === null) {
+          return;
+        }
+        const rect = topCells[foundationsFirst ? 4 + cellIndex : cellIndex];
+        const parsed = parseCard(card);
+        samples.push({
+          baseId: `${entry.id}:freecell:${cellIndex}`,
+          entryId: entry.id,
+          card,
+          rank: parsed.rank,
+          suit: parsed.suit,
+          crop: {
+            image,
+            rect: cardModelCornerRect(
+              rect.x,
+              rect.y,
+              rect.width,
+              rect.width * 0.3,
+            ),
+          },
+        });
+      });
+      entry.expected.position.foundations.forEach((foundation, suit) => {
+        if (foundation.length === 0) {
+          return;
+        }
+        const displaySlot = foundationOrder.indexOf(suit);
+        if (displaySlot < 0) {
+          return;
+        }
+        const rect =
+          topCells[foundationsFirst ? displaySlot : 4 + displaySlot];
+        const card = foundation.at(-1)!;
+        const parsed = parseCard(card);
+        samples.push({
+          baseId: `${entry.id}:foundation:${suit}`,
+          entryId: entry.id,
+          card,
+          rank: parsed.rank,
+          suit: parsed.suit,
+          crop: {
+            image,
+            rect: cardModelCornerRect(
+              rect.x,
+              rect.y,
+              rect.width,
+              rect.width * 0.3,
+            ),
+          },
+        });
+      });
     }
   }
   return samples;

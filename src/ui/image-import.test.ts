@@ -6,9 +6,13 @@ import {
   formatImageRecognitionError,
   inferTableauColumnGrid,
   IMAGE_WINDOW_IMPORT_GUIDANCE,
+  isStackStepConsistentWithProfile,
   normalizeRankText,
   parseRecognizedGameNumber,
   reconcileEmptyTopCounts,
+  shouldAllowNeuralSuitOverride,
+  solitairedTopCellColumns,
+  trustedFoundationRank,
   type ColumnBox,
 } from "./image-import";
 import { CARD_COUNT, cardCode, parseCard } from "../solver/cards";
@@ -295,6 +299,46 @@ describe("image import recognition helpers", () => {
         [false, false, false, false, false, false, false, false],
       ),
     ).toEqual([7, 7, 7, 7, 6, 6, 6, 6]);
+  });
+
+  it("does not infer foundation progress from a low-confidence top card", () => {
+    expect(trustedFoundationRank({ rank: 11, confidence: 0.29 })).toBeNull();
+    expect(trustedFoundationRank({ rank: 0, confidence: 0.74 })).toBe(0);
+    expect(trustedFoundationRank(null)).toBeNull();
+  });
+
+  it("rejects stack-step estimates that are inconsistent with width-scaled profile geometry", () => {
+    expect(
+      isStackStepConsistentWithProfile(32, 75, 0.395),
+    ).toBe(true);
+    expect(
+      isStackStepConsistentWithProfile(33, 76, 0.395),
+    ).toBe(false);
+    expect(
+      isStackStepConsistentWithProfile(40, 79, 0.395),
+    ).toBe(false);
+  });
+
+  it("uses a confident template suit unless neural rank evidence agrees", () => {
+    expect(
+      shouldAllowNeuralSuitOverride(true, 1, 9, 6),
+    ).toBe(false);
+    expect(
+      shouldAllowNeuralSuitOverride(true, 1, 9, 9),
+    ).toBe(true);
+    expect(
+      shouldAllowNeuralSuitOverride(false, 0.5, 9, 6),
+    ).toBe(true);
+  });
+
+  it("builds Solitaired top-cell columns from card-width-relative spacing", () => {
+    const columns = solitairedTopCellColumns(100);
+
+    expect(columns).toHaveLength(8);
+    expect(columns[0].left).toBeCloseTo(5);
+    expect(columns[4].left).toBeCloseTo(473);
+    expect(columns[7].left).toBeCloseTo(824);
+    expect(columns.every((column) => column.width === 100)).toBe(true);
   });
 
   it("includes normalized glyph templates for the iOS card theme", () => {

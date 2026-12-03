@@ -48,6 +48,7 @@ export interface OcrTopCellClassification {
 }
 
 const TABLEAU_COLUMN_COUNT = 8;
+const EPSILON = 1e-9;
 
 function clamp(value: number, minimum: number, maximum: number): number {
   return Math.max(minimum, Math.min(maximum, value));
@@ -126,13 +127,48 @@ export function estimateOcrPairStackStep(
     buckets.set(key, bucket);
   }
 
-  const ranked = [...buckets.entries()]
-    .filter(([, bucket]) => bucket.count >= 2)
+  // OCR boxes for the same illustrated rank row can drift by one or two
+  // analysis pixels. Consolidate adjacent histogram buckets before requiring
+  // repeated support so a single jittery row does not suppress the fallback.
+  const bucketEntries = [...buckets.entries()].sort(
+    (left, right) => left[0] - right[0],
+  );
+  const merged: Array<{
+    center: number;
+    weight: number;
+    count: number;
+    samples: number[];
+  }> = [];
+  const mergeTolerance = Math.max(
+    1,
+    Math.round(cardWidth * 0.025 / bucketSize),
+  );
+  for (const [key, bucket] of bucketEntries) {
+    const previous = merged.at(-1);
+    if (previous && key - previous.center <= mergeTolerance) {
+      const combinedWeight = previous.weight + bucket.weight;
+      previous.center =
+        (previous.center * previous.weight + key * bucket.weight) /
+        Math.max(EPSILON, combinedWeight);
+      previous.weight = combinedWeight;
+      previous.count += bucket.count;
+      previous.samples.push(...bucket.samples);
+    } else {
+      merged.push({
+        center: key,
+        weight: bucket.weight,
+        count: bucket.count,
+        samples: [...bucket.samples],
+      });
+    }
+  }
+  const ranked = merged
+    .filter((bucket) => bucket.count >= 2)
     .sort(
       (left, right) =>
-        right[1].weight - left[1].weight ||
-        right[1].count - left[1].count ||
-        left[0] - right[0],
+        right.weight - left.weight ||
+        right.count - left.count ||
+        left.center - right.center,
     );
   const strongest = ranked[0];
   if (!strongest) {
@@ -140,19 +176,21 @@ export function estimateOcrPairStackStep(
   }
 
   let selected = strongest;
-  for (const candidate of [...ranked].sort((left, right) => left[0] - right[0])) {
-    const fundamental = candidate[0] * bucketSize;
+  for (const candidate of [...ranked].sort(
+    (left, right) => left.center - right.center,
+  )) {
+    const fundamental = candidate.center * bucketSize;
     if (
-      candidate[0] < strongest[0] &&
-      candidate[1].count >= 2 &&
-      candidate[1].weight >= strongest[1].weight * 0.55 &&
+      candidate.center < strongest.center &&
+      candidate.count >= 2 &&
+      candidate.weight >= strongest.weight * 0.55 &&
       fundamental >= minimumStep
     ) {
       selected = candidate;
       break;
     }
   }
-  return Math.round(median(selected[1].samples));
+  return Math.round(median(selected.samples));
 }
 
 /**

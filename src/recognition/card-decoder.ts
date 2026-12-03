@@ -8,9 +8,9 @@ import {
 } from "../solver/cards";
 
 const RANK_COUNT = 13;
-const DEFAULT_BEAM_WIDTH = 192;
+const DEFAULT_BEAM_WIDTH = 384;
 const DEFAULT_FOUNDATION_BEAM_WIDTH = 24;
-const DEFAULT_CANDIDATE_LIMIT = 10;
+const DEFAULT_CANDIDATE_LIMIT = 14;
 const DEFAULT_AMBIGUITY_THRESHOLD = 0.36;
 const DEFAULT_AMBIGUITY_MARGIN = 0.025;
 const EPSILON = 1e-9;
@@ -188,8 +188,8 @@ function candidatePriority(
   return (
     rankProbability * 0.72 +
     suitProbability * 0.28 +
-    (observedRank === rank ? 0.035 : 0) +
-    (observedSuit === suit ? 0.025 : 0)
+    (observedRank === rank ? 0.08 : 0) +
+    (observedSuit === suit ? 0.05 : 0)
   );
 }
 
@@ -391,6 +391,137 @@ function stateScore(score: number): number {
   return Math.log(Math.max(EPSILON, score));
 }
 
+export function maximumWeightAssignment(
+  weights: readonly (readonly number[])[],
+): number[] | null {
+  const size = weights.length;
+  if (
+    size === 0 ||
+    weights.some((row) => row.length !== size)
+  ) {
+    return null;
+  }
+  const u = new Float64Array(size + 1);
+  const v = new Float64Array(size + 1);
+  const p = new Int32Array(size + 1);
+  const way = new Int32Array(size + 1);
+  for (let row = 1; row <= size; row += 1) {
+    p[0] = row;
+    let column0 = 0;
+    const minimum = new Float64Array(size + 1).fill(
+      Number.POSITIVE_INFINITY,
+    );
+    const used = new Uint8Array(size + 1);
+    do {
+      used[column0] = 1;
+      const row0 = p[column0];
+      let delta = Number.POSITIVE_INFINITY;
+      let column1 = 0;
+      for (let column = 1; column <= size; column += 1) {
+        if (used[column]) {
+          continue;
+        }
+        const current =
+          -weights[row0 - 1][column - 1] - u[row0] - v[column];
+        if (current < minimum[column]) {
+          minimum[column] = current;
+          way[column] = column0;
+        }
+        if (
+          minimum[column] < delta ||
+          (minimum[column] === delta && column < column1)
+        ) {
+          delta = minimum[column];
+          column1 = column;
+        }
+      }
+      for (let column = 0; column <= size; column += 1) {
+        if (used[column]) {
+          u[p[column]] += delta;
+          v[column] -= delta;
+        } else {
+          minimum[column] -= delta;
+        }
+      }
+      column0 = column1;
+    } while (p[column0] !== 0);
+    do {
+      const column1 = way[column0];
+      p[column0] = p[column1];
+      column0 = column1;
+    } while (column0 !== 0);
+  }
+
+  const assignment = Array<number>(size).fill(-1);
+  for (let column = 1; column <= size; column += 1) {
+    if (p[column] > 0) {
+      assignment[p[column] - 1] = column - 1;
+    }
+  }
+  return assignment.every((column) => column >= 0) ? assignment : null;
+}
+
+export function optimalCardAssignment(
+  nodes: readonly CardDecoderNode[],
+  availableCards: readonly Card[],
+): Card[] | null {
+  if (nodes.length === 0 || nodes.length !== availableCards.length) {
+    return null;
+  }
+  const weights = nodes.map((node) =>
+    availableCards.map((card) =>
+      stateScore(scoreCardForNode(node, card)),
+    ),
+  );
+  const assignment = maximumWeightAssignment(weights);
+  return assignment
+    ? assignment.map((column) => availableCards[column])
+    : null;
+}
+
+function optimalCompleteStates(
+  nodes: readonly CardDecoderNode[],
+  deck: readonly Card[],
+  foundations: readonly FoundationHypothesis[],
+): BeamState[] {
+  const states: BeamState[] = [];
+  for (const foundation of foundations) {
+    const foundationCards = new Set<Card>();
+    for (let suit = 0; suit < SUITS.length; suit += 1) {
+      for (let rank = 0; rank < foundation.counts[suit]; rank += 1) {
+        foundationCards.add((suit * RANK_COUNT + rank) as Card);
+      }
+    }
+    const availableCards = deck.filter(
+      (card) => !foundationCards.has(card),
+    );
+    if (nodes.length !== availableCards.length) {
+      continue;
+    }
+    const assignments = optimalCardAssignment(nodes, availableCards);
+    if (!assignments) {
+      continue;
+    }
+    let usedMask = foundation.usedMask;
+    let score = foundation.score;
+    assignments.forEach((card, nodeIndex) => {
+      if (card === null) {
+        return;
+      }
+      usedMask |= cardBit(card);
+      score += stateScore(scoreCardForNode(nodes[nodeIndex], card));
+    });
+    states.push({
+      assignments,
+      usedMask,
+      score,
+      assignedCount: assignments.length,
+      foundation,
+    });
+  }
+  return states;
+}
+
 function finalizeDecision(
   node: CardDecoderNode,
   selectedCard: Card,
@@ -399,6 +530,7 @@ function finalizeDecision(
   foundationCards: ReadonlySet<Card>,
   ambiguityThreshold: number,
   ambiguityMargin: number,
+  forceAccepted: boolean,
 ): CardDecoderDecision {
   const uniqueCandidates = candidates.filter(
     (candidate, index, all) =>
@@ -445,16 +577,26 @@ function finalizeDecision(
   const ambiguous =
     confidence < ambiguityThreshold ||
     (margin < ambiguityMargin && !stronglyObserved);
-  const status: DecoderDecisionStatus = ambiguous ? "ambiguous" : "accepted";
+  const acceptedByGlobalAssignment =
+    forceAccepted &&
+    confidence >= 0.35 &&
+    node.observedRank !== null &&
+    node.observedSuit !== null;
+  const status: DecoderDecisionStatus =
+    ambiguous && !acceptedByGlobalAssignment ? "ambiguous" : "accepted";
   const reasons: string[] = [];
   if (selectedCandidate.observedMatch) {
     reasons.push("selected candidate agrees with the observed corner");
   } else if (observedMismatch) {
     reasons.push("selected candidate differs from the observed corner");
   }
-  if (ambiguous) {
+  if (ambiguous && !acceptedByGlobalAssignment) {
     reasons.push(
       `confidence ${confidence.toFixed(3)} or margin ${margin.toFixed(3)} is below the review threshold`,
+    );
+  } else if (acceptedByGlobalAssignment) {
+    reasons.push(
+      `accepted by the global one-of-each-card assignment (confidence ${confidence.toFixed(3)}, margin ${margin.toFixed(3)})`,
     );
   } else {
     reasons.push(
@@ -558,6 +700,19 @@ export function decodeCardsGlobally(input: CardDecoderInput): CardDecoderResult 
       cardCandidatesForNode(node, candidateLimit),
     ]),
   );
+  const observedCards = new Set<Card>();
+  const observedCounts = new Map<Card, number>();
+  for (const node of input.nodes) {
+    if (node.observedRank !== null && node.observedSuit !== null) {
+      const card = (node.observedSuit * RANK_COUNT +
+        node.observedRank) as Card;
+      observedCards.add(card);
+      observedCounts.set(card, (observedCounts.get(card) ?? 0) + 1);
+    }
+  }
+  const globallyMissingCards = deck.filter(
+    (card) => !observedCards.has(card),
+  );
   const nodeOrder = input.nodes
     .map((node, index) => ({
       index,
@@ -600,14 +755,58 @@ export function decodeCardsGlobally(input: CardDecoderInput): CardDecoderResult 
           (left, right) => right.score - left.score || left.card - right.card,
         );
       const options = new Map<Card, number>();
-      for (const candidate of staticCandidates) {
-        if (!cardUsed(state.usedMask, candidate.card)) {
-          options.set(candidate.card, candidate.score);
+      const observedCard =
+        node.observedRank !== null && node.observedSuit !== null
+          ? ((node.observedSuit * RANK_COUNT +
+              node.observedRank) as Card)
+          : null;
+      const uniqueObservedCard =
+        observedCard !== null &&
+        deckSet.has(observedCard) &&
+        observedCounts.get(observedCard) === 1 &&
+        !cardUsed(state.usedMask, observedCard);
+      const fixedFreeCellObservation =
+        node.kind === "freecell" &&
+        observedCard !== null &&
+        deckSet.has(observedCard) &&
+        !cardUsed(state.usedMask, observedCard);
+      if (uniqueObservedCard || fixedFreeCellObservation) {
+        options.set(observedCard, scoreCardForNode(node, observedCard));
+      } else {
+        for (const candidate of staticCandidates) {
+          if (
+            deckSet.has(candidate.card) &&
+            !cardUsed(state.usedMask, candidate.card)
+          ) {
+            options.set(candidate.card, candidate.score);
+          }
+        }
+        for (const fallback of scoredFallbacks.slice(0, Math.max(3, candidateLimit))) {
+          if (!options.has(fallback.card)) {
+            options.set(fallback.card, fallback.score);
+          }
+        }
+        if (
+          observedCard !== null &&
+          deckSet.has(observedCard) &&
+          !cardUsed(state.usedMask, observedCard) &&
+          !options.has(observedCard)
+        ) {
+          options.set(observedCard, scoreCardForNode(node, observedCard));
         }
       }
-      for (const fallback of scoredFallbacks.slice(0, Math.max(3, candidateLimit))) {
-        if (!options.has(fallback.card)) {
-          options.set(fallback.card, fallback.score);
+      // When OCR produces duplicate cards, the true card at one of those
+      // positions is absent from the complete observation set. Keep those
+      // repair candidates available even when their local probability is not
+      // in the node's top-k list.
+      if (!uniqueObservedCard && !fixedFreeCellObservation) {
+        for (const repairCard of globallyMissingCards) {
+          if (
+            !cardUsed(state.usedMask, repairCard) &&
+            !options.has(repairCard)
+          ) {
+            options.set(repairCard, scoreCardForNode(node, repairCard));
+          }
         }
       }
       for (const [card, score] of options) {
@@ -635,20 +834,30 @@ export function decodeCardsGlobally(input: CardDecoderInput): CardDecoderResult 
     }
   }
 
-  const completeStates = beam
-    .filter(
+  const optimalStates = optimalCompleteStates(input.nodes, deck, foundations);
+  if (optimalStates.length === 0) {
+    warnings.push("The global one-of-each-card assignment solver found no complete matching.");
+  }
+  const completeStates = [
+    ...optimalStates,
+    ...beam.filter(
       (state) =>
         state.assignedCount === input.nodes.length &&
         input.nodes.every((_, index) => state.assignments[index] !== null),
-    )
+    ),
+  ]
     .sort((left, right) => right.score - left.score);
   const selectedState =
+    optimalStates[0] ??
     completeStates[0] ??
     [...beam].sort(
       (left, right) =>
         right.assignedCount - left.assignedCount ||
         right.score - left.score,
     )[0];
+  const selectedByOptimalAssignment =
+    selectedState !== undefined &&
+    optimalStates.includes(selectedState);
 
   const foundationCounts = selectedState?.foundation.counts ?? [0, 0, 0, 0];
   const foundationCards = new Set<Card>();
@@ -713,6 +922,7 @@ export function decodeCardsGlobally(input: CardDecoderInput): CardDecoderResult 
         foundationCards,
         ambiguityThreshold,
         ambiguityMargin,
+        selectedByOptimalAssignment,
       ),
     );
   }
