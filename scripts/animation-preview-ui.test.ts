@@ -94,4 +94,17 @@ describe("playback animation move preview", () => {
       /this\.isPlaying &&\s*this\.playbackPreviewActive &&\s*this\.playbackHighlightStep !== null[\s\S]*?this\.renderPausedTransition\(this\.playbackHighlightStep, true\);/,
     );
   });
+
+  it("renders resize previews without overwriting canonical playback state", () => {
+    const preview = methodBody("renderPausedTransition");
+
+    expect(preview).toBeDefined();
+    expect(preview).not.toContain("this.currentState =");
+    expect(preview).toMatch(
+      /this\.renderBoard\(false, new Set\(\), sourceState\);/,
+    );
+    expect(preview).toMatch(
+      /this\.renderBoard\(false, new Set\(\), destinationState\);/,
+    );
+  });
 });

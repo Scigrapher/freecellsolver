@@ -1920,9 +1920,11 @@ export class FreeCellApp {
       this.steps,
       selectedStep - 1,
     );
-
-    this.currentState = sourceState;
-    this.renderBoard();
+    // Preview rendering is deliberately state-explicit. A resize can invoke
+    // this method while playback is between moves, so writing either preview
+    // snapshot into currentState would make that display state look like the
+    // authoritative source for the next applyMove().
+    this.renderBoard(false, new Set(), sourceState);
     const sourceVisuals = this.captureTransitionSourceVisuals(step.cards);
 
     const destinationState = playbackStateAtStep(
@@ -1930,8 +1932,7 @@ export class FreeCellApp {
       this.steps,
       selectedStep,
     );
-    this.currentState = destinationState;
-    this.renderBoard();
+    this.renderBoard(false, new Set(), destinationState);
 
     if (sourceVisuals.length === 0) {
       return;
@@ -2549,12 +2550,13 @@ export class FreeCellApp {
   private renderBoard(
     preserveMovingCardAnimation = false,
     hiddenCardCodes: ReadonlySet<string> = new Set(),
+    renderState = this.currentState,
   ): void {
     this.clearTransitionOverlay();
     if (!preserveMovingCardAnimation) {
       this.clearMovingCardAnimation();
     }
-    const state = this.currentState;
+    const state = renderState;
     const topRowCells = state.freeCells
       .map((card, index) => {
         if (card === null) {

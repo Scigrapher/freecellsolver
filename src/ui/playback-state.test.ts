@@ -143,4 +143,31 @@ describe("playback pause state", () => {
       GameState.fromSnapshot(steps[1].after, initialState.hashBits).hash,
     );
   });
+
+  it("continues canonically after a resize previews the highlighted move", () => {
+    const { initialState, steps } = sampleTimeline(4);
+
+    // During playback, resizing rebuilds the board from the highlight's
+    // destination snapshot while the next move's source remains the completed
+    // step. The following move must still be reconstructed from that source.
+    const resizedPreview = playbackStateAtStep(initialState, steps, 2);
+    const previewedDestination = playbackDestinationStateAtStep(
+      initialState,
+      steps,
+      1,
+    );
+    expect(previewedDestination.hash).toBe(
+      GameState.fromSnapshot(steps[1].after, initialState.hashBits).hash,
+    );
+    expect(previewedDestination.hash).toBe(resizedPreview.hash);
+
+    const canonicalContinuation = playbackDestinationStateAtStep(
+      initialState,
+      steps,
+      2,
+    );
+    expect(canonicalContinuation.hash).toBe(
+      GameState.fromSnapshot(steps[2].after, initialState.hashBits).hash,
+    );
+  });
 });
