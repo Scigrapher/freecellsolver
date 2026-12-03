@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { applyMove, generateLegalMoves, type Move } from "../solver/moves";
 import { GameState } from "../solver/state";
 import {
+  playbackDestinationStateAtStep,
   playbackStateAtStep,
   resolvePausedPlaybackState,
   resolvePausedPlaybackStep,
@@ -127,5 +128,19 @@ describe("playback pause state", () => {
         ).hash,
       );
     }
+  });
+
+  it("derives destination moves from the timeline instead of preview DOM state", () => {
+    const { initialState, steps } = sampleTimeline(3);
+
+    const destination = playbackDestinationStateAtStep(
+      initialState,
+      steps,
+      1,
+    );
+
+    expect(destination.hash).toBe(
+      GameState.fromSnapshot(steps[1].after, initialState.hashBits).hash,
+    );
   });
 });

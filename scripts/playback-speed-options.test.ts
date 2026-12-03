@@ -12,7 +12,7 @@ describe("solution playback speed options", () => {
 
   it("uses the selected numeric speed for playback timing", () => {
     expect(app).toMatch(
-      /this\.speedSelect\.addEventListener\("change", \(\) => \{\s*this\.speed = Number\(this\.speedSelect\.value\);\s*\}\);/,
+      /this\.speedSelect\.addEventListener\("change", \(\) => \{\s*void this\.runAction\("Change playback speed", \(\) => \{\s*this\.speed = Number\(this\.speedSelect\.value\);\s*\}\);\s*\}\);/,
     );
     expect(app).toMatch(
       /scaledPlaybackDuration\([\s\S]*?this\.speed[\s\S]*?\)/,

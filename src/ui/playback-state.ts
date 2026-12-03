@@ -1,4 +1,5 @@
 import { GameState } from "../solver/state";
+import { applyMove } from "../solver/moves";
 import type { TimelineStep } from "./timeline";
 
 export interface PlaybackPauseSnapshot {
@@ -39,6 +40,29 @@ export function playbackStateAtStep(
     steps[clamped - 1].after,
     initialState.hashBits,
   );
+}
+
+/**
+ * Applies the next timeline move to a freshly reconstructed source state.
+ * Using the timeline as the source of truth keeps playback correct while a
+ * resize temporarily renders a different preview snapshot.
+ */
+export function playbackDestinationStateAtStep(
+  initialState: GameState,
+  steps: readonly TimelineStep[],
+  stepIndex: number,
+): GameState {
+  const step = steps[Math.trunc(stepIndex)];
+  if (!step) {
+    throw new Error(`Missing playback step ${stepIndex}`);
+  }
+  const destinationState = playbackStateAtStep(
+    initialState,
+    steps,
+    stepIndex,
+  );
+  applyMove(destinationState, step.move);
+  return destinationState;
 }
 
 export function resolvePausedPlaybackState(

@@ -27,7 +27,7 @@ describe("position setup editor overhaul", () => {
     );
     expect(app).toMatch(/id="editor-clear"[\s\S]*?Clear to foundations/);
     expect(app).toMatch(
-      /#editor-clear[\s\S]*?addEventListener\("click", \(\) => this\.clearEditorPosition\(\)\)/,
+      /#editor-clear[\s\S]*?addEventListener\("click", \(\) => \{\s*void this\.runAction\("Clear the editor to foundations", \(\) =>\s*this\.clearEditorPosition\(\),\s*\);\s*\}\);/,
     );
     expect(app).toMatch(
       /clearEditorPositionToFoundations\(this\.editorState\)/,

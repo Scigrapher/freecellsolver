@@ -41,6 +41,7 @@ import {
   unionCardRects,
 } from "./move-transition";
 import {
+  playbackDestinationStateAtStep,
   playbackStateAtStep,
   resolvePausedPlaybackState,
   resolvePausedPlaybackStep,
@@ -61,6 +62,7 @@ import {
   type EditorPosition,
   type EditorZoneKind,
 } from "./position-editor";
+import { ActionBoundary } from "./action-boundary";
 
 interface TransitionSourceVisual {
   readonly element: HTMLElement;
@@ -123,6 +125,7 @@ export class FreeCellApp {
   private linkedHoverStep: number | null = null;
   private linkedFocusStep: number | null = null;
   private playbackHighlightStep: number | null = null;
+  private readonly actionBoundary: ActionBoundary;
 
   private readonly board!: HTMLElement;
   private readonly caption!: HTMLElement;
@@ -189,6 +192,12 @@ export class FreeCellApp {
 
   constructor(root: HTMLElement) {
     this.root = root;
+    this.actionBoundary = new ActionBoundary({
+      recover: (error, context) => this.recoverFromActionFailure(error, context),
+      report: (error, context) => {
+        console.error(`[FreeCell] ${context} failed`, error);
+      },
+    });
     this.initialState = GameState.fromDeal(randomDealSeed());
     this.currentState = this.initialState.clone();
     this.renderShell();
@@ -673,115 +682,185 @@ export class FreeCellApp {
   }
 
   private bindEvents(): void {
-    this.newDealButton.addEventListener("click", () => this.newDeal());
-    this.seedButton.addEventListener("click", () => this.dealMicrosoftSeed());
+    this.newDealButton.addEventListener("click", () => {
+      void this.runAction("Start a new deal", () => this.newDeal());
+    });
+    this.seedButton.addEventListener("click", () => {
+      void this.runAction("Deal a Microsoft seed", () =>
+        this.dealMicrosoftSeed(),
+      );
+    });
     this.seedInput.addEventListener("keydown", (event) => {
       if (event.key === "Enter") {
         event.preventDefault();
-        this.dealMicrosoftSeed();
+        void this.runAction("Deal a Microsoft seed", () =>
+          this.dealMicrosoftSeed(),
+        );
       }
     });
-    this.editorButton.addEventListener("click", () => this.openEditor());
-    this.importButton.addEventListener("click", () => this.openImageImport());
-    this.imageChooseButton.addEventListener("click", () => this.imageFileInput.click());
-    this.imageCaptureButton.addEventListener("click", () => void this.captureScreen());
-    window.addEventListener("paste", (event) => this.handleImagePaste(event));
-    window.addEventListener("resize", () => this.handleTransitionResize());
+    this.editorButton.addEventListener("click", () => {
+      void this.runAction("Open the position editor", () => this.openEditor());
+    });
+    this.importButton.addEventListener("click", () => {
+      void this.runAction("Open image import", () => this.openImageImport());
+    });
+    this.imageChooseButton.addEventListener("click", () => {
+      void this.runAction("Choose a screenshot", () =>
+        this.imageFileInput.click(),
+      );
+    });
+    this.imageCaptureButton.addEventListener("click", () => {
+      void this.runAction("Capture a game window", () => this.captureScreen());
+    });
+    window.addEventListener("paste", (event) => {
+      void this.runAction("Paste a screenshot", () =>
+        this.handleImagePaste(event),
+      );
+    });
+    window.addEventListener("resize", () => {
+      void this.runAction("Refresh the layout", () =>
+        this.handleTransitionResize(),
+      );
+    });
     this.imageFileInput.addEventListener("change", () => {
-      const file = this.imageFileInput.files?.[0];
-      this.imageFileInput.value = "";
-      if (file) {
-        void this.importImage(file);
-      }
+      void this.runAction("Import a selected screenshot", () => {
+        const file = this.imageFileInput.files?.[0];
+        this.imageFileInput.value = "";
+        if (file) {
+          return this.importImage(file);
+        }
+      });
     });
     this.imageDropZone.addEventListener("click", (event) => {
-      if ((event.target as HTMLElement).closest("button")) {
-        return;
-      }
-      this.imageFileInput.click();
+      void this.runAction("Choose a screenshot", () => {
+        if ((event.target as HTMLElement).closest("button")) {
+          return;
+        }
+        this.imageFileInput.click();
+      });
     });
     this.imageDropZone.addEventListener("keydown", (event) => {
-      if (event.key === "Enter" || event.key === " ") {
-        event.preventDefault();
-        this.imageFileInput.click();
-      }
+      void this.runAction("Choose a screenshot", () => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          this.imageFileInput.click();
+        }
+      });
     });
     this.imageDropZone.addEventListener("dragover", (event) => {
-      event.preventDefault();
-      this.imageDropZone.classList.add("is-drag-over");
+      void this.runAction("Show screenshot drop target", () => {
+        event.preventDefault();
+        this.imageDropZone.classList.add("is-drag-over");
+      });
     });
-    this.imageDropZone.addEventListener("dragleave", () =>
-      this.imageDropZone.classList.remove("is-drag-over"),
-    );
+    this.imageDropZone.addEventListener("dragleave", () => {
+      void this.runAction("Clear screenshot drop target", () =>
+        this.imageDropZone.classList.remove("is-drag-over"),
+      );
+    });
     this.imageDropZone.addEventListener("drop", (event) => {
-      event.preventDefault();
-      this.imageDropZone.classList.remove("is-drag-over");
-      const file = event.dataTransfer?.files[0];
-      if (file) {
-        void this.importImage(file);
-      }
+      void this.runAction("Import a dropped screenshot", () => {
+        event.preventDefault();
+        this.imageDropZone.classList.remove("is-drag-over");
+        const file = event.dataTransfer?.files[0];
+        if (file) {
+          return this.importImage(file);
+        }
+      });
     });
     this.imageImportDialog.addEventListener("close", () => {
-      if (!this.isImportingImage) {
-        this.imageDropZone.classList.remove("is-drag-over");
-      }
+      void this.runAction("Close image import", () => {
+        if (!this.isImportingImage) {
+          this.imageDropZone.classList.remove("is-drag-over");
+        }
+      });
     });
     this.root
       .querySelector<HTMLButtonElement>("#image-import-cancel")
-      ?.addEventListener("click", () => this.imageImportDialog.close("cancel"));
-    this.imageReviewButton.addEventListener("click", () =>
-      this.reviewImportedLayout(),
-    );
-    this.copyNotationButton.addEventListener("click", () =>
-      void this.copyStandardNotation(),
-    );
-    this.notationToggleButton.addEventListener("click", () => {
-      this.setNotationExpanded(
-        this.notationToggleButton.getAttribute("aria-expanded") !== "true",
+      ?.addEventListener("click", () => {
+        void this.runAction("Cancel image import", () =>
+          this.imageImportDialog.close("cancel"),
+        );
+      });
+    this.imageReviewButton.addEventListener("click", () => {
+      void this.runAction("Review the imported layout", () =>
+        this.reviewImportedLayout(),
       );
     });
+    this.copyNotationButton.addEventListener("click", () => {
+      void this.runAction("Copy standard notation", () =>
+        this.copyStandardNotation(),
+      );
+    });
+    this.notationToggleButton.addEventListener("click", () => {
+      void this.runAction("Toggle standard notation", () => {
+        this.setNotationExpanded(
+          this.notationToggleButton.getAttribute("aria-expanded") !== "true",
+        );
+      });
+    });
     this.notationOutput.addEventListener("pointerover", (event) => {
-      this.updateLinkedHoverFromTarget(event.target);
+      void this.runAction("Highlight a notation move", () =>
+        this.updateLinkedHoverFromTarget(event.target),
+      );
     });
     this.stepsList.addEventListener("pointerover", (event) => {
-      this.updateLinkedHoverFromTarget(event.target);
+      void this.runAction("Highlight a solution step", () =>
+        this.updateLinkedHoverFromTarget(event.target),
+      );
     });
     this.notationOutput.addEventListener("pointerout", (event) => {
-      if (this.linkedStepFromTarget(event.relatedTarget) === null) {
-        this.setLinkedHoverStep(null);
-      }
+      void this.runAction("Clear a notation move highlight", () => {
+        if (this.linkedStepFromTarget(event.relatedTarget) === null) {
+          this.setLinkedHoverStep(null);
+        }
+      });
     });
     this.stepsList.addEventListener("pointerout", (event) => {
-      if (this.linkedStepFromTarget(event.relatedTarget) === null) {
-        this.setLinkedHoverStep(null);
-      }
+      void this.runAction("Clear a solution step highlight", () => {
+        if (this.linkedStepFromTarget(event.relatedTarget) === null) {
+          this.setLinkedHoverStep(null);
+        }
+      });
     });
     this.notationOutput.addEventListener("focusin", (event) => {
-      this.setLinkedFocusStep(this.linkedStepFromTarget(event.target));
+      void this.runAction("Focus a notation move", () =>
+        this.setLinkedFocusStep(this.linkedStepFromTarget(event.target)),
+      );
     });
     this.stepsList.addEventListener("focusin", (event) => {
-      this.setLinkedFocusStep(this.linkedStepFromTarget(event.target));
+      void this.runAction("Focus a solution step", () =>
+        this.setLinkedFocusStep(this.linkedStepFromTarget(event.target)),
+      );
     });
     this.notationOutput.addEventListener("focusout", (event) => {
-      if (this.linkedStepFromTarget(event.relatedTarget) === null) {
-        this.setLinkedFocusStep(null);
-      }
+      void this.runAction("Clear a notation move focus", () => {
+        if (this.linkedStepFromTarget(event.relatedTarget) === null) {
+          this.setLinkedFocusStep(null);
+        }
+      });
     });
     this.stepsList.addEventListener("focusout", (event) => {
-      if (this.linkedStepFromTarget(event.relatedTarget) === null) {
-        this.setLinkedFocusStep(null);
-      }
+      void this.runAction("Clear a solution step focus", () => {
+        if (this.linkedStepFromTarget(event.relatedTarget) === null) {
+          this.setLinkedFocusStep(null);
+        }
+      });
     });
     this.notationOutput.addEventListener("click", (event) => {
-      const step = this.linkedStepFromTarget(event.target, "notation");
-      if (step !== null) {
-        void this.jumpToStep(step);
-      }
+      void this.runAction("Jump to a notation move", () => {
+        const step = this.linkedStepFromTarget(event.target, "notation");
+        if (step !== null) {
+          return this.jumpToStep(step);
+        }
+      });
     });
     this.settingsButton.addEventListener("click", () => {
-      if (!this.isSolving) {
-        this.settingsDialog.showModal();
-      }
+      void this.runAction("Open solver settings", () => {
+        if (!this.isSolving) {
+          this.settingsDialog.showModal();
+        }
+      });
     });
     this.bindAnimationTimingControl(
       this.highlightDurationRange,
@@ -799,72 +878,255 @@ export class FreeCellApp {
       "pauseMs",
     );
     this.settingsDialog.addEventListener("close", () => {
-      this.commitAnimationTimingControl(
-        this.highlightDurationRange,
-        this.highlightDurationInput,
-        "highlightMs",
-      );
-      this.commitAnimationTimingControl(
-        this.moveDurationRange,
-        this.moveDurationInput,
-        "moveMs",
-      );
-      this.commitAnimationTimingControl(
-        this.pauseDurationRange,
-        this.pauseDurationInput,
-        "pauseMs",
+      void this.runAction("Save playback settings", () => {
+        this.commitAnimationTimingControl(
+          this.highlightDurationRange,
+          this.highlightDurationInput,
+          "highlightMs",
+        );
+        this.commitAnimationTimingControl(
+          this.moveDurationRange,
+          this.moveDurationInput,
+          "moveMs",
+        );
+        this.commitAnimationTimingControl(
+          this.pauseDurationRange,
+          this.pauseDurationInput,
+          "pauseMs",
+        );
+      });
+    });
+    this.resetSettingsButton.addEventListener("click", () => {
+      void this.runAction("Restore solver settings", () =>
+        this.restoreSettingsDefaults(),
       );
     });
-    this.resetSettingsButton.addEventListener("click", () =>
-      this.restoreSettingsDefaults(),
-    );
-    this.solveButton.addEventListener("click", () => void this.solve());
-    this.stopButton.addEventListener("click", () => this.solver.cancel());
-    this.playButton.addEventListener("click", () => this.togglePlayback());
-    this.previousButton.addEventListener("click", () => void this.previousStep());
-    this.nextButton.addEventListener("click", () => void this.nextStep());
-    this.resetButton.addEventListener("click", () => this.resetPlayback());
+    this.solveButton.addEventListener("click", () => {
+      void this.runAction("Solve the position", () => this.solve());
+    });
+    this.stopButton.addEventListener("click", () => {
+      void this.runAction("Stop the solver", () => this.solver.cancel());
+    });
+    this.playButton.addEventListener("click", () => {
+      void this.runAction("Toggle solution playback", () =>
+        this.togglePlayback(),
+      );
+    });
+    this.previousButton.addEventListener("click", () => {
+      void this.runAction("Show the previous solution step", () =>
+        this.previousStep(),
+      );
+    });
+    this.nextButton.addEventListener("click", () => {
+      void this.runAction("Show the next solution step", () =>
+        this.nextStep(),
+      );
+    });
+    this.resetButton.addEventListener("click", () => {
+      void this.runAction("Reset solution playback", () =>
+        this.resetPlayback(),
+      );
+    });
     this.speedSelect.addEventListener("change", () => {
-      this.speed = Number(this.speedSelect.value);
+      void this.runAction("Change playback speed", () => {
+        this.speed = Number(this.speedSelect.value);
+      });
     });
     this.editorDialog.addEventListener("close", () => {
-      if (this.editorDialog.returnValue === "cancel") {
-        this.editorDialog.returnValue = "";
-      }
+      void this.runAction("Close the position editor", () => {
+        if (this.editorDialog.returnValue === "cancel") {
+          this.editorDialog.returnValue = "";
+        }
+      });
     });
     this.root
       .querySelector<HTMLButtonElement>("#editor-apply")
-      ?.addEventListener("click", () => this.applyEditor());
+      ?.addEventListener("click", () => {
+        void this.runAction("Apply the edited position", () =>
+          this.applyEditor(),
+        );
+      });
     this.root
       .querySelector<HTMLButtonElement>("#editor-cancel")
-      ?.addEventListener("click", () => this.editorDialog.close("cancel"));
+      ?.addEventListener("click", () => {
+        void this.runAction("Cancel position editing", () =>
+          this.editorDialog.close("cancel"),
+        );
+      });
     this.root
       .querySelector<HTMLButtonElement>("#editor-clear")
-      ?.addEventListener("click", () => this.clearEditorPosition());
-    this.editorDialog.addEventListener("dragstart", (event) =>
-      this.beginEditorDrag(event),
-    );
-    this.editorDialog.addEventListener("dragover", (event) =>
-      this.allowEditorDrop(event),
-    );
-    this.editorDialog.addEventListener("click", (event) =>
-      this.handleEditorClick(event),
-    );
-    this.editorDialog.addEventListener("dragleave", (event) =>
-      this.clearEditorDropTarget(event),
-    );
-    this.editorDialog.addEventListener("drop", (event) =>
-      this.completeEditorDrop(event),
-    );
+      ?.addEventListener("click", () => {
+        void this.runAction("Clear the editor to foundations", () =>
+          this.clearEditorPosition(),
+        );
+      });
+    this.editorDialog.addEventListener("dragstart", (event) => {
+      void this.runAction("Drag a card in the position editor", () =>
+        this.beginEditorDrag(event),
+      );
+    });
+    this.editorDialog.addEventListener("dragover", (event) => {
+      void this.runAction("Preview an editor drop", () =>
+        this.allowEditorDrop(event),
+      );
+    });
+    this.editorDialog.addEventListener("click", (event) => {
+      void this.runAction("Edit the position", () =>
+        this.handleEditorClick(event),
+      );
+    });
+    this.editorDialog.addEventListener("dragleave", (event) => {
+      void this.runAction("Clear an editor drop target", () =>
+        this.clearEditorDropTarget(event),
+      );
+    });
+    this.editorDialog.addEventListener("drop", (event) => {
+      void this.runAction("Drop a card in the position editor", () =>
+        this.completeEditorDrop(event),
+      );
+    });
     this.editorDialog.addEventListener("dragend", () => {
-      this.editorDragSource = null;
-      this.editorDraggedCard = null;
-      this.editorDragSuppressClickUntil = performance.now() + 250;
-      this.clearEditorDropHighlights();
+      void this.runAction("Finish an editor drag", () => {
+        this.editorDragSource = null;
+        this.editorDraggedCard = null;
+        this.editorDragSuppressClickUntil = performance.now() + 250;
+        this.clearEditorDropHighlights();
+      });
+    });
+    window.addEventListener("error", (event) => {
+      if (!event.error) {
+        return;
+      }
+      event.preventDefault();
+      this.handleUnhandledFailure(event.error, "Unexpected application error");
+    });
+    window.addEventListener("unhandledrejection", (event) => {
+      event.preventDefault();
+      this.handleUnhandledFailure(
+        event.reason,
+        "Unhandled asynchronous application action",
+      );
     });
   }
 
-  private handleImagePaste(event: ClipboardEvent): void {
+  private runAction(
+    context: string,
+    action: () => unknown,
+  ): Promise<void> {
+    return this.actionBoundary.run(context, action);
+  }
+
+  private handleUnhandledFailure(error: unknown, context: string): void {
+    void this.actionBoundary.run(context, () => {
+      throw error;
+    });
+  }
+
+  private recoverFromActionFailure(error: unknown, context: string): void {
+    // Clear every transient busy flag before touching the DOM. Even if one
+    // recovery step fails, the next user action will not remain blocked.
+    this.isSolving = false;
+    this.isPlaying = false;
+    this.playbackPreviewActive = false;
+    this.isImportingImage = false;
+    this.isCapturingScreen = false;
+    this.editorDragSource = null;
+    this.editorDraggedCard = null;
+    this.editorDragSuppressClickUntil = 0;
+    this.pendingProgress = null;
+    this.pausePlaybackTask = null;
+    this.activePlaybackAdvance = null;
+    this.solveGeneration += 1;
+    this.playbackGeneration += 1;
+
+    if (this.progressFrame) {
+      cancelAnimationFrame(this.progressFrame);
+      this.progressFrame = 0;
+    }
+    if (this.transitionResizeFrame) {
+      cancelAnimationFrame(this.transitionResizeFrame);
+      this.transitionResizeFrame = 0;
+    }
+
+    this.runRecoveryStep("cancel the solver", () => this.solver.cancel());
+    this.runRecoveryStep("cancel playback timing", () =>
+      this.cancelPlaybackWait(),
+    );
+    this.runRecoveryStep("clear the moving-card animation", () =>
+      this.clearMovingCardAnimation(),
+    );
+    this.runRecoveryStep("clear the transition overlay", () =>
+      this.clearTransitionOverlay(),
+    );
+    this.runRecoveryStep("clear playback highlights", () =>
+      this.setPlaybackHighlightStep(null),
+    );
+    this.runRecoveryStep("clear editor drop highlights", () =>
+      this.clearEditorDropHighlights(),
+    );
+
+    this.runRecoveryStep("restore the canonical playback state", () => {
+      this.stepIndex = Math.max(
+        0,
+        Math.min(this.steps.length, Math.trunc(this.stepIndex)),
+      );
+      this.selectedCompleteEntry = false;
+      try {
+        this.currentState =
+          this.steps.length > 0
+            ? playbackStateAtStep(
+                this.initialState,
+                this.steps,
+                this.stepIndex,
+              )
+            : this.currentState.clone();
+      } catch (stateError) {
+        console.error(
+          "[FreeCell] Could not restore the canonical playback state",
+          stateError,
+        );
+        this.stepIndex = 0;
+        this.currentState = this.initialState.clone();
+      }
+    });
+    this.runRecoveryStep("render the restored board", () =>
+      this.renderBoard(),
+    );
+    this.runRecoveryStep("restore the move caption", () =>
+      this.updateCaption(),
+    );
+    this.runRecoveryStep("restore step selection", () => {
+      this.updateStepSelection();
+      this.updatePlaybackStepHighlight();
+    });
+    this.runRecoveryStep("restore position metadata", () =>
+      this.updatePositionMeta(),
+    );
+    this.runRecoveryStep("restore application controls", () => {
+      this.updateControls();
+      this.updateImageImportControls();
+    });
+
+    const detail = errorMessage(error);
+    const conciseDetail =
+      detail.length > 160 ? `${detail.slice(0, 157)}...` : detail;
+    this.runRecoveryStep("show the recovery status", () =>
+      this.setStatus(
+        "error",
+        `${context} failed: ${conciseDetail}. Controls restored.`,
+      ),
+    );
+  }
+
+  private runRecoveryStep(label: string, action: () => void): void {
+    try {
+      action();
+    } catch (error) {
+      console.error(`[FreeCell] Could not ${label}`, error);
+    }
+  }
+
+  private handleImagePaste(event: ClipboardEvent): Promise<void> | void {
     if (
       this.isSolving ||
       this.isImportingImage ||
@@ -884,7 +1146,7 @@ export class FreeCellApp {
       this.openImageImport();
     }
     if (this.imageImportDialog.open) {
-      void this.importImage(file);
+      return this.importImage(file);
     }
   }
 
@@ -1222,36 +1484,39 @@ export class FreeCellApp {
     const fallback = DEFAULT_ANIMATION_TIMINGS[timingKey];
 
     rangeInput.addEventListener("input", () => {
-      const next = coerceAnimationTiming(rangeInput.value, bounds, fallback);
-      this.animationTimings[timingKey] = next;
-      numberInput.value = String(next);
-      numberInput.removeAttribute("aria-invalid");
+      void this.runAction("Change playback animation timing", () => {
+        const next = coerceAnimationTiming(rangeInput.value, bounds, fallback);
+        this.animationTimings[timingKey] = next;
+        numberInput.value = String(next);
+        numberInput.removeAttribute("aria-invalid");
+      });
     });
 
     numberInput.addEventListener("input", () => {
-      const rawValue = numberInput.value.trim();
-      const numericValue = Number(rawValue);
-      const valid =
-        rawValue !== "" &&
-        Number.isFinite(numericValue) &&
-        numericValue >= bounds.min &&
-        numericValue <= bounds.max;
-      if (valid) {
-        const next = coerceAnimationTiming(numericValue, bounds, fallback);
-        this.animationTimings[timingKey] = next;
-        rangeInput.value = String(next);
-        numberInput.removeAttribute("aria-invalid");
-      } else {
-        numberInput.setAttribute("aria-invalid", "true");
-      }
+      void this.runAction("Change playback animation timing", () => {
+        const rawValue = numberInput.value.trim();
+        const numericValue = Number(rawValue);
+        const valid =
+          rawValue !== "" &&
+          Number.isFinite(numericValue) &&
+          numericValue >= bounds.min &&
+          numericValue <= bounds.max;
+        if (valid) {
+          const next = coerceAnimationTiming(numericValue, bounds, fallback);
+          this.animationTimings[timingKey] = next;
+          rangeInput.value = String(next);
+          numberInput.removeAttribute("aria-invalid");
+        } else {
+          numberInput.setAttribute("aria-invalid", "true");
+        }
+      });
     });
 
-    const commit = () =>
-      this.commitAnimationTimingControl(
-        rangeInput,
-        numberInput,
-        timingKey,
+    const commit = () => {
+      void this.runAction("Commit playback animation timing", () =>
+        this.commitAnimationTimingControl(rangeInput, numberInput, timingKey),
       );
+    };
     numberInput.addEventListener("change", commit);
     numberInput.addEventListener("blur", commit);
   }
@@ -1455,26 +1720,28 @@ export class FreeCellApp {
       return;
     }
     this.progressFrame = requestAnimationFrame(() => {
-      this.progressFrame = 0;
-      if (!this.pendingProgress) {
-        return;
-      }
-      const current = this.pendingProgress;
-      this.pendingProgress = null;
-      this.renderSearchStats(
-        current.statesSeen,
-        current.expanded,
-        current.generated,
-        current.workers,
-      );
-      this.setStatus(
-        "working",
-        `Searching ` +
-          `${current.workers} worker${current.workers === 1 ? "" : "s"} · ` +
-          `${formatNumber(current.statesSeen)} states visited · ` +
-          `${formatNumber(current.expanded)} expanded · ` +
-          `${current.supermoves ? "with supermoves" : "single-card moves"}`,
-      );
+      void this.runAction("Update solver progress", () => {
+        this.progressFrame = 0;
+        if (!this.pendingProgress) {
+          return;
+        }
+        const current = this.pendingProgress;
+        this.pendingProgress = null;
+        this.renderSearchStats(
+          current.statesSeen,
+          current.expanded,
+          current.generated,
+          current.workers,
+        );
+        this.setStatus(
+          "working",
+          `Searching ` +
+            `${current.workers} worker${current.workers === 1 ? "" : "s"} · ` +
+            `${formatNumber(current.statesSeen)} states visited · ` +
+            `${formatNumber(current.expanded)} expanded · ` +
+            `${current.supermoves ? "with supermoves" : "single-card moves"}`,
+        );
+      });
     });
   }
 
@@ -1611,17 +1878,19 @@ export class FreeCellApp {
       cancelAnimationFrame(this.transitionResizeFrame);
     }
     this.transitionResizeFrame = requestAnimationFrame(() => {
-      this.transitionResizeFrame = 0;
-      this.clearTransitionOverlay();
-      if (!this.isPlaying && this.stepIndex > 0) {
-        this.renderPausedTransition(this.stepIndex);
-      } else if (
-        this.isPlaying &&
-        this.playbackPreviewActive &&
-        this.playbackHighlightStep !== null
-      ) {
-        this.renderPausedTransition(this.playbackHighlightStep, true);
-      }
+      void this.runAction("Refresh playback layout after resize", () => {
+        this.transitionResizeFrame = 0;
+        this.clearTransitionOverlay();
+        if (!this.isPlaying && this.stepIndex > 0) {
+          this.renderPausedTransition(this.stepIndex);
+        } else if (
+          this.isPlaying &&
+          this.playbackPreviewActive &&
+          this.playbackHighlightStep !== null
+        ) {
+          this.renderPausedTransition(this.playbackHighlightStep, true);
+        }
+      });
     });
   }
 
@@ -2038,8 +2307,15 @@ export class FreeCellApp {
     playbackSpeed = this.speed,
     highlightBeforeMove = true,
   ): Promise<void> {
-    while (this.stepIndex < targetIndex) {
+    const clampedTarget = Math.max(
+      this.stepIndex,
+      Math.min(this.steps.length, Math.trunc(targetIndex)),
+    );
+    while (this.stepIndex < clampedTarget) {
       const step = this.steps[this.stepIndex];
+      if (!step) {
+        return;
+      }
       const advanced = await this.animateStep(
         step,
         animate,
@@ -2066,8 +2342,14 @@ export class FreeCellApp {
     playbackSpeed = this.speed,
     highlightBeforeMove = true,
   ): Promise<boolean> {
-    const destinationState = this.currentState.clone();
-    applyMove(destinationState, step.move);
+    // Resize previews can temporarily render another timeline snapshot. Always
+    // derive the next move from the canonical timeline state so a transient
+    // preview cannot make playback apply a move to the wrong position.
+    const destinationState = playbackDestinationStateAtStep(
+      this.initialState,
+      this.steps,
+      this.stepIndex,
+    );
     return this.animateCardsToState(
       step.cards,
       destinationState,
@@ -2496,13 +2778,14 @@ export class FreeCellApp {
       completeStep;
     this.stepsList.querySelectorAll<HTMLButtonElement>("li > button").forEach((button) => {
       button.addEventListener("click", () => {
-        const item = button.closest<HTMLElement>("[data-step]");
-        const targeted = Number(item?.dataset.step ?? 0);
-        if (item?.classList.contains("step-item-complete")) {
-          void this.jumpToComplete();
-        } else {
-          void this.jumpToStep(targeted);
-        }
+        void this.runAction("Jump to a solution step", () => {
+          const item = button.closest<HTMLElement>("[data-step]");
+          const targeted = Number(item?.dataset.step ?? 0);
+          if (item?.classList.contains("step-item-complete")) {
+            return this.jumpToComplete();
+          }
+          return this.jumpToStep(targeted);
+        });
       });
     });
     this.updateStepSelection();
@@ -3305,6 +3588,16 @@ function formatMoveModeSuffix(
 
 function randomDealSeed(): number {
   return (Math.random() * 0xffffffff) >>> 0;
+}
+
+function errorMessage(error: unknown): string {
+  if (error instanceof Error && error.message.trim()) {
+    return error.message.trim();
+  }
+  if (typeof error === "string" && error.trim()) {
+    return error.trim();
+  }
+  return "unexpected error";
 }
 
 function delay(milliseconds: number): Promise<void> {
