@@ -29,5 +29,10 @@
     "onnxruntime-web": "1.31.1",
     "pngjs": "^7.0.0",
     "tesseract.js": "^7.0.0"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true,
+    "protobufjs@7.6.6": true,
+    "tesseract.js@7.0.0": true
   }
 }
