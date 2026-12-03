@@ -1,6 +1,6 @@
 {
   "runSchemaVersion": "freecell-recognition-baseline-run/v1",
-  "revision": "9576152d4a21c05ca2191368348aaca0a9ad69d7",
+  "revision": "98cf32eda54c66616c60b2928f83b2ab1d7db9c7",
   "branch": "task/recognition-phase4-profiles",
   "corpusPath": "public/recognition/corpus.v1.json",
   "corpusSchema": {
@@ -1716,7 +1716,7 @@
   "report": {
     "reportSchemaVersion": "freecell-recognition-baseline/v2",
     "corpusSchemaVersion": "freecell-recognition-corpus/v1",
-    "generatedAt": "2026-12-03T17:00:53.813Z",
+    "generatedAt": "2026-12-03T17:10:18.921Z",
     "environment": {
       "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
       "browser": "Microsoft Edge"
@@ -1736,9 +1736,9 @@
       "warningEntries": 1,
       "warnings": 4,
       "averageConfidence": 0.8016098082297362,
-      "meanRuntimeMs": 2813.100000031789,
-      "medianRuntimeMs": 1195.0999999046326,
-      "p95RuntimeMs": 6906.799999952316,
+      "meanRuntimeMs": 2794.5333333651224,
+      "medianRuntimeMs": 1543.6000001430511,
+      "p95RuntimeMs": 6226.400000095367,
       "rankConfusion": [
         [
           57,
@@ -1982,9 +1982,9 @@
           "warningEntries": 0,
           "warnings": 0,
           "averageConfidence": 0.9392331063351813,
-          "meanRuntimeMs": 1311.4125000238419,
-          "medianRuntimeMs": 783.6000001430511,
-          "p95RuntimeMs": 4531,
+          "meanRuntimeMs": 1521.3375000357628,
+          "medianRuntimeMs": 1092.2000000476837,
+          "p95RuntimeMs": 4802,
           "rankConfusion": [
             [
               32,
@@ -2228,9 +2228,9 @@
           "warningEntries": 0,
           "warnings": 0,
           "averageConfidence": 0.5258260951613062,
-          "meanRuntimeMs": 5805.5,
-          "medianRuntimeMs": 5805.5,
-          "p95RuntimeMs": 5805.5,
+          "meanRuntimeMs": 5665.099999904633,
+          "medianRuntimeMs": 5665.099999904633,
+          "p95RuntimeMs": 5665.099999904633,
           "rankConfusion": [
             [
               4,
@@ -2474,9 +2474,9 @@
           "warningEntries": 0,
           "warnings": 0,
           "averageConfidence": 0.98,
-          "meanRuntimeMs": 824.2999999523163,
-          "medianRuntimeMs": 824.2999999523163,
-          "p95RuntimeMs": 824.2999999523163,
+          "meanRuntimeMs": 786.8000001907349,
+          "medianRuntimeMs": 786.8000001907349,
+          "p95RuntimeMs": 786.8000001907349,
           "rankConfusion": [
             [
               4,
@@ -2720,9 +2720,9 @@
           "warningEntries": 1,
           "warnings": 4,
           "averageConfidence": 0.5303620713642209,
-          "meanRuntimeMs": 5752.500000079473,
-          "medianRuntimeMs": 5909.400000095367,
-          "p95RuntimeMs": 6906.799999952316,
+          "meanRuntimeMs": 5302.566666682561,
+          "medianRuntimeMs": 5743,
+          "p95RuntimeMs": 6226.400000095367,
           "rankConfusion": [
             [
               9,
@@ -2966,9 +2966,9 @@
           "warningEntries": 0,
           "warnings": 0,
           "averageConfidence": 0.8923707822753545,
-          "meanRuntimeMs": 2163.7000000476837,
-          "medianRuntimeMs": 2163.7000000476837,
-          "p95RuntimeMs": 2163.7000000476837,
+          "meanRuntimeMs": 1872.2999999523163,
+          "medianRuntimeMs": 1872.2999999523163,
+          "p95RuntimeMs": 1872.2999999523163,
           "rankConfusion": [
             [
               4,
@@ -3212,9 +3212,9 @@
           "warningEntries": 0,
           "warnings": 0,
           "averageConfidence": 0.5209991812352663,
-          "meanRuntimeMs": 5654.200000047684,
-          "medianRuntimeMs": 5654.200000047684,
-          "p95RuntimeMs": 5654.200000047684,
+          "meanRuntimeMs": 5515.400000095367,
+          "medianRuntimeMs": 5515.400000095367,
+          "p95RuntimeMs": 5515.400000095367,
           "rankConfusion": [
             [
               4,
@@ -3652,7 +3652,7 @@
           "profileId": "microsoft-solitaire-desktop",
           "confidence": 0.98,
           "warnings": [],
-          "runtimeMs": 1034.4000000953674,
+          "runtimeMs": 1282.7999999523163,
           "complete": true,
           "usedOpeningLayout": true,
           "profileMethod": "header",
@@ -3681,7 +3681,7 @@
           "detectedProfileId": "microsoft-solitaire-desktop",
           "confidence": 0.98,
           "warnings": [],
-          "runtimeMs": 1034.4000000953674,
+          "runtimeMs": 1282.7999999523163,
           "completeRecognition": true,
           "usedOpeningLayout": true,
           "rankConfusion": [
@@ -4120,7 +4120,7 @@
           "profileId": "microsoft-solitaire-desktop",
           "confidence": 0.98,
           "warnings": [],
-          "runtimeMs": 783.6000001430511,
+          "runtimeMs": 1543.6000001430511,
           "complete": true,
           "usedOpeningLayout": true,
           "profileMethod": "theme-and-aspect",
@@ -4149,7 +4149,7 @@
           "detectedProfileId": "microsoft-solitaire-desktop",
           "confidence": 0.98,
           "warnings": [],
-          "runtimeMs": 783.6000001430511,
+          "runtimeMs": 1543.6000001430511,
           "completeRecognition": true,
           "usedOpeningLayout": true,
           "rankConfusion": [
@@ -4588,7 +4588,7 @@
           "profileId": "microsoft-solitaire-ios-portrait",
           "confidence": 0.5258260951613062,
           "warnings": [],
-          "runtimeMs": 5805.5,
+          "runtimeMs": 5665.099999904633,
           "complete": true,
           "usedOpeningLayout": false,
           "profileMethod": "theme-and-aspect",
@@ -4617,7 +4617,7 @@
           "detectedProfileId": "microsoft-solitaire-ios-portrait",
           "confidence": 0.5258260951613062,
           "warnings": [],
-          "runtimeMs": 5805.5,
+          "runtimeMs": 5665.099999904633,
           "completeRecognition": true,
           "usedOpeningLayout": false,
           "rankConfusion": [
@@ -5056,7 +5056,7 @@
           "profileId": "microsoft-solitaire-ios-landscape",
           "confidence": 0.98,
           "warnings": [],
-          "runtimeMs": 824.2999999523163,
+          "runtimeMs": 786.8000001907349,
           "complete": true,
           "usedOpeningLayout": true,
           "profileMethod": "theme-and-aspect",
@@ -5085,7 +5085,7 @@
           "detectedProfileId": "microsoft-solitaire-ios-landscape",
           "confidence": 0.98,
           "warnings": [],
-          "runtimeMs": 824.2999999523163,
+          "runtimeMs": 786.8000001907349,
           "completeRecognition": true,
           "usedOpeningLayout": true,
           "rankConfusion": [
@@ -5523,7 +5523,7 @@
           "profileId": "solitaired",
           "confidence": 0.571334954537417,
           "warnings": [],
-          "runtimeMs": 4441.300000190735,
+          "runtimeMs": 3938.2999999523163,
           "complete": true,
           "usedOpeningLayout": false,
           "profileMethod": "header",
@@ -5552,7 +5552,7 @@
           "detectedProfileId": "solitaired",
           "confidence": 0.571334954537417,
           "warnings": [],
-          "runtimeMs": 4441.300000190735,
+          "runtimeMs": 3938.2999999523163,
           "completeRecognition": true,
           "usedOpeningLayout": false,
           "rankConfusion": [
@@ -6068,7 +6068,7 @@
           "profileId": "freecell-game",
           "confidence": 0.8923707822753545,
           "warnings": [],
-          "runtimeMs": 2163.7000000476837,
+          "runtimeMs": 1872.2999999523163,
           "complete": true,
           "usedOpeningLayout": false,
           "profileMethod": "header",
@@ -6097,7 +6097,7 @@
           "detectedProfileId": "freecell-game",
           "confidence": 0.8923707822753545,
           "warnings": [],
-          "runtimeMs": 2163.7000000476837,
+          "runtimeMs": 1872.2999999523163,
           "completeRecognition": true,
           "usedOpeningLayout": false,
           "rankConfusion": [
@@ -6536,7 +6536,7 @@
           "profileId": "microsoft-solitaire-desktop",
           "confidence": 0.6538648506814498,
           "warnings": [],
-          "runtimeMs": 4531,
+          "runtimeMs": 4802,
           "complete": true,
           "usedOpeningLayout": false,
           "profileMethod": "header",
@@ -6565,7 +6565,7 @@
           "detectedProfileId": "microsoft-solitaire-desktop",
           "confidence": 0.6538648506814498,
           "warnings": [],
-          "runtimeMs": 4531,
+          "runtimeMs": 4802,
           "completeRecognition": true,
           "usedOpeningLayout": false,
           "rankConfusion": [
@@ -7020,7 +7020,7 @@
           "profileId": "microsoft-solitaire-desktop",
           "confidence": 0.98,
           "warnings": [],
-          "runtimeMs": 732.0999999046326,
+          "runtimeMs": 866.2000000476837,
           "complete": true,
           "usedOpeningLayout": true,
           "profileMethod": "header",
@@ -7049,7 +7049,7 @@
           "detectedProfileId": "microsoft-solitaire-desktop",
           "confidence": 0.98,
           "warnings": [],
-          "runtimeMs": 732.0999999046326,
+          "runtimeMs": 866.2000000476837,
           "completeRecognition": true,
           "usedOpeningLayout": true,
           "rankConfusion": [
@@ -7489,7 +7489,7 @@
           "profileId": "microsoft-solitaire-desktop",
           "confidence": 0.98,
           "warnings": [],
-          "runtimeMs": 721.2999999523163,
+          "runtimeMs": 713.4000000953674,
           "complete": true,
           "usedOpeningLayout": true,
           "profileMethod": "header",
@@ -7518,7 +7518,7 @@
           "detectedProfileId": "microsoft-solitaire-desktop",
           "confidence": 0.98,
           "warnings": [],
-          "runtimeMs": 721.2999999523163,
+          "runtimeMs": 713.4000000953674,
           "completeRecognition": true,
           "usedOpeningLayout": true,
           "rankConfusion": [
@@ -7958,7 +7958,7 @@
           "profileId": "microsoft-solitaire-desktop",
           "confidence": 0.98,
           "warnings": [],
-          "runtimeMs": 580.4000000953674,
+          "runtimeMs": 686.5,
           "complete": true,
           "usedOpeningLayout": true,
           "profileMethod": "header",
@@ -7987,7 +7987,7 @@
           "detectedProfileId": "microsoft-solitaire-desktop",
           "confidence": 0.98,
           "warnings": [],
-          "runtimeMs": 580.4000000953674,
+          "runtimeMs": 686.5,
           "completeRecognition": true,
           "usedOpeningLayout": true,
           "rankConfusion": [
@@ -8427,7 +8427,7 @@
           "profileId": "microsoft-solitaire-desktop",
           "confidence": 0.98,
           "warnings": [],
-          "runtimeMs": 913.4000000953674,
+          "runtimeMs": 1092.2000000476837,
           "complete": true,
           "usedOpeningLayout": true,
           "profileMethod": "header",
@@ -8456,7 +8456,7 @@
           "detectedProfileId": "microsoft-solitaire-desktop",
           "confidence": 0.98,
           "warnings": [],
-          "runtimeMs": 913.4000000953674,
+          "runtimeMs": 1092.2000000476837,
           "completeRecognition": true,
           "usedOpeningLayout": true,
           "rankConfusion": [
@@ -8895,7 +8895,7 @@
           "profileId": "microsoft-solitaire-desktop",
           "confidence": 0.98,
           "warnings": [],
-          "runtimeMs": 1195.0999999046326,
+          "runtimeMs": 1184,
           "complete": true,
           "usedOpeningLayout": true,
           "profileMethod": "header",
@@ -8924,7 +8924,7 @@
           "detectedProfileId": "microsoft-solitaire-desktop",
           "confidence": 0.98,
           "warnings": [],
-          "runtimeMs": 1195.0999999046326,
+          "runtimeMs": 1184,
           "completeRecognition": true,
           "usedOpeningLayout": true,
           "rankConfusion": [
@@ -9363,7 +9363,7 @@
           "profileId": "generic",
           "confidence": 0.5209991812352663,
           "warnings": [],
-          "runtimeMs": 5654.200000047684,
+          "runtimeMs": 5515.400000095367,
           "complete": true,
           "usedOpeningLayout": false,
           "profileMethod": "fallback",
@@ -9392,7 +9392,7 @@
           "detectedProfileId": "generic",
           "confidence": 0.5209991812352663,
           "warnings": [],
-          "runtimeMs": 5654.200000047684,
+          "runtimeMs": 5515.400000095367,
           "completeRecognition": true,
           "usedOpeningLayout": false,
           "rankConfusion": [
@@ -9862,7 +9862,7 @@
           "profileId": "solitaired",
           "confidence": 0.5016189376968176,
           "warnings": [],
-          "runtimeMs": 5909.400000095367,
+          "runtimeMs": 5743,
           "complete": true,
           "usedOpeningLayout": false,
           "profileMethod": "header",
@@ -9891,7 +9891,7 @@
           "detectedProfileId": "solitaired",
           "confidence": 0.5016189376968176,
           "warnings": [],
-          "runtimeMs": 5909.400000095367,
+          "runtimeMs": 5743,
           "completeRecognition": true,
           "usedOpeningLayout": false,
           "rankConfusion": [
@@ -10549,7 +10549,7 @@
             "The detected position is incomplete: column 4 contains an invalid card identifier.",
             "4 unresolved cards are staged as unknown in the foundations for review."
           ],
-          "runtimeMs": 6906.799999952316,
+          "runtimeMs": 6226.400000095367,
           "complete": false,
           "usedOpeningLayout": false,
           "profileMethod": "header",
@@ -10583,7 +10583,7 @@
             "The detected position is incomplete: column 4 contains an invalid card identifier.",
             "4 unresolved cards are staged as unknown in the foundations for review."
           ],
-          "runtimeMs": 6906.799999952316,
+          "runtimeMs": 6226.400000095367,
           "completeRecognition": false,
           "usedOpeningLayout": false,
           "rankConfusion": [

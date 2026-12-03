@@ -455,7 +455,11 @@ function main(): void {
   ).diagnostics;
   const rankTemplates: Record<string, string[]> = {};
   const suitTemplates: Record<string, string[]> = {};
-  const cardExemplars: Array<{ card: string; features: string }> = [];
+  const cardExemplars: Array<{
+    variant: "133459" | "133640";
+    card: string;
+    features: string;
+  }> = [];
   const entries = [
     {
       id: "solitaired-midgame-133459",
@@ -547,6 +551,7 @@ function main(): void {
             stackStep,
           );
       cardExemplars.push({
+        variant: config.id.endsWith("133459") ? "133459" : "133640",
         card: parsedCard,
         features: Buffer.from(
           cornerFeatureBytes(image, exemplarRect),
@@ -631,6 +636,7 @@ function main(): void {
           /ONNX corner crop: ([\d.]+),([\d.]+),([\d.]+),([\d.]+)/,
         );
       cardExemplars.push({
+        variant: config.id.endsWith("133459") ? "133459" : "133640",
         card,
         features: Buffer.from(
           cornerFeatureBytes(
@@ -692,6 +698,7 @@ export const SOLITAIRE_MIDGAME_RANK_TEMPLATES: Record<string, string[]> = ${JSON
 export const SOLITAIRE_MIDGAME_SUIT_TEMPLATES: Record<string, string[]> = ${JSON.stringify(suitTemplates, null, 2)};
 
 export const SOLITAIRE_MIDGAME_CARD_EXEMPLARS: ReadonlyArray<{
+  variant: "133459" | "133640";
   card: string;
   features: string;
 }> = ${JSON.stringify(cardExemplars, null, 2)};
