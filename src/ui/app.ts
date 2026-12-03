@@ -2748,14 +2748,14 @@ export class FreeCellApp {
 
     const columns = state.columns
       .map((column, columnIndex) => {
-        const step = this.cardStep(column.length);
         const cards = column
           .map((card, cardIndex) => {
             const top = cardIndex === column.length - 1;
             const run = top ? this.runLength(column) : 1;
             const badge = top && run > 1 ? `<span class="run-badge">×${run}</span>` : "";
             return `
-              <div class="tableau-card-wrap" style="top:${cardIndex * step}px; z-index:${cardIndex + 1}">
+              <div class="tableau-card-wrap"
+                   style="--card-index:${cardIndex};--card-count:${column.length};z-index:${cardIndex + 1}">
                 ${this.cardMarkup(
                   card,
                   `tableau-card ${top ? "is-top" : ""}`,
@@ -2767,7 +2767,9 @@ export class FreeCellApp {
           })
           .join("");
         return `
-          <div class="tableau-column ${column.length === 0 ? "is-empty" : ""}" data-column="${columnIndex + 1}">
+          <div class="tableau-column ${column.length === 0 ? "is-empty" : ""}"
+               data-column="${columnIndex + 1}"
+               style="--card-count:${column.length}">
             <span class="column-label">${columnIndex + 1}</span>
             ${column.length === 0 ? '<span class="empty-column-mark">K</span>' : ""}
             ${cards}
@@ -2817,42 +2819,6 @@ export class FreeCellApp {
         ${badge}
       </div>
     `;
-  }
-
-  private cardStep(cardCount: number): number {
-    if (cardCount <= 1) {
-      return 0;
-    }
-    const compact = window.matchMedia("(max-width: 720px)").matches;
-    const cardWidth = this.measuredCardWidth();
-    const cardHeight = cardWidth * 1.4;
-    const columnHeight = compact
-      ? 300
-      : window.matchMedia("(max-width: 960px)").matches
-        ? 380
-        : 420;
-    const fittedStep = (columnHeight - cardHeight - 8) / Math.max(1, cardCount - 1);
-    return Math.max(compact ? 5 : 6, Math.min(compact ? 24 : 31, fittedStep));
-  }
-
-  private measuredCardWidth(): number {
-    const renderedCard = this.board.querySelector<HTMLElement>(".playing-card");
-    if (renderedCard) {
-      const width = renderedCard.getBoundingClientRect().width;
-      if (width > 0) {
-        return width;
-      }
-    }
-
-    const probe = document.createElement("div");
-    probe.className = "card-slot";
-    probe.style.position = "absolute";
-    probe.style.visibility = "hidden";
-    probe.style.pointerEvents = "none";
-    this.board.append(probe);
-    const width = probe.getBoundingClientRect().width;
-    probe.remove();
-    return width > 0 ? width : 60;
   }
 
   private runLength(column: readonly Card[]): number {

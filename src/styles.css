@@ -399,34 +399,64 @@ h1 span {
 
 .board-frame {
   position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
   padding: 18px 18px 14px;
 }
 
 .board {
-  --card-gap: clamp(8px, 1.1vw, 16px);
-  --top-row-gap: 24px;
-  --card-width-min: 48px;
+  --card-gap: clamp(4px, 1.2cqw, 16px);
+  --top-row-gap: clamp(8px, 2.2cqw, 24px);
+  --card-width-min: 28px;
   --card-width-max: 102px;
+  --board-row-gap: clamp(12px, 2.5cqh, 24px);
+  --zone-label-height: 21px;
+  --foundation-cell-extra-height: 38px;
+  --tableau-min-step: 6px;
+  --tableau-max-step: 31px;
   /*
-   * Fit the same card width into both the eight tableau columns and the two
-   * four-card top zones. Using board-relative container units keeps every
-   * card equal even when the solver panel leaves less room for the board.
+   * A board must show eight columns horizontally and a fifteen-card tableau
+   * vertically. Resolve both limits against the board itself so the same card
+   * size works when the solver panel, browser chrome, or window dimensions
+   * change. The vertical formula accounts for the top row and the tableau's
+   * fourteen visible stack offsets.
    */
-  --card-width: clamp(
-    var(--card-width-min),
+  --card-width-horizontal: min(
+    calc((100cqw - var(--card-gap) * 7) / 8),
     calc(
       (100cqw - var(--top-row-gap) - var(--card-gap) * 6) /
         8
-    ),
+    )
+  );
+  --card-width-vertical: calc(
+    (
+      100cqh - var(--zone-label-height) -
+        var(--foundation-cell-extra-height) - var(--board-row-gap) -
+        var(--tableau-min-step) * 14
+    ) /
+      2.8
+  );
+  --card-width: clamp(
+    var(--card-width-min),
+    min(var(--card-width-horizontal), var(--card-width-vertical)),
     var(--card-width-max)
   );
   --card-height: calc(var(--card-width) * 1.4);
+  --board-min-height: calc(
+    var(--card-height) * 2 + var(--zone-label-height) +
+      var(--foundation-cell-extra-height) + var(--board-row-gap) +
+      var(--tableau-min-step) * 14 + 32px
+  );
   container-type: inline-size;
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 24px;
-  min-height: 500px;
+  flex: 1 1 auto;
+  gap: var(--board-row-gap);
+  min-width: 0;
+  min-height: var(--board-min-height);
   padding: 16px;
   border: 1px solid rgba(255, 255, 255, 0.075);
   border-radius: 20px;
@@ -617,14 +647,29 @@ h1 span {
   display: grid;
   grid-template-columns: repeat(8, var(--card-width));
   justify-content: space-between;
+  flex: 1 1 auto;
   gap: var(--card-gap);
-  min-height: 420px;
+  min-width: 0;
+  min-height: calc(
+    var(--card-height) + var(--tableau-min-step) * 14
+  );
 }
 
 .tableau-column {
   position: relative;
   width: var(--card-width);
-  min-height: 420px;
+  height: 100%;
+  min-height: calc(
+    var(--card-height) + var(--tableau-min-step) * 14
+  );
+  --column-stack-step: clamp(
+    var(--tableau-min-step),
+    calc(
+      (100% - var(--card-height)) /
+        max(1, var(--card-count, 1) - 1)
+    ),
+    var(--tableau-max-step)
+  );
   border-radius: calc(var(--card-width) * 0.1);
 }
 
@@ -669,6 +714,7 @@ h1 span {
 .tableau-card-wrap {
   position: absolute;
   left: 0;
+  top: calc(var(--card-index, 0) * var(--column-stack-step));
   width: 100%;
 }
 
@@ -817,15 +863,15 @@ h1 span {
 }
 
 .move-caption {
-  position: absolute;
-  right: 34px;
-  bottom: 28px;
-  left: 34px;
+  position: relative;
+  flex: 0 0 auto;
   z-index: 400;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 18px;
+  width: 100%;
+  min-height: 44px;
   padding: 11px 14px;
   border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 13px;
@@ -835,16 +881,12 @@ h1 span {
   font-size: 0.8rem;
   opacity: 0;
   pointer-events: none;
-  transform: translateY(8px);
-  transition:
-    opacity 180ms ease,
-    transform 180ms ease;
+  transition: opacity 180ms ease;
   backdrop-filter: blur(12px);
 }
 
 .move-caption[data-visible="true"] {
   opacity: 1;
-  transform: translateY(0);
 }
 
 .move-caption strong {
@@ -2437,11 +2479,13 @@ fieldset.settings-field {
     flex: 1;
     min-height: 0;
     overflow: hidden;
+    flex-direction: column;
   }
 
   .board {
     flex: 1;
     min-height: 0;
+    container-type: size;
   }
 
   .tableau-grid {
@@ -2528,11 +2572,6 @@ fieldset.settings-field {
 
   .board {
     --card-width-max: 92px;
-    min-height: 470px;
-  }
-
-  .tableau-column {
-    min-height: 380px;
   }
 }
 
@@ -2595,31 +2634,24 @@ fieldset.settings-field {
 
   .board-frame {
     padding: 8px;
-    overflow-x: auto;
+    overflow: hidden;
   }
 
   .board {
-    --card-gap: 8px;
-    --top-row-gap: 0px;
+    --card-gap: clamp(3px, 1cqw, 8px);
+    --top-row-gap: clamp(6px, 2cqw, 12px);
     --card-width-max: 58px;
-    min-width: 580px;
-    min-height: 400px;
-    gap: 18px;
+    --board-row-gap: 14px;
     padding: 12px 10px;
   }
 
   .top-row {
-    grid-template-columns: 1fr;
-    gap: 17px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--top-row-gap);
   }
 
   .foundation-zone .top-slot-grid {
-    justify-content: start;
-  }
-
-  .tableau-grid,
-  .tableau-column {
-    min-height: 300px;
+    justify-content: end;
   }
 
   .board-note {
@@ -2643,9 +2675,7 @@ fieldset.settings-field {
   }
 
   .move-caption {
-    right: 16px;
-    bottom: 17px;
-    left: 16px;
+    width: 100%;
   }
 
   .move-caption strong {
@@ -2707,6 +2737,121 @@ fieldset.settings-field {
 
   .image-import-actions {
     flex-wrap: wrap;
+  }
+}
+
+@media (min-width: 961px) and (max-height: 760px) {
+  html,
+  body {
+    height: 100%;
+    overflow: hidden;
+  }
+
+  .app-shell {
+    height: 100vh;
+    min-height: 0;
+    padding: 12px 0;
+    overflow: hidden;
+  }
+
+  .app-header {
+    padding: 0 2px 10px;
+  }
+
+  .brand {
+    gap: 10px;
+  }
+
+  .brand-mark {
+    width: 42px;
+    height: 42px;
+    border-radius: 13px;
+  }
+
+  h1 {
+    font-size: 1.7rem;
+  }
+
+  .game-toolbar {
+    gap: 6px;
+    padding: 8px 12px;
+  }
+
+  .toolbar-actions {
+    gap: 6px;
+  }
+
+  .toolbar-actions .button,
+  .seed-deal input,
+  .seed-deal-button {
+    min-height: 34px;
+    height: 34px;
+  }
+
+  .status-pill {
+    min-height: 34px;
+    padding: 5px 10px;
+  }
+
+  .workspace {
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .game-panel {
+    height: 100%;
+  }
+
+  .board-frame {
+    flex: 1;
+    gap: 6px;
+    min-height: 0;
+    padding: 8px 12px 4px;
+    overflow: hidden;
+  }
+
+  .board {
+    flex: 1;
+    gap: 10px;
+    min-height: 0;
+    padding: 10px;
+    container-type: size;
+  }
+
+  .move-caption {
+    min-height: 38px;
+    padding: 7px 12px;
+  }
+
+  .board-note {
+    padding: 0 16px 6px;
+  }
+
+  .control-panel {
+    height: 100%;
+    overflow: hidden;
+  }
+
+  .solver-card {
+    padding: 14px;
+  }
+
+  .section-heading {
+    margin-bottom: 10px;
+  }
+
+  .position-meta {
+    margin-bottom: 10px;
+  }
+
+  .search-stats {
+    margin-top: 10px;
+  }
+
+  .solution-card {
+    max-height: none;
   }
 }
 

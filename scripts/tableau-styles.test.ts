@@ -26,12 +26,13 @@ describe("empty tableau column styles", () => {
   });
 
   it("preserves the responsive full-column layout and hit area", () => {
-    expect(ruleFor(".tableau-column")).toContain("min-height: 420px");
-    expect(styles).toMatch(
-      /@media \(max-width: 960px\)[\s\S]*?\.tableau-column\s*\{\s*min-height: 380px;/,
-    );
-    expect(styles).toMatch(
-      /@media \(max-width: 720px\)[\s\S]*?\.tableau-grid,\s*\.tableau-column\s*\{\s*min-height: 300px;/,
-    );
+    const column = ruleFor(".tableau-column");
+
+    expect(column).toContain("height: 100%");
+    expect(column).toContain("min-height: calc(");
+    expect(column).toContain("--column-stack-step: clamp(");
+    expect(styles).not.toContain("min-height: 420px");
+    expect(styles).not.toContain("min-height: 380px");
+    expect(styles).not.toContain("min-height: 300px");
   });
 });
