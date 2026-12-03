@@ -2729,7 +2729,7 @@ export class FreeCellApp {
                 .map(
                   (card, rank) => `
                     <div class="foundation-card-wrap"
-                         style="top:${rank * 3}px; z-index:${rank + 1}">
+                         style="z-index:${rank + 1}">
                       ${this.cardMarkup(
                         card,
                         "foundation-card",
