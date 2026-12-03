@@ -86,9 +86,8 @@ describe("pause/resume state consistency", () => {
     expect(transition).toMatch(
       /const sourceState = playbackStateAtStep\(\s*this\.initialState,\s*this\.steps,\s*selectedStep - 1,\s*\);/,
     );
-    expect(transition).toMatch(
-      /const destinationState = playbackStateAtStep\(\s*this\.initialState,\s*this\.steps,\s*selectedStep,\s*\);/,
-    );
+    expect(transition).not.toContain("this.renderBoard");
+    expect(transition).not.toContain("this.currentState =");
     expect(transition).not.toMatch(/for \(let index = 0; index < selectedStep/);
   });
 });

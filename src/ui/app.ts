@@ -125,8 +125,6 @@ export class FreeCellApp {
   private activePlaybackWait: PlaybackWait | null = null;
   private pausePlaybackTask: Promise<void> | null = null;
   private transitionLayer: HTMLElement | null = null;
-  private transitionResizeFrame = 0;
-  private transitionResizeSettleFrame = 0;
   private boardResizeObserver: ResizeObserver | null = null;
   private editorState: EditorPosition | null = null;
   private editorReviewNotice: string | null = null;
@@ -737,9 +735,6 @@ export class FreeCellApp {
         this.handleImagePaste(event),
       );
     });
-    window.addEventListener("resize", () => {
-      this.handleTransitionResize();
-    });
     this.imageFileInput.addEventListener("change", () => {
       void this.runAction("Import a selected screenshot", () => {
         const file = this.imageFileInput.files?.[0];
@@ -1060,10 +1055,6 @@ export class FreeCellApp {
     if (this.progressFrame) {
       cancelAnimationFrame(this.progressFrame);
       this.progressFrame = 0;
-    }
-    if (this.transitionResizeFrame) {
-      cancelAnimationFrame(this.transitionResizeFrame);
-      this.transitionResizeFrame = 0;
     }
 
     this.runRecoveryStep("cancel the solver", () => this.solver.cancel());
@@ -2023,25 +2014,12 @@ export class FreeCellApp {
   }
 
   private handleTransitionResize(): void {
-    if (this.transitionResizeFrame) {
-      cancelAnimationFrame(this.transitionResizeFrame);
-    }
-    if (this.transitionResizeSettleFrame) {
-      cancelAnimationFrame(this.transitionResizeSettleFrame);
-    }
-    this.transitionResizeFrame = requestAnimationFrame(() => {
-      this.transitionResizeFrame = 0;
-      // ResizeObserver and window resize can both fire before the browser has
-      // committed the responsive card layout. Waiting for a second animation
-      // frame guarantees measurements are taken from the settled layout.
-      this.transitionResizeSettleFrame = requestAnimationFrame(() => {
-        this.transitionResizeSettleFrame = 0;
-        void this.runAction(
-          "Refresh playback layout after resize",
-          () => this.refreshTransitionAfterResize(),
-        );
-      });
-    });
+    // ResizeObserver callbacks are delivered after the responsive layout has
+    // settled and before the next paint, so the overlay is rebuilt in that
+    // same synchronous task and lands in a single frame.
+    void this.runAction("Refresh playback layout after resize", () =>
+      this.refreshTransitionAfterResize(),
+    );
   }
 
   private observeBoardResize(): void {
@@ -2162,28 +2140,13 @@ export class FreeCellApp {
       this.steps,
       selectedStep - 1,
     );
-    // Preview rendering is deliberately state-explicit. A resize can invoke
-    // this method while playback is between moves, so writing either preview
-    // snapshot into currentState would make that display state look like the
-    // authoritative source for the next applyMove().
-    // Rebuilding a preview must not cancel the pre-move highlight timer that
-    // owns playback's current phase.
-    this.renderBoard(false, new Set(), sourceState, true);
-    const sourceVisuals = this.captureTransitionSourceVisuals(step.cards);
-
-    const destinationState = playbackStateAtStep(
-      this.initialState,
-      this.steps,
-      selectedStep,
-    );
-    this.renderBoard(false, new Set(), destinationState, true);
-
-    if (sourceVisuals.length === 0) {
-      return;
-    }
-
+    // The board already shows the destination state; the overlay is built
+    // purely from the timeline snapshot above, so this render never rebuilds
+    // the board and cannot cancel the pre-move highlight timer that owns
+    // playback's current phase.
     this.appendTransitionOverlay(
-      sourceVisuals,
+      sourceState,
+      step.cards,
       this.findCardElements(step.cards),
     );
   }
@@ -2207,7 +2170,8 @@ export class FreeCellApp {
   }
 
   private appendTransitionOverlay(
-    sourceVisuals: readonly TransitionSourceVisual[],
+    sourceState: GameState,
+    cards: readonly string[],
     destinationElements: ReadonlyMap<string, HTMLElement>,
   ): boolean {
     const destinationRects: CardAnimationRect[] = [];
@@ -2222,9 +2186,38 @@ export class FreeCellApp {
       });
     });
 
-    const sourceBounds = unionCardRects(sourceVisuals.map(({ rect }) => rect));
     const destinationBounds = unionCardRects(destinationRects);
-    if (!sourceBounds || !destinationBounds) {
+    if (!destinationBounds) {
+      this.clearTransitionOverlay();
+      return false;
+    }
+
+    const layer = document.createElement("div");
+    layer.className = "move-transition-layer";
+    layer.setAttribute("aria-hidden", "true");
+    layer.innerHTML = this.transitionSourceReplicaMarkup(sourceState, cards);
+
+    // Clones must not shadow the real destination cards in data-card-code
+    // queries, so strip the code attribute before appending.
+    layer
+      .querySelectorAll(".move-transition-source-card .playing-card")
+      .forEach((card) => card.removeAttribute("data-card-code"));
+
+    this.board.append(layer);
+
+    const sourceRects = [
+      ...layer.querySelectorAll<HTMLElement>(".move-transition-source-card"),
+    ].map((element) => {
+      const rect = element.getBoundingClientRect();
+      return {
+        left: rect.left,
+        top: rect.top,
+        width: rect.width,
+        height: rect.height,
+      } satisfies CardAnimationRect;
+    });
+    const sourceBounds = unionCardRects(sourceRects);
+    if (!sourceBounds) {
       this.clearTransitionOverlay();
       return false;
     }
@@ -2233,17 +2226,12 @@ export class FreeCellApp {
     const originX = boardRect.left + this.board.clientLeft;
     const originY = boardRect.top + this.board.clientTop;
     const localSource = toLocalRect(sourceBounds, originX, originY);
-    const localDestination = toLocalRect(
-      destinationBounds,
-      originX,
-      originY,
-    );
+    const localDestination = toLocalRect(destinationBounds, originX, originY);
     const arrow = transitionArrowGeometry(localSource, localDestination);
 
-    const layer = document.createElement("div");
-    layer.className = "move-transition-layer";
-    layer.setAttribute("aria-hidden", "true");
-    layer.innerHTML = `
+    layer.insertAdjacentHTML(
+      "beforeend",
+      `
       <svg class="move-transition-arrow"
            viewBox="0 0 ${this.board.clientWidth} ${this.board.clientHeight}"
            preserveAspectRatio="none" aria-hidden="true">
@@ -2260,33 +2248,89 @@ export class FreeCellApp {
         <path class="move-transition-arrow-marker" d="${arrow.path}"
           marker-end="url(#move-transition-arrowhead)"></path>
       </svg>
-    `;
+      `,
+    );
 
-    [...sourceVisuals]
-      .sort((left, right) => left.index - right.index)
-      .forEach(({ element, index, rect }) => {
-        const clone = element.cloneNode(true) as HTMLElement;
-        clone.removeAttribute("data-card-code");
-        clone.classList.remove(
-          "is-animation-target",
-          "is-transition-destination",
-        );
-        clone.setAttribute("aria-hidden", "true");
-        const wrapper = document.createElement("div");
-        wrapper.className = "move-transition-source-card";
-        wrapper.style.left = `${rect.left - originX}px`;
-        wrapper.style.top = `${rect.top - originY}px`;
-        wrapper.style.width = `${rect.width}px`;
-        wrapper.style.height = `${rect.height}px`;
-        wrapper.style.zIndex = String(index + 2);
-        wrapper.style.setProperty("--card-width", `${rect.width}px`);
-        wrapper.append(clone);
-        layer.append(wrapper);
-      });
-
-    this.board.append(layer);
     this.transitionLayer = layer;
     return true;
+  }
+
+  private transitionSourceReplicaMarkup(
+    sourceState: GameState,
+    cards: readonly string[],
+  ): string {
+    const wanted = new Set(cards);
+    const freecellClones: string[] = [];
+    const foundationClones: string[] = [];
+
+    sourceState.freeCells.forEach((card, index) => {
+      if (card === null || !wanted.has(cardCode(card))) {
+        return;
+      }
+      freecellClones.push(
+        `<div class="slot-card-wrap move-transition-source-card" style="grid-column:${index + 1}" aria-hidden="true">${this.cardMarkup(card, "freecell-card", "", false)}</div>`,
+      );
+    });
+
+    sourceState.foundations.forEach((count, suit) => {
+      for (let rank = 0; rank < count; rank += 1) {
+        const card = suit * 13 + rank;
+        if (!wanted.has(cardCode(card))) {
+          continue;
+        }
+        foundationClones.push(
+          `<div class="slot-card-wrap move-transition-source-card" style="grid-column:${suit + 1}" aria-hidden="true">${this.cardMarkup(card, "foundation-card", "", false)}</div>`,
+        );
+      }
+    });
+
+    const columns = sourceState.columns
+      .map((column, columnIndex) => {
+        const clones = column
+          .map((card, cardIndex) => {
+            if (!wanted.has(cardCode(card))) {
+              return "";
+            }
+            const top = cardIndex === column.length - 1;
+            const run = top ? this.runLength(column) : 1;
+            const badge =
+              top && run > 1 ? `<span class="run-badge">×${run}</span>` : "";
+            return `
+              <div class="tableau-card-wrap move-transition-source-card"
+                   style="--card-index:${cardIndex};--card-count:${column.length};z-index:${cardIndex + 1}"
+                   aria-hidden="true">
+                ${this.cardMarkup(
+                  card,
+                  top ? "tableau-card is-top" : "tableau-card",
+                  badge,
+                  false,
+                )}
+              </div>
+            `;
+          })
+          .join("");
+        return `
+          <div class="tableau-column" data-column="${columnIndex + 1}"
+               style="--card-count:${column.length}">
+            ${clones}
+          </div>
+        `;
+      })
+      .join("");
+
+    return `
+      <div class="top-row" aria-hidden="true">
+        <div class="top-zone freecell-zone">
+          <span class="zone-label" aria-hidden="true">Free cells</span>
+          <div class="top-slot-grid">${freecellClones.join("")}</div>
+        </div>
+        <div class="top-zone foundation-zone">
+          <span class="zone-label" aria-hidden="true">Foundations</span>
+          <div class="top-slot-grid">${foundationClones.join("")}</div>
+        </div>
+      </div>
+      <div class="tableau-grid" aria-hidden="true">${columns}</div>
+    `;
   }
 
   private async togglePlayback(): Promise<void> {
@@ -2629,10 +2673,12 @@ export class FreeCellApp {
 
     if (highlightBeforeMove) {
       this.playbackPreviewActive = true;
+      const sourceState = this.currentState;
       this.currentState = destinationState;
       this.renderBoard();
       this.appendTransitionOverlay(
-        sourceVisuals,
+        sourceState,
+        cards,
         this.findCardElements(cards),
       );
 
@@ -2792,11 +2838,10 @@ export class FreeCellApp {
     preserveMovingCardAnimation = false,
     hiddenCardCodes: ReadonlySet<string> = new Set(),
     renderState = this.currentState,
-    preservePlaybackWait = false,
   ): void {
     this.clearTransitionOverlay();
     if (!preserveMovingCardAnimation) {
-      this.clearMovingCardAnimation(!preservePlaybackWait);
+      this.clearMovingCardAnimation();
     }
     const state = renderState;
     const topRowCells = state.freeCells

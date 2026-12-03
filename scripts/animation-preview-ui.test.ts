@@ -21,7 +21,7 @@ describe("playback animation move preview", () => {
 
     expect(animate).toBeDefined();
     expect(animate).toMatch(
-      /if \(highlightBeforeMove\) \{\s*this\.playbackPreviewActive = true;\s*this\.currentState = destinationState;\s*this\.renderBoard\(\);\s*this\.appendTransitionOverlay\(\s*sourceVisuals,\s*this\.findCardElements\(cards\),\s*\);/,
+      /if \(highlightBeforeMove\) \{\s*this\.playbackPreviewActive = true;\s*const sourceState = this\.currentState;\s*this\.currentState = destinationState;\s*this\.renderBoard\(\);\s*this\.appendTransitionOverlay\(\s*sourceState,\s*cards,\s*this\.findCardElements\(cards\),?\s*\);/,
     );
     expect(animate).toMatch(
       /this\.appendTransitionOverlay\([\s\S]*?const highlighted = await this\.waitForPlayback\([\s\S]*?this\.playbackPreviewActive = false;[\s\S]*?if \(!highlighted\) \{\s*return false;\s*\}\s*this\.clearTransitionOverlay\(\);/,
@@ -52,7 +52,7 @@ describe("playback animation move preview", () => {
 
     expect(paused).toBeDefined();
     expect(paused).toMatch(
-      /this\.appendTransitionOverlay\(\s*sourceVisuals,\s*this\.findCardElements\(step\.cards\),\s*\);/,
+      /this\.appendTransitionOverlay\(\s*sourceState,\s*step\.cards,\s*this\.findCardElements\(step\.cards\),?\s*\);/,
     );
     expect(overlay).toBeDefined();
     expect(overlay).toContain("move-transition-source-card");
@@ -100,11 +100,9 @@ describe("playback animation move preview", () => {
 
     expect(preview).toBeDefined();
     expect(preview).not.toContain("this.currentState =");
+    expect(preview).not.toMatch(/this\.renderBoard/);
     expect(preview).toMatch(
-      /this\.renderBoard\(false, new Set\(\), sourceState, true\);/,
-    );
-    expect(preview).toMatch(
-      /this\.renderBoard\(false, new Set\(\), destinationState, true\);/,
+      /playbackStateAtStep\([\s\S]*?this\.appendTransitionOverlay\(/,
     );
   });
 });

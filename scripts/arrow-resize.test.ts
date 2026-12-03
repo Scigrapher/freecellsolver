@@ -8,7 +8,7 @@ const styles = readFileSync(
 );
 
 describe("resize-safe playback arrows", () => {
-  it("observes the board and coalesces resize measurements into a settled frame", () => {
+  it("rebuilds the overlay synchronously in the ResizeObserver callback", () => {
     expect(app).toMatch(
       /private boardResizeObserver: ResizeObserver \| null = null;/,
     );
@@ -16,9 +16,15 @@ describe("resize-safe playback arrows", () => {
       /this\.boardResizeObserver = new ResizeObserver\(\(\) => \{\s*this\.handleTransitionResize\(\);\s*\}\);/,
     );
     expect(app).toMatch(/this\.boardResizeObserver\.observe\(this\.board\);/);
-    expect(app).toMatch(
-      /private handleTransitionResize\(\): void \{[\s\S]*?requestAnimationFrame\(\(\) => \{[\s\S]*?this\.transitionResizeSettleFrame = requestAnimationFrame\(\(\) => \{[\s\S]*?this\.refreshTransitionAfterResize\(\)/,
+    const handleResize = app.match(
+      /private handleTransitionResize\(\): void \{([\s\S]*?)\n  \}/,
+    )?.[1];
+    expect(handleResize).toBeDefined();
+    expect(handleResize).toMatch(
+      /void this\.runAction\([\s\S]*?this\.refreshTransitionAfterResize\(\)/,
     );
+    expect(handleResize).not.toMatch(/requestAnimationFrame/);
+    expect(handleResize).not.toMatch(/transitionResize/);
   });
 
   it("rebuilds paused and preview overlays from timeline state without mutation", () => {
@@ -38,23 +44,24 @@ describe("resize-safe playback arrows", () => {
     expect(paused).toBeDefined();
     expect(paused).toMatch(/this\.clearTransitionOverlay\(\);/);
     expect(paused).toMatch(
-      /playbackStateAtStep\([\s\S]*?this\.renderBoard\(false, new Set\(\), sourceState, true\);/,
+      /playbackStateAtStep\([\s\S]*?this\.appendTransitionOverlay\(/,
     );
-    expect(paused).toMatch(
-      /playbackStateAtStep\([\s\S]*?this\.renderBoard\(false, new Set\(\), destinationState, true\);/,
-    );
+    expect(paused).toMatch(/this\.appendTransitionOverlay\(/);
+    expect(paused).not.toMatch(/this\.renderBoard/);
+    expect(paused).not.toContain("this.currentState =");
   });
 
   it("preserves the active highlight wait while rebuilding an overlay", () => {
     expect(app).toMatch(
       /private clearMovingCardAnimation\(cancelWait = true\): void \{\s*if \(cancelWait\) \{\s*this\.cancelPlaybackWait\(\);\s*\}/,
     );
-    expect(app).toMatch(
-      /private renderBoard\([\s\S]*?preservePlaybackWait = false,[\s\S]*?this\.clearMovingCardAnimation\(!preservePlaybackWait\);/,
-    );
-    expect(app).toMatch(
-      /this\.renderBoard\(false, new Set\(\), sourceState, true\);[\s\S]*?this\.renderBoard\(false, new Set\(\), destinationState, true\);/,
-    );
+    const paused = app.match(
+      /private renderPausedTransition\(([\s\S]*?)\n  \}/,
+    )?.[1];
+    expect(paused).toBeDefined();
+    expect(paused).not.toContain("renderBoard");
+    expect(paused).not.toContain("clearMovingCardAnimation");
+    expect(paused).not.toContain("cancelPlaybackWait");
   });
 
   it("uses the settled board size when rebuilding the SVG arrow layer", () => {
