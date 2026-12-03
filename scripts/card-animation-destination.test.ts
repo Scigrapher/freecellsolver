@@ -10,7 +10,7 @@ describe("moving card destination visibility", () => {
       /const movingCardCodes = new Set\([\s\S]*?sourceVisuals[\s\S]*?this\.currentState = destinationState;\s*this\.renderBoard\(true, movingCardCodes\);/,
     );
     expect(app).toMatch(
-      /private renderBoard\(\s*preserveMovingCardAnimation = false,\s*hiddenCardCodes: ReadonlySet<string> = new Set\(\),\s*renderState = this\.currentState,?\s*\): void/,
+      /private renderBoard\(\s*preserveMovingCardAnimation = false,\s*hiddenCardCodes: ReadonlySet<string> = new Set\(\),\s*renderState = this\.currentState,\s*preservePlaybackWait = false,?\s*\): void/,
     );
     expect(app).toMatch(
       /private cardMarkup\([\s\S]*?hidden = false,[\s\S]*?hidden \? "is-animation-target" : ""/,

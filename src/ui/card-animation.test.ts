@@ -45,6 +45,29 @@ describe("moving card overlay geometry", () => {
     expect(geometry.translateY).toBe(50);
   });
 
+  it("recomputes the destination transform after a responsive resize", () => {
+    const source = { left: 40, top: 80, width: 80, height: 112 };
+    const before = movingCardGeometry(
+      source,
+      { left: 400, top: 160, width: 80, height: 112 },
+      0,
+      0,
+    );
+    const after = movingCardGeometry(
+      source,
+      { left: 280, top: 120, width: 60, height: 84 },
+      0,
+      0,
+    );
+
+    expect(before.translateX).toBe(360);
+    expect(before.translateY).toBe(80);
+    expect(after.translateX).toBe(240);
+    expect(after.translateY).toBe(40);
+    expect(after.scaleX).toBe(0.75);
+    expect(after.scaleY).toBe(0.75);
+  });
+
   it("uses a visible one-pixel base for a collapsed source rectangle", () => {
     const geometry = movingCardGeometry(
       { left: 10, top: 20, width: 0, height: 0 },

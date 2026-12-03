@@ -67,7 +67,10 @@ describe("paused solution move transition", () => {
       /private renderBoard\([\s\S]*?\{[\s\S]*?this\.clearTransitionOverlay\(\);/,
     );
     expect(app).toMatch(
-      /private handleTransitionResize\(\): void \{[\s\S]*?this\.clearTransitionOverlay\(\);[\s\S]*?this\.renderPausedTransition\(this\.stepIndex\);[\s\S]*?this\.renderPausedTransition\(this\.playbackHighlightStep, true\);/,
+      /private handleTransitionResize\(\): void \{[\s\S]*?requestAnimationFrame\([\s\S]*?refreshTransitionAfterResize\(\)/,
+    );
+    expect(app).toMatch(
+      /private refreshTransitionAfterResize\(\): void \{[\s\S]*?this\.renderPausedTransition\(this\.playbackHighlightStep, true\);[\s\S]*?this\.renderPausedTransition\(this\.stepIndex\);[\s\S]*?this\.updateMovingCardAnimationForLayout\(\);[\s\S]*?this\.clearTransitionOverlay\(\);/,
     );
     expect(app).toMatch(
       /this\.isPlaying = true;\s*this\.clearTransitionOverlay\(\);/,

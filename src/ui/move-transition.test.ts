@@ -28,6 +28,23 @@ describe("paused move transition geometry", () => {
     expect(geometry.path).toBe("M 50.00 76.00 Q 195.00 108.00 340.00 236.00");
   });
 
+  it("recenters endpoints after a responsive layout resize", () => {
+    const before = transitionArrowGeometry(
+      { left: 20, top: 30, width: 80, height: 112 },
+      { left: 320, top: 200, width: 80, height: 112 },
+    );
+    const after = transitionArrowGeometry(
+      { left: 30, top: 45, width: 60, height: 84 },
+      { left: 240, top: 150, width: 60, height: 84 },
+    );
+
+    expect(before.start).toEqual({ x: 60, y: 86 });
+    expect(before.end).toEqual({ x: 360, y: 256 });
+    expect(after.start).toEqual({ x: 60, y: 87 });
+    expect(after.end).toEqual({ x: 270, y: 192 });
+    expect(after.path).toBe("M 60.00 87.00 Q 165.00 97.24 270.00 192.00");
+  });
+
   it("uses one uniform curved centerline for both shaft strokes", () => {
     const geometry = transitionArrowGeometry(
       { left: 10, top: 20, width: 80, height: 112 },

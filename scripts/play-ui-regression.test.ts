@@ -43,7 +43,7 @@ describe("playback control responsiveness", () => {
     expect(highlight).toBeDefined();
     expect(play).toBeDefined();
     expect(clearAnimation).toMatch(
-      /this\.cancelPlaybackWait\(\);\s*for \(const animation of this\.movingCardAnimations\)/,
+      /if \(cancelWait\) \{\s*this\.cancelPlaybackWait\(\);\s*\}\s*for \(const animation of this\.movingCardAnimations\)/,
     );
     expect(stopPlayback).toContain("this.clearMovingCardAnimation();");
     expect(highlight).toMatch(

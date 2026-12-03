@@ -76,6 +76,13 @@ interface TransitionSourceVisual {
   readonly rect: CardAnimationRect;
 }
 
+interface MovingCardAnimationEntry {
+  readonly code: string | null;
+  readonly wrapper: HTMLElement;
+  readonly sourceRect: CardAnimationRect;
+  readonly animation: Animation;
+}
+
 type StatusTone = "idle" | "working" | "success" | "warning" | "error";
 
 interface SolverSettings {
@@ -112,12 +119,15 @@ export class FreeCellApp {
   private pendingProgress: ParallelProgress | null = null;
   private movingCardLayer: HTMLElement | null = null;
   private movingCardAnimations: Animation[] = [];
+  private movingCardEntries: MovingCardAnimationEntry[] = [];
   private movingCardTargets = new Set<HTMLElement>();
   private activePlaybackAdvance: Promise<void> | null = null;
   private activePlaybackWait: PlaybackWait | null = null;
   private pausePlaybackTask: Promise<void> | null = null;
   private transitionLayer: HTMLElement | null = null;
   private transitionResizeFrame = 0;
+  private transitionResizeSettleFrame = 0;
+  private boardResizeObserver: ResizeObserver | null = null;
   private editorState: EditorPosition | null = null;
   private editorReviewNotice: string | null = null;
   private editorDragSource: EditorCardSource | null = null;
@@ -212,6 +222,7 @@ export class FreeCellApp {
     this.bindElements();
     this.bindEvents();
     this.renderBoard();
+    this.observeBoardResize();
     this.updatePositionMeta();
     this.updateControls();
   }
@@ -727,9 +738,7 @@ export class FreeCellApp {
       );
     });
     window.addEventListener("resize", () => {
-      void this.runAction("Refresh the layout", () =>
-        this.handleTransitionResize(),
-      );
+      this.handleTransitionResize();
     });
     this.imageFileInput.addEventListener("change", () => {
       void this.runAction("Import a selected screenshot", () => {
@@ -1970,12 +1979,15 @@ export class FreeCellApp {
     }
   }
 
-  private clearMovingCardAnimation(): void {
-    this.cancelPlaybackWait();
+  private clearMovingCardAnimation(cancelWait = true): void {
+    if (cancelWait) {
+      this.cancelPlaybackWait();
+    }
     for (const animation of this.movingCardAnimations) {
       animation.cancel();
     }
     this.movingCardAnimations = [];
+    this.movingCardEntries = [];
     for (const target of this.movingCardTargets) {
       target.classList.remove("is-animation-target");
     }
@@ -2014,21 +2026,114 @@ export class FreeCellApp {
     if (this.transitionResizeFrame) {
       cancelAnimationFrame(this.transitionResizeFrame);
     }
+    if (this.transitionResizeSettleFrame) {
+      cancelAnimationFrame(this.transitionResizeSettleFrame);
+    }
     this.transitionResizeFrame = requestAnimationFrame(() => {
-      void this.runAction("Refresh playback layout after resize", () => {
-        this.transitionResizeFrame = 0;
-        this.clearTransitionOverlay();
-        if (!this.isPlaying && this.stepIndex > 0) {
-          this.renderPausedTransition(this.stepIndex);
-        } else if (
-          this.isPlaying &&
-          this.playbackPreviewActive &&
-          this.playbackHighlightStep !== null
-        ) {
-          this.renderPausedTransition(this.playbackHighlightStep, true);
-        }
+      this.transitionResizeFrame = 0;
+      // ResizeObserver and window resize can both fire before the browser has
+      // committed the responsive card layout. Waiting for a second animation
+      // frame guarantees measurements are taken from the settled layout.
+      this.transitionResizeSettleFrame = requestAnimationFrame(() => {
+        this.transitionResizeSettleFrame = 0;
+        void this.runAction(
+          "Refresh playback layout after resize",
+          () => this.refreshTransitionAfterResize(),
+        );
       });
     });
+  }
+
+  private observeBoardResize(): void {
+    if (typeof ResizeObserver === "undefined") {
+      return;
+    }
+    this.boardResizeObserver?.disconnect();
+    this.boardResizeObserver = new ResizeObserver(() => {
+      this.handleTransitionResize();
+    });
+    this.boardResizeObserver.observe(this.board);
+  }
+
+  /**
+   * Rebuilds layout-dependent playback visuals only after the responsive board
+   * has settled. Paused and preview overlays are reconstructed from immutable
+   * timeline snapshots; active card animations are retargeted in place so a
+   * resize cannot leave their destination coordinates stale.
+   */
+  private refreshTransitionAfterResize(): void {
+    if (
+      this.isPlaying &&
+      this.playbackPreviewActive &&
+      this.playbackHighlightStep !== null
+    ) {
+      this.renderPausedTransition(this.playbackHighlightStep, true);
+      return;
+    }
+
+    if (!this.isPlaying && this.stepIndex > 0) {
+      this.renderPausedTransition(this.stepIndex);
+      return;
+    }
+
+    if (this.movingCardLayer) {
+      this.updateMovingCardAnimationForLayout();
+      return;
+    }
+
+    this.clearTransitionOverlay();
+  }
+
+  private updateMovingCardAnimationForLayout(): void {
+    if (!this.movingCardLayer) {
+      return;
+    }
+    for (const entry of this.movingCardEntries) {
+      if (!entry.code) {
+        continue;
+      }
+      const destination = this.board.querySelector<HTMLElement>(
+        `[data-card-code="${CSS.escape(entry.code)}"]`,
+      );
+      if (!destination) {
+        entry.animation.cancel();
+        entry.wrapper.remove();
+        continue;
+      }
+      this.movingCardTargets.add(destination);
+      const destinationRect = destination.getBoundingClientRect();
+      const effect = entry.animation.effect;
+      if (effect && "setKeyframes" in effect) {
+        (effect as KeyframeEffect).setKeyframes(
+          this.movingCardAnimationKeyframes(
+            entry.sourceRect,
+            destinationRect,
+          ),
+        );
+      }
+    }
+  }
+
+  private movingCardAnimationKeyframes(
+    sourceRect: CardAnimationRect,
+    destinationRect: CardAnimationRect,
+  ): Keyframe[] {
+    const geometry = movingCardGeometry(
+      sourceRect,
+      destinationRect,
+      window.scrollX,
+      window.scrollY,
+    );
+    return [
+      {
+        transform: "translate3d(0, 0, 0) scale(1, 1)",
+        filter: "drop-shadow(0 18px 18px rgba(22, 35, 30, .2))",
+      },
+      {
+        transform: `translate3d(${geometry.translateX}px, ${geometry.translateY}px, 0) scale(${geometry.scaleX}, ${geometry.scaleY})`,
+        filter: "drop-shadow(0 8px 12px rgba(22, 35, 30, .18))",
+      },
+    ];
   }
 
   /**
@@ -2061,7 +2166,9 @@ export class FreeCellApp {
     // this method while playback is between moves, so writing either preview
     // snapshot into currentState would make that display state look like the
     // authoritative source for the next applyMove().
-    this.renderBoard(false, new Set(), sourceState);
+    // Rebuilding a preview must not cancel the pre-move highlight timer that
+    // owns playback's current phase.
+    this.renderBoard(false, new Set(), sourceState, true);
     const sourceVisuals = this.captureTransitionSourceVisuals(step.cards);
 
     const destinationState = playbackStateAtStep(
@@ -2069,7 +2176,7 @@ export class FreeCellApp {
       this.steps,
       selectedStep,
     );
-    this.renderBoard(false, new Set(), destinationState);
+    this.renderBoard(false, new Set(), destinationState, true);
 
     if (sourceVisuals.length === 0) {
       return;
@@ -2633,16 +2740,7 @@ export class FreeCellApp {
       }
 
       const animation = wrapper.animate(
-        [
-          {
-            transform: "translate3d(0, 0, 0) scale(1, 1)",
-            filter: "drop-shadow(0 18px 18px rgba(22, 35, 30, .2))",
-          },
-          {
-            transform: `translate3d(${geometry.translateX}px, ${geometry.translateY}px, 0) scale(${geometry.scaleX}, ${geometry.scaleY})`,
-            filter: "drop-shadow(0 8px 12px rgba(22, 35, 30, .18))",
-          },
-        ],
+        this.movingCardAnimationKeyframes(sourceRect, newRect),
         {
           duration: scaledPlaybackDuration(
             this.animationTimings.moveMs,
@@ -2657,6 +2755,12 @@ export class FreeCellApp {
         },
       );
       this.movingCardAnimations.push(animation);
+      this.movingCardEntries.push({
+        code,
+        wrapper,
+        sourceRect,
+        animation,
+      });
       animations.push(animation.finished);
     });
 
@@ -2688,10 +2792,11 @@ export class FreeCellApp {
     preserveMovingCardAnimation = false,
     hiddenCardCodes: ReadonlySet<string> = new Set(),
     renderState = this.currentState,
+    preservePlaybackWait = false,
   ): void {
     this.clearTransitionOverlay();
     if (!preserveMovingCardAnimation) {
-      this.clearMovingCardAnimation();
+      this.clearMovingCardAnimation(!preservePlaybackWait);
     }
     const state = renderState;
     const topRowCells = state.freeCells

@@ -87,7 +87,7 @@ describe("playback animation move preview", () => {
   });
 
   it("rebuilds the playback preview after a resize while highlighting", () => {
-    const resize = methodBody("handleTransitionResize");
+    const resize = methodBody("refreshTransitionAfterResize");
 
     expect(resize).toBeDefined();
     expect(resize).toMatch(
@@ -101,10 +101,10 @@ describe("playback animation move preview", () => {
     expect(preview).toBeDefined();
     expect(preview).not.toContain("this.currentState =");
     expect(preview).toMatch(
-      /this\.renderBoard\(false, new Set\(\), sourceState\);/,
+      /this\.renderBoard\(false, new Set\(\), sourceState, true\);/,
     );
     expect(preview).toMatch(
-      /this\.renderBoard\(false, new Set\(\), destinationState\);/,
+      /this\.renderBoard\(false, new Set\(\), destinationState, true\);/,
     );
   });
 });
