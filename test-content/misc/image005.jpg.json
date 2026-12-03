@@ -1,0 +1,78 @@
+{
+  "$schema": "../game-state-sidecar.schema.v1.json",
+  "schemaVersion": "freecell-test-content-game-state/v1",
+  "orientation": {
+    "tableau": "top-to-bottom",
+    "freeCells": "left-to-right",
+    "foundations": "rank-ascending"
+  },
+  "image": "misc/image005.jpg",
+  "imageWidth": 1575,
+  "imageHeight": 930,
+  "completeness": "partial",
+  "representation": "visible-cards",
+  "tableauCounts": [
+    3,
+    2,
+    2,
+    2,
+    2,
+    2,
+    1,
+    2
+  ],
+  "notes": "Partial promotional screenshot with a visible top row and five tableau piles; missing piles are recorded as empty.",
+  "duplicateExplanation": "Promotional art duplicates several visible cards; duplicates are retained rather than guessed.",
+  "visibleState": {
+    "tableaus": [
+      [
+        "QH",
+        "JH",
+        "5C"
+      ],
+      [
+        "10C",
+        "6D"
+      ],
+      [
+        "5S",
+        "4D"
+      ],
+      [
+        "3S",
+        "2D"
+      ],
+      [
+        "5H",
+        "4C"
+      ],
+      [
+        "3D",
+        "2C"
+      ],
+      [
+        "5D"
+      ],
+      [
+        "4H",
+        "3C"
+      ]
+    ],
+    "freeCells": [
+      "2H",
+      "KH",
+      "10C",
+      "JD"
+    ],
+    "foundations": [
+      [],
+      [],
+      [
+        "2H"
+      ],
+      [
+        "2S"
+      ]
+    ]
+  }
+}

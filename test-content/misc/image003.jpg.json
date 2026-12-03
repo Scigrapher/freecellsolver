@@ -1,0 +1,108 @@
+{
+  "$schema": "../game-state-sidecar.schema.v1.json",
+  "schemaVersion": "freecell-test-content-game-state/v1",
+  "orientation": {
+    "tableau": "top-to-bottom",
+    "freeCells": "left-to-right",
+    "foundations": "rank-ascending"
+  },
+  "image": "misc/image003.jpg",
+  "imageWidth": 1080,
+  "imageHeight": 1920,
+  "completeness": "partial",
+  "representation": "visible-cards",
+  "tableauCounts": [
+    7,
+    7,
+    7,
+    7,
+    6,
+    6,
+    4,
+    6
+  ],
+  "notes": "Partial/opening-style portrait screenshot. Visible tableau labels are transcribed; foundation slots are empty.",
+  "duplicateExplanation": "A repeated KC token appears where the small club/spade glyph is ambiguous in the portrait screenshot.",
+  "visibleState": {
+    "tableaus": [
+      [
+        "4H",
+        "6C",
+        "3H",
+        "9C",
+        "7S",
+        "3C",
+        "6D"
+      ],
+      [
+        "AD",
+        "7C",
+        "3D",
+        "6H",
+        "10H",
+        "4C",
+        "10S"
+      ],
+      [
+        "8H",
+        "9H",
+        "10C",
+        "8C",
+        "10D",
+        "9D",
+        "KC"
+      ],
+      [
+        "8S",
+        "5C",
+        "5H",
+        "2H",
+        "JD",
+        "KD",
+        "KH"
+      ],
+      [
+        "3S",
+        "JH",
+        "AS",
+        "2S",
+        "7D",
+        "JC"
+      ],
+      [
+        "2D",
+        "6S",
+        "5S",
+        "QC",
+        "QH",
+        "AH"
+      ],
+      [
+        "JS",
+        "AC",
+        "7H",
+        "KC"
+      ],
+      [
+        "QS",
+        "3D",
+        "QD",
+        "5D",
+        "9S",
+        "4D"
+      ]
+    ],
+    "freeCells": [
+      null,
+      null,
+      null,
+      null
+    ],
+    "foundations": [
+      [],
+      [],
+      [],
+      []
+    ]
+  }
+}

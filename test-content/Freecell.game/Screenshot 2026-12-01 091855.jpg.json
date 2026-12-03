@@ -1,0 +1,119 @@
+{
+  "$schema": "../game-state-sidecar.schema.v1.json",
+  "schemaVersion": "freecell-test-content-game-state/v1",
+  "orientation": {
+    "tableau": "top-to-bottom",
+    "freeCells": "left-to-right",
+    "foundations": "rank-ascending"
+  },
+  "image": "Freecell.game/Screenshot 2026-12-01 091855.jpg",
+  "imageWidth": 3270,
+  "imageHeight": 2080,
+  "completeness": "complete",
+  "representation": "standard-game-state",
+  "tableauCounts": [
+    7,
+    7,
+    7,
+    7,
+    6,
+    6,
+    6,
+    6
+  ],
+  "notes": "Complete opening board; every card was visually checked against the screenshot.",
+  "gameState": {
+    "schemaVersion": "freecell-game-state/v1",
+    "orientation": {
+      "tableau": "top-to-bottom",
+      "freeCells": "left-to-right",
+      "foundations": "rank-ascending"
+    },
+    "metadata": {
+      "source": "FreeCell Solitaire Card Game",
+      "title": "Opening board"
+    },
+    "tableaus": [
+      [
+        "4S",
+        "6H",
+        "2H",
+        "7S",
+        "10C",
+        "4D",
+        "9H"
+      ],
+      [
+        "KS",
+        "2S",
+        "JD",
+        "5S",
+        "9C",
+        "QH",
+        "2C"
+      ],
+      [
+        "KH",
+        "5C",
+        "JH",
+        "QC",
+        "10D",
+        "AH",
+        "QS"
+      ],
+      [
+        "2D",
+        "8H",
+        "4H",
+        "10H",
+        "9D",
+        "7H",
+        "AD"
+      ],
+      [
+        "8D",
+        "6D",
+        "10S",
+        "KC",
+        "7C",
+        "5D"
+      ],
+      [
+        "3C",
+        "AC",
+        "9S",
+        "8C",
+        "4C",
+        "5H"
+      ],
+      [
+        "8S",
+        "7D",
+        "JC",
+        "3D",
+        "6C",
+        "3H"
+      ],
+      [
+        "6S",
+        "3S",
+        "KD",
+        "JS",
+        "AS",
+        "QD"
+      ]
+    ],
+    "freeCells": [
+      null,
+      null,
+      null,
+      null
+    ],
+    "foundations": [
+      [],
+      [],
+      [],
+      []
+    ]
+  }
+}

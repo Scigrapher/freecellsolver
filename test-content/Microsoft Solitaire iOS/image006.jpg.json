@@ -1,0 +1,120 @@
+{
+  "$schema": "../game-state-sidecar.schema.v1.json",
+  "schemaVersion": "freecell-test-content-game-state/v1",
+  "orientation": {
+    "tableau": "top-to-bottom",
+    "freeCells": "left-to-right",
+    "foundations": "rank-ascending"
+  },
+  "image": "Microsoft Solitaire iOS/image006.jpg",
+  "imageWidth": 2622,
+  "imageHeight": 1206,
+  "completeness": "complete",
+  "representation": "standard-game-state",
+  "tableauCounts": [
+    6,
+    8,
+    7,
+    7,
+    0,
+    6,
+    7,
+    4
+  ],
+  "notes": "Complete in-progress board. Portrait and landscape screenshots show the same position; foundations show only their exposed cards, with lower ranks reconstructed in rank order.",
+  "gameState": {
+    "schemaVersion": "freecell-game-state/v1",
+    "orientation": {
+      "tableau": "top-to-bottom",
+      "freeCells": "left-to-right",
+      "foundations": "rank-ascending"
+    },
+    "metadata": {
+      "dealNumber": 8446073,
+      "source": "Microsoft Solitaire iOS",
+      "title": "In-progress Microsoft iOS deal 8446073"
+    },
+    "tableaus": [
+      [
+        "5S",
+        "2H",
+        "KS",
+        "JC",
+        "JH",
+        "6D"
+      ],
+      [
+        "8S",
+        "4D",
+        "4H",
+        "KH",
+        "4C",
+        "5H",
+        "JS",
+        "10H"
+      ],
+      [
+        "JD",
+        "QC",
+        "6C",
+        "10S",
+        "KD",
+        "QH",
+        "3C"
+      ],
+      [
+        "3D",
+        "6S",
+        "10C",
+        "9H",
+        "QD",
+        "7C",
+        "3S"
+      ],
+      [],
+      [
+        "AS",
+        "2S",
+        "5D",
+        "9C",
+        "10D",
+        "7D"
+      ],
+      [
+        "7H",
+        "8D",
+        "3H",
+        "8C",
+        "KC",
+        "9S",
+        "8H"
+      ],
+      [
+        "9D",
+        "6H",
+        "7S",
+        "5C"
+      ]
+    ],
+    "freeCells": [
+      "4S",
+      "QS",
+      null,
+      null
+    ],
+    "foundations": [
+      [
+        "AC",
+        "2C"
+      ],
+      [
+        "AD",
+        "2D"
+      ],
+      [
+        "AH"
+      ],
+      []
+    ]
+  }
+}

@@ -1,0 +1,97 @@
+{
+  "$schema": "../game-state-sidecar.schema.v1.json",
+  "schemaVersion": "freecell-test-content-game-state/v1",
+  "orientation": {
+    "tableau": "top-to-bottom",
+    "freeCells": "left-to-right",
+    "foundations": "rank-ascending"
+  },
+  "image": "Solitaired/Screenshot 2026-12-02 191728.jpg",
+  "imageWidth": 2856,
+  "imageHeight": 1552,
+  "completeness": "partial",
+  "representation": "visible-cards",
+  "tableauCounts": [
+    1,
+    5,
+    4,
+    11,
+    11,
+    1,
+    0,
+    0
+  ],
+  "notes": "Partial themed screenshot. The exposed card sequence of each visible pile is transcribed; heavily overlapped custom-art cards are omitted where their labels cannot be distinguished reliably.",
+  "duplicateExplanation": "The themed deck's tiny suit glyphs make a few repeated tokens ambiguous; they are retained rather than guessed.",
+  "visibleState": {
+    "tableaus": [
+      [
+        "3S"
+      ],
+      [
+        "QC",
+        "4S",
+        "2S",
+        "10C",
+        "KD"
+      ],
+      [
+        "8C",
+        "7H",
+        "6C",
+        "5D"
+      ],
+      [
+        "KC",
+        "QH",
+        "JH",
+        "10S",
+        "9D",
+        "8D",
+        "7D",
+        "6S",
+        "5H",
+        "4C",
+        "3D"
+      ],
+      [
+        "KS",
+        "QD",
+        "JS",
+        "10D",
+        "9S",
+        "8D",
+        "7C",
+        "6C",
+        "5S",
+        "4C",
+        "3D"
+      ],
+      [
+        "5C"
+      ],
+      [],
+      []
+    ],
+    "freeCells": [
+      "JH",
+      "9H",
+      null,
+      null
+    ],
+    "foundations": [
+      [
+        "3C"
+      ],
+      [
+        "2D"
+      ],
+      [
+        "4H"
+      ],
+      [
+        "AS"
+      ]
+    ]
+  }
+}

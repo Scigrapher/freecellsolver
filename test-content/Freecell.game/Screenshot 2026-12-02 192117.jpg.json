@@ -1,0 +1,109 @@
+{
+  "$schema": "../game-state-sidecar.schema.v1.json",
+  "schemaVersion": "freecell-test-content-game-state/v1",
+  "orientation": {
+    "tableau": "top-to-bottom",
+    "freeCells": "left-to-right",
+    "foundations": "rank-ascending"
+  },
+  "image": "Freecell.game/Screenshot 2026-12-02 192117.jpg",
+  "imageWidth": 1556,
+  "imageHeight": 946,
+  "completeness": "partial",
+  "representation": "visible-cards",
+  "tableauCounts": [
+    8,
+    7,
+    4,
+    6,
+    5,
+    6,
+    5,
+    6
+  ],
+  "notes": "Partial screenshot from freecell.game. The first four top slots read as foundations and the right four as free cells; visible foundation tops are not a fully known sequence.",
+  "visibleState": {
+    "tableaus": [
+      [
+        "2H",
+        "JH",
+        "10D",
+        "8H",
+        "9H",
+        "4C",
+        "6S",
+        "5D"
+      ],
+      [
+        "AH",
+        "7C",
+        "KC",
+        "KD",
+        "QH",
+        "4D",
+        "3H"
+      ],
+      [
+        "10H",
+        "JD",
+        "4S",
+        "10C"
+      ],
+      [
+        "9D",
+        "5S",
+        "2C",
+        "8C",
+        "KS",
+        "3D"
+      ],
+      [
+        "AD",
+        "QD",
+        "6D",
+        "8D",
+        "JC"
+      ],
+      [
+        "3C",
+        "5H",
+        "5C",
+        "10S",
+        "KH",
+        "QC"
+      ],
+      [
+        "4H",
+        "6C",
+        "7H",
+        "3S",
+        "8S"
+      ],
+      [
+        "QS",
+        "7D",
+        "JS",
+        "2D",
+        "6H",
+        "9C"
+      ]
+    ],
+    "freeCells": [
+      null,
+      null,
+      "9S",
+      "7S"
+    ],
+    "foundations": [
+      [
+        "AC"
+      ],
+      [],
+      [],
+      [
+        "AS",
+        "2S"
+      ]
+    ]
+  }
+}

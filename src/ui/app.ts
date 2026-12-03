@@ -24,6 +24,12 @@ import {
   type ImageRecognitionResult,
 } from "./image-import";
 import {
+  gameStateSummary,
+  isPotentialGameStateJson,
+  parseGameStateJson,
+  type GameStateJsonV1,
+} from "../game-state/json";
+import {
   ANIMATION_TIMING_BOUNDS,
   coerceAnimationTiming,
   DEFAULT_ANIMATION_TIMINGS,
@@ -119,6 +125,8 @@ export class FreeCellApp {
   private editorSelectedColumn: number | null = null;
   private editorDragSuppressClickUntil = 0;
   private importedRecognition: ImageRecognitionResult | null = null;
+  private importedJsonGameState: GameStateJsonV1 | null = null;
+  private importedJsonSnapshot: PositionSnapshot | null = null;
   private importPreviewUrl: string | null = null;
   private isImportingImage = false;
   private isCapturingScreen = false;
@@ -419,7 +427,8 @@ export class FreeCellApp {
           </div>
 
           <p class="image-import-intro">
-            Drop, upload, paste, or capture a screenshot. Images are decoded and
+            Drop, upload, paste, or capture a screenshot, or paste a
+            <code>freecell-game-state/v1</code> JSON object. Images are decoded and
             recognized entirely in this browser and never leave this device. FreeCell,
             Microsoft Solitaire Collection, different card themes, and window sizes are
             supported.
@@ -431,8 +440,8 @@ export class FreeCellApp {
           <div class="image-drop-zone" id="image-drop-zone" role="button" tabindex="0">
             <img id="image-preview" alt="Uploaded game screenshot preview" hidden />
             <div class="image-drop-hint" id="image-drop-hint">
-              <strong>Drop, paste, or capture a game screenshot</strong>
-              <span>Press Ctrl+V or Command+V, choose a file, or capture a window</span>
+              <strong>Drop, paste, or capture a screenshot — or paste game-state JSON</strong>
+              <span>Press Ctrl+V or Command+V, choose a file, or capture a window. JSON can be pasted anywhere while this dialog is open.</span>
             </div>
             <div class="image-source-actions">
               <button class="button button-primary image-choose-button" id="image-choose"
@@ -452,7 +461,7 @@ export class FreeCellApp {
           </div>
 
           <div class="image-import-status" id="image-import-status" data-tone="idle">
-            Waiting for a screenshot.
+            Waiting for a screenshot or game-state JSON.
           </div>
 
           <div class="image-import-summary" id="image-import-summary" hidden></div>
@@ -713,7 +722,7 @@ export class FreeCellApp {
       void this.runAction("Capture a game window", () => this.captureScreen());
     });
     window.addEventListener("paste", (event) => {
-      void this.runAction("Paste a screenshot", () =>
+      void this.runAction("Paste an import", () =>
         this.handleImagePaste(event),
       );
     });
@@ -1137,17 +1146,112 @@ export class FreeCellApp {
       return;
     }
     const file = imageFileFromClipboard(event);
-    if (!file) {
+    if (file) {
+      event.preventDefault();
+      if (!this.imageImportDialog.open) {
+        this.openImageImport();
+      }
+      if (this.imageImportDialog.open) {
+        return this.importImage(file);
+      }
       return;
     }
 
+    const text = clipboardTextFromEvent(event);
+    if (!isPotentialGameStateJson(text)) {
+      return;
+    }
     event.preventDefault();
     if (!this.imageImportDialog.open) {
       this.openImageImport();
     }
     if (this.imageImportDialog.open) {
-      return this.importImage(file);
+      this.importJsonGameState(text);
     }
+  }
+
+  private importJsonGameState(text: string): void {
+    const result = parseGameStateJson(text);
+    if (!result.valid || !result.gameState || !result.snapshot) {
+      this.importedRecognition = null;
+      this.importedJsonGameState = null;
+      this.importedJsonSnapshot = null;
+      this.imageImportStatus.dataset.tone = "error";
+      this.imageImportStatus.textContent =
+        result.errors[0]?.path
+          ? `Invalid game-state JSON at ${result.errors[0].path}: ${result.errors[0].message}`
+          : `Invalid game-state JSON: ${result.errors[0]?.message ?? "The position could not be validated."}`;
+      this.imageImportSummary.hidden = true;
+      this.imageImportSummary.innerHTML = "";
+      this.imageImportWarnings.hidden = result.errors.length === 0;
+      this.imageImportWarnings.innerHTML = result.errors.length
+        ? `<strong>Fix these JSON issues</strong><ul>${result.errors
+            .slice(0, 6)
+            .map(
+              (error) =>
+                `<li>${escapeHtml(error.path ? `${error.path}: ` : "")}${escapeHtml(error.message)}</li>`,
+            )
+            .join("")}</ul>`
+        : "";
+      this.imageImportProgress.hidden = true;
+      this.updateImageImportControls();
+      return;
+    }
+
+    this.importedRecognition = null;
+    this.importedJsonGameState = result.gameState;
+    this.importedJsonSnapshot = result.snapshot;
+    if (this.importPreviewUrl) {
+      URL.revokeObjectURL(this.importPreviewUrl);
+      this.importPreviewUrl = null;
+    }
+    this.imagePreview.hidden = true;
+    this.imagePreview.removeAttribute("src");
+    this.imageDropHint.hidden = false;
+    const hintTitle = this.imageDropHint.querySelector("strong");
+    const hintDetail = this.imageDropHint.querySelector("span");
+    if (hintTitle) {
+      hintTitle.textContent = "Game-state JSON loaded";
+    }
+    if (hintDetail) {
+      hintDetail.textContent =
+        "Review the position below, or paste another JSON object to replace it.";
+    }
+    this.imageImportStatus.dataset.tone = "success";
+    this.imageImportStatus.textContent =
+      `Valid ${result.gameState.schemaVersion}: ${gameStateSummary(result.gameState)}.`;
+    this.imageImportSummary.hidden = false;
+    this.imageImportSummary.innerHTML = `
+      <div>
+        <span>Format</span>
+        <strong>${escapeHtml(result.gameState.schemaVersion)}</strong>
+      </div>
+      <div>
+        <span>Position</span>
+        <strong>${escapeHtml(gameStateSummary(result.gameState))}</strong>
+      </div>
+      <div>
+        <span>Foundation order</span>
+        <strong>C · D · H · S</strong>
+      </div>
+      <div>
+        <span>Tableau order</span>
+        <strong>top-to-bottom</strong>
+      </div>
+      <div>
+        <span>Cards</span>
+        <strong>52 / 52</strong>
+      </div>
+      <div>
+        <span>Method</span>
+        <strong>Pasted JSON</strong>
+      </div>
+    `;
+    this.imageImportWarnings.hidden = true;
+    this.imageImportWarnings.innerHTML = "";
+    this.imageReviewButton.textContent = "Review pasted position";
+    this.imageImportProgress.hidden = true;
+    this.updateImageImportControls();
   }
 
   private async captureScreen(): Promise<void> {
@@ -1210,6 +1314,8 @@ export class FreeCellApp {
 
   private resetImageImport(): void {
     this.importedRecognition = null;
+    this.importedJsonGameState = null;
+    this.importedJsonSnapshot = null;
     if (this.importPreviewUrl) {
       URL.revokeObjectURL(this.importPreviewUrl);
       this.importPreviewUrl = null;
@@ -1217,9 +1323,20 @@ export class FreeCellApp {
     this.imagePreview.hidden = true;
     this.imagePreview.removeAttribute("src");
     this.imageDropHint.hidden = false;
+    const hintTitle = this.imageDropHint.querySelector("strong");
+    const hintDetail = this.imageDropHint.querySelector("span");
+    if (hintTitle) {
+      hintTitle.textContent =
+        "Drop, paste, or capture a screenshot — or paste game-state JSON";
+    }
+    if (hintDetail) {
+      hintDetail.textContent =
+        "Press Ctrl+V or Command+V, choose a file, or capture a window. JSON can be pasted anywhere while this dialog is open.";
+    }
     this.imageFileInput.value = "";
     this.imageImportStatus.dataset.tone = "idle";
-    this.imageImportStatus.textContent = "Waiting for a screenshot.";
+    this.imageImportStatus.textContent =
+      "Waiting for a screenshot or game-state JSON.";
     this.imageImportSummary.hidden = true;
     this.imageImportSummary.innerHTML = "";
     this.imageImportWarnings.hidden = true;
@@ -1252,7 +1369,9 @@ export class FreeCellApp {
       String(busy),
     );
     this.imageReviewButton.disabled =
-      busy || this.importedRecognition === null;
+      busy ||
+      (this.importedRecognition === null &&
+        this.importedJsonSnapshot === null);
     const cancelButton =
       this.root.querySelector<HTMLButtonElement>("#image-import-cancel");
     if (cancelButton) {
@@ -1279,6 +1398,8 @@ export class FreeCellApp {
     }
 
     this.importedRecognition = null;
+    this.importedJsonGameState = null;
+    this.importedJsonSnapshot = null;
     if (this.importPreviewUrl) {
       URL.revokeObjectURL(this.importPreviewUrl);
     }
@@ -1380,6 +1501,18 @@ export class FreeCellApp {
   }
 
   private reviewImportedLayout(): void {
+    if (this.importedJsonGameState && this.importedJsonSnapshot) {
+      this.stopEverything();
+      this.editorState = editorPositionFromSnapshot(this.importedJsonSnapshot);
+      this.editorReviewNotice =
+        "Pasted game-state JSON loaded for review. Apply the position to start solving.";
+      this.imageImportDialog.close();
+      this.editorDialog.returnValue = "";
+      this.renderEditor();
+      this.editorDialog.showModal();
+      this.setStatus("idle", "Pasted game-state JSON loaded for review");
+      return;
+    }
     const result = this.importedRecognition;
     if (!result) {
       return;
@@ -3671,6 +3804,10 @@ function imageFileFromClipboard(event: ClipboardEvent): File | null {
   }
   const file = event.clipboardData?.files?.[0];
   return file && file.type.startsWith("image/") ? file : null;
+}
+
+function clipboardTextFromEvent(event: ClipboardEvent): string {
+  return event.clipboardData?.getData("text/plain") ?? "";
 }
 
 async function captureDisplayFrame(stream: MediaStream): Promise<File> {

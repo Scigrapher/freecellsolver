@@ -1,0 +1,100 @@
+{
+  "$schema": "../game-state-sidecar.schema.v1.json",
+  "schemaVersion": "freecell-test-content-game-state/v1",
+  "orientation": {
+    "tableau": "top-to-bottom",
+    "freeCells": "left-to-right",
+    "foundations": "rank-ascending"
+  },
+  "image": "misc/image008.jpg",
+  "imageWidth": 1495,
+  "imageHeight": 900,
+  "completeness": "partial",
+  "representation": "visible-cards",
+  "tableauCounts": [
+    3,
+    2,
+    4,
+    6,
+    8,
+    8,
+    7,
+    4
+  ],
+  "notes": "Partial screenshot with custom card art. Exposed labels in each tableau pile are recorded; empty slots remain empty.",
+  "duplicateExplanation": "The custom card faces contain repeated token-like pips; duplicates are preserved.",
+  "visibleState": {
+    "tableaus": [
+      [
+        "AH",
+        "3D",
+        "2C"
+      ],
+      [
+        "7D",
+        "JC"
+      ],
+      [
+        "8C",
+        "5C",
+        "5D",
+        "KC"
+      ],
+      [
+        "JH",
+        "10H",
+        "6H",
+        "9H",
+        "2H",
+        "10S"
+      ],
+      [
+        "10D",
+        "KS",
+        "4S",
+        "7H",
+        "5H",
+        "9S",
+        "6S",
+        "3S"
+      ],
+      [
+        "QC",
+        "8D",
+        "9D",
+        "KD",
+        "7D",
+        "5D",
+        "3D",
+        "JD"
+      ],
+      [
+        "4H",
+        "6C",
+        "4D",
+        "QS",
+        "KH",
+        "9C",
+        "5C"
+      ],
+      [
+        "QH",
+        "7C",
+        "6D",
+        "QD"
+      ]
+    ],
+    "freeCells": [
+      null,
+      null,
+      null,
+      null
+    ],
+    "foundations": [
+      [],
+      [],
+      [],
+      []
+    ]
+  }
+}

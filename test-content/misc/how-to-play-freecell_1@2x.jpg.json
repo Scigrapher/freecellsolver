@@ -1,0 +1,110 @@
+{
+  "$schema": "../game-state-sidecar.schema.v1.json",
+  "schemaVersion": "freecell-test-content-game-state/v1",
+  "orientation": {
+    "tableau": "top-to-bottom",
+    "freeCells": "left-to-right",
+    "foundations": "rank-ascending"
+  },
+  "image": "misc/how-to-play-freecell_1@2x.jpg",
+  "imageWidth": 860,
+  "imageHeight": 484,
+  "completeness": "partial",
+  "representation": "visible-cards",
+  "tableauCounts": [
+    7,
+    7,
+    7,
+    7,
+    6,
+    6,
+    6,
+    6
+  ],
+  "notes": "Instructional diagram. Visible tableau rows are transcribed as shown; the adjacent labeled regions are empty.",
+  "duplicateExplanation": "This illustrative diagram repeats some token-like labels across instructional rows; duplicates are retained rather than guessed.",
+  "visibleState": {
+    "tableaus": [
+      [
+        "10S",
+        "QH",
+        "9S",
+        "5H",
+        "5S",
+        "4S",
+        "9D"
+      ],
+      [
+        "8H",
+        "6H",
+        "JD",
+        "KS",
+        "2D",
+        "QS",
+        "9C"
+      ],
+      [
+        "KH",
+        "3S",
+        "10D",
+        "6D",
+        "4H",
+        "JS",
+        "4C"
+      ],
+      [
+        "10H",
+        "7S",
+        "7D",
+        "8D",
+        "AC",
+        "JH",
+        "10C"
+      ],
+      [
+        "JC",
+        "KC",
+        "QC",
+        "4D",
+        "QS",
+        "2S"
+      ],
+      [
+        "5C",
+        "3C",
+        "2C",
+        "2H",
+        "9H",
+        "AD"
+      ],
+      [
+        "AS",
+        "3D",
+        "3H",
+        "6H",
+        "5D",
+        "7S"
+      ],
+      [
+        "8C",
+        "6C",
+        "KD",
+        "AH",
+        "7H",
+        "8S"
+      ]
+    ],
+    "freeCells": [
+      null,
+      null,
+      null,
+      null
+    ],
+    "foundations": [
+      [],
+      [],
+      [],
+      []
+    ]
+  }
+}

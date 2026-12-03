@@ -1,0 +1,108 @@
+{
+  "$schema": "../game-state-sidecar.schema.v1.json",
+  "schemaVersion": "freecell-test-content-game-state/v1",
+  "orientation": {
+    "tableau": "top-to-bottom",
+    "freeCells": "left-to-right",
+    "foundations": "rank-ascending"
+  },
+  "image": "misc/ss_c57b1eefa7fd8a4280b0ffb3e07fec0e79783429.1920x1080.jpg",
+  "imageWidth": 1920,
+  "imageHeight": 1080,
+  "completeness": "partial",
+  "representation": "visible-cards",
+  "tableauCounts": [
+    7,
+    7,
+    5,
+    4,
+    3,
+    3,
+    6,
+    7
+  ],
+  "notes": "Partial layout screenshot. Tableau strips are transcribed with empty free cells and ace foundation slots.",
+  "duplicateExplanation": "The simplified card art repeats some labels; duplicates are retained as visible transcription.",
+  "visibleState": {
+    "tableaus": [
+      [
+        "QS",
+        "JS",
+        "9S",
+        "7C",
+        "KD",
+        "5D",
+        "6H"
+      ],
+      [
+        "5C",
+        "AH",
+        "2D",
+        "7D",
+        "KC",
+        "2C",
+        "4S"
+      ],
+      [
+        "8H",
+        "2S",
+        "10H",
+        "QC",
+        "AS"
+      ],
+      [
+        "8C",
+        "6D",
+        "9H",
+        "AS"
+      ],
+      [
+        "JS",
+        "3C",
+        "AD"
+      ],
+      [
+        "6S",
+        "9C",
+        "AH"
+      ],
+      [
+        "6C",
+        "10D",
+        "QH",
+        "9D",
+        "8D",
+        "5H"
+      ],
+      [
+        "JC",
+        "2C",
+        "10C",
+        "8S",
+        "7S",
+        "9S",
+        "6S"
+      ]
+    ],
+    "freeCells": [
+      null,
+      null,
+      null,
+      null
+    ],
+    "foundations": [
+      [
+        "AC"
+      ],
+      [
+        "AD"
+      ],
+      [
+        "AH"
+      ],
+      [
+        "AS"
+      ]
+    ]
+  }
+}

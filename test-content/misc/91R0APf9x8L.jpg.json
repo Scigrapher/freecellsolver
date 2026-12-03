@@ -1,0 +1,105 @@
+{
+  "$schema": "../game-state-sidecar.schema.v1.json",
+  "schemaVersion": "freecell-test-content-game-state/v1",
+  "orientation": {
+    "tableau": "top-to-bottom",
+    "freeCells": "left-to-right",
+    "foundations": "rank-ascending"
+  },
+  "image": "misc/91R0APf9x8L.jpg",
+  "imageWidth": 2560,
+  "imageHeight": 1600,
+  "completeness": "partial",
+  "representation": "visible-cards",
+  "tableauCounts": [
+    4,
+    8,
+    6,
+    6,
+    8,
+    6,
+    4,
+    6
+  ],
+  "notes": "Partial promotional screenshot. The visible tableau cards and two free-cell cards are recorded; the side foundation-strip assignment is not treated as a standard position.",
+  "visibleState": {
+    "tableaus": [
+      [
+        "QH",
+        "AC",
+        "5S",
+        "4H"
+      ],
+      [
+        "6C",
+        "7S",
+        "6D",
+        "10D",
+        "8H",
+        "4C",
+        "3H",
+        "2S"
+      ],
+      [
+        "JC",
+        "2H",
+        "3D",
+        "9S",
+        "8D",
+        "7C"
+      ],
+      [
+        "3S",
+        "QD",
+        "5C",
+        "7D",
+        "6H",
+        "7H"
+      ],
+      [
+        "5D",
+        "2D",
+        "2C",
+        "3C",
+        "KD",
+        "QC",
+        "JH",
+        "10C"
+      ],
+      [
+        "8C",
+        "KC",
+        "AS",
+        "KH",
+        "6S",
+        "KS"
+      ],
+      [
+        "4S",
+        "8S",
+        "9C",
+        "JS"
+      ],
+      [
+        "9D",
+        "10H",
+        "QS",
+        "JD",
+        "10S",
+        "9H"
+      ]
+    ],
+    "freeCells": [
+      "5H",
+      "4D",
+      null,
+      null
+    ],
+    "foundations": [
+      [],
+      [],
+      [],
+      []
+    ]
+  }
+}

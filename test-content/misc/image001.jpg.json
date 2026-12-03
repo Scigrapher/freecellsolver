@@ -1,0 +1,99 @@
+{
+  "$schema": "../game-state-sidecar.schema.v1.json",
+  "schemaVersion": "freecell-test-content-game-state/v1",
+  "orientation": {
+    "tableau": "top-to-bottom",
+    "freeCells": "left-to-right",
+    "foundations": "rank-ascending"
+  },
+  "image": "misc/image001.jpg",
+  "imageWidth": 512,
+  "imageHeight": 512,
+  "completeness": "partial",
+  "representation": "visible-cards",
+  "tableauCounts": [
+    5,
+    5,
+    5,
+    4,
+    4,
+    4,
+    3,
+    4
+  ],
+  "notes": "Partial promotional board with only five cards per visible tableau and four ace foundations.",
+  "visibleState": {
+    "tableaus": [
+      [
+        "6C",
+        "3D",
+        "JC",
+        "KC",
+        "9S"
+      ],
+      [
+        "8C",
+        "2C",
+        "JH",
+        "4D",
+        "2D"
+      ],
+      [
+        "6H",
+        "2H",
+        "10C",
+        "3C",
+        "5D"
+      ],
+      [
+        "KD",
+        "3H",
+        "5C",
+        "7H"
+      ],
+      [
+        "KH",
+        "6S",
+        "6D",
+        "5H"
+      ],
+      [
+        "3S",
+        "7D",
+        "8H",
+        "4S"
+      ],
+      [
+        "4H",
+        "9C",
+        "7S"
+      ],
+      [
+        "4C",
+        "QC",
+        "QD",
+        "9D"
+      ]
+    ],
+    "freeCells": [
+      null,
+      null,
+      null,
+      null
+    ],
+    "foundations": [
+      [
+        "AC"
+      ],
+      [
+        "AD"
+      ],
+      [
+        "AH"
+      ],
+      [
+        "AS"
+      ]
+    ]
+  }
+}

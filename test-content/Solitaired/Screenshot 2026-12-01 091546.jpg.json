@@ -1,0 +1,119 @@
+{
+  "$schema": "../game-state-sidecar.schema.v1.json",
+  "schemaVersion": "freecell-test-content-game-state/v1",
+  "orientation": {
+    "tableau": "top-to-bottom",
+    "freeCells": "left-to-right",
+    "foundations": "rank-ascending"
+  },
+  "image": "Solitaired/Screenshot 2026-12-01 091546.jpg",
+  "imageWidth": 3270,
+  "imageHeight": 2080,
+  "completeness": "complete",
+  "representation": "standard-game-state",
+  "tableauCounts": [
+    7,
+    7,
+    7,
+    7,
+    6,
+    6,
+    6,
+    6
+  ],
+  "notes": "Complete opening board; every card was visually checked against the screenshot.",
+  "gameState": {
+    "schemaVersion": "freecell-game-state/v1",
+    "orientation": {
+      "tableau": "top-to-bottom",
+      "freeCells": "left-to-right",
+      "foundations": "rank-ascending"
+    },
+    "metadata": {
+      "source": "Solitaired",
+      "title": "Opening board"
+    },
+    "tableaus": [
+      [
+        "8C",
+        "6S",
+        "4S",
+        "QH",
+        "8S",
+        "3C",
+        "3S"
+      ],
+      [
+        "5D",
+        "7S",
+        "5H",
+        "2S",
+        "9C",
+        "AS",
+        "9D"
+      ],
+      [
+        "AH",
+        "9S",
+        "3H",
+        "4H",
+        "6D",
+        "KC",
+        "2H"
+      ],
+      [
+        "10H",
+        "2D",
+        "6C",
+        "10D",
+        "9H",
+        "10C",
+        "7D"
+      ],
+      [
+        "KS",
+        "AD",
+        "QS",
+        "JS",
+        "10S",
+        "7C"
+      ],
+      [
+        "JD",
+        "6H",
+        "4D",
+        "KH",
+        "2C",
+        "3D"
+      ],
+      [
+        "4C",
+        "5S",
+        "QC",
+        "7H",
+        "8D",
+        "AC"
+      ],
+      [
+        "JC",
+        "JH",
+        "8H",
+        "KD",
+        "5C",
+        "QD"
+      ]
+    ],
+    "freeCells": [
+      null,
+      null,
+      null,
+      null
+    ],
+    "foundations": [
+      [],
+      [],
+      [],
+      []
+    ]
+  }
+}

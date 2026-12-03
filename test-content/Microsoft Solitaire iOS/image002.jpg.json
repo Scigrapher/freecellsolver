@@ -1,0 +1,120 @@
+{
+  "$schema": "../game-state-sidecar.schema.v1.json",
+  "schemaVersion": "freecell-test-content-game-state/v1",
+  "orientation": {
+    "tableau": "top-to-bottom",
+    "freeCells": "left-to-right",
+    "foundations": "rank-ascending"
+  },
+  "image": "Microsoft Solitaire iOS/image002.jpg",
+  "imageWidth": 2622,
+  "imageHeight": 1206,
+  "completeness": "complete",
+  "representation": "standard-game-state",
+  "tableauCounts": [
+    7,
+    7,
+    7,
+    7,
+    6,
+    6,
+    6,
+    6
+  ],
+  "notes": "Complete opening layout for Microsoft iOS deal 8446073, derived from the known seed and visually matched to the screenshot.",
+  "gameState": {
+    "schemaVersion": "freecell-game-state/v1",
+    "orientation": {
+      "tableau": "top-to-bottom",
+      "freeCells": "left-to-right",
+      "foundations": "rank-ascending"
+    },
+    "metadata": {
+      "dealNumber": 8446073,
+      "source": "Microsoft Solitaire iOS",
+      "title": "Microsoft deal 8446073 opening"
+    },
+    "tableaus": [
+      [
+        "5S",
+        "2H",
+        "KS",
+        "JC",
+        "JH",
+        "6D",
+        "10H"
+      ],
+      [
+        "8S",
+        "4D",
+        "4H",
+        "KH",
+        "4C",
+        "5H",
+        "JS"
+      ],
+      [
+        "JD",
+        "QC",
+        "6C",
+        "10S",
+        "KD",
+        "QH",
+        "3C"
+      ],
+      [
+        "3D",
+        "6S",
+        "10C",
+        "9H",
+        "QD",
+        "7C",
+        "3S"
+      ],
+      [
+        "AH",
+        "QS",
+        "4S",
+        "8H",
+        "AC",
+        "2C"
+      ],
+      [
+        "AS",
+        "2S",
+        "5D",
+        "9C",
+        "10D",
+        "7D"
+      ],
+      [
+        "7H",
+        "8D",
+        "3H",
+        "8C",
+        "KC",
+        "9S"
+      ],
+      [
+        "9D",
+        "6H",
+        "AD",
+        "2D",
+        "7S",
+        "5C"
+      ]
+    ],
+    "freeCells": [
+      null,
+      null,
+      null,
+      null
+    ],
+    "foundations": [
+      [],
+      [],
+      [],
+      []
+    ]
+  }
+}

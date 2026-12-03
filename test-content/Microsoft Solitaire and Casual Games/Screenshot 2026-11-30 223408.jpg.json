@@ -1,0 +1,119 @@
+{
+  "$schema": "../game-state-sidecar.schema.v1.json",
+  "schemaVersion": "freecell-test-content-game-state/v1",
+  "orientation": {
+    "tableau": "top-to-bottom",
+    "freeCells": "left-to-right",
+    "foundations": "rank-ascending"
+  },
+  "image": "Microsoft Solitaire and Casual Games/Screenshot 2026-11-30 223408.jpg",
+  "imageWidth": 2880,
+  "imageHeight": 1824,
+  "completeness": "complete",
+  "representation": "standard-game-state",
+  "tableauCounts": [
+    7,
+    8,
+    7,
+    7,
+    0,
+    6,
+    8,
+    4
+  ],
+  "notes": "Complete in-progress board transcribed from the screenshot: clubs and hearts are started, 4S and QS are in free cells.",
+  "gameState": {
+    "schemaVersion": "freecell-game-state/v1",
+    "orientation": {
+      "tableau": "top-to-bottom",
+      "freeCells": "left-to-right",
+      "foundations": "rank-ascending"
+    },
+    "metadata": {
+      "dealNumber": 4885659,
+      "source": "Microsoft Solitaire Collection",
+      "title": "In-progress Microsoft deal 4885659"
+    },
+    "tableaus": [
+      [
+        "5S",
+        "2H",
+        "KS",
+        "JC",
+        "JH",
+        "6D",
+        "5C"
+      ],
+      [
+        "8S",
+        "4D",
+        "4H",
+        "KH",
+        "4C",
+        "5H",
+        "JS",
+        "10H"
+      ],
+      [
+        "JD",
+        "QC",
+        "6C",
+        "10S",
+        "KD",
+        "QH",
+        "3C"
+      ],
+      [
+        "3D",
+        "6S",
+        "10C",
+        "9H",
+        "QD",
+        "7C",
+        "3S"
+      ],
+      [],
+      [
+        "AS",
+        "2S",
+        "5D",
+        "9C",
+        "10D",
+        "7D"
+      ],
+      [
+        "7H",
+        "8D",
+        "3H",
+        "8C",
+        "KC",
+        "9S",
+        "8H",
+        "7S"
+      ],
+      [
+        "9D",
+        "6H",
+        "AD",
+        "2D"
+      ]
+    ],
+    "freeCells": [
+      "4S",
+      "QS",
+      null,
+      null
+    ],
+    "foundations": [
+      [
+        "AC",
+        "2C"
+      ],
+      [],
+      [
+        "AH"
+      ],
+      []
+    ]
+  }
+}

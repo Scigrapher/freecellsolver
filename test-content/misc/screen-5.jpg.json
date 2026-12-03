@@ -1,0 +1,116 @@
+{
+  "$schema": "../game-state-sidecar.schema.v1.json",
+  "schemaVersion": "freecell-test-content-game-state/v1",
+  "orientation": {
+    "tableau": "top-to-bottom",
+    "freeCells": "left-to-right",
+    "foundations": "rank-ascending"
+  },
+  "image": "misc/screen-5.jpg",
+  "imageWidth": 2732,
+  "imageHeight": 2048,
+  "completeness": "partial",
+  "representation": "visible-cards",
+  "tableauCounts": [
+    7,
+    7,
+    6,
+    6,
+    6,
+    6,
+    6,
+    6
+  ],
+  "notes": "Partial opening-style screenshot with four empty free cells and four foundation placeholders; visible tableau strips are transcribed.",
+  "duplicateExplanation": "Small custom card pips repeat tokens in the visible transcription; duplicates are retained.",
+  "visibleState": {
+    "tableaus": [
+      [
+        "6C",
+        "8H",
+        "3H",
+        "KD",
+        "6S",
+        "4H",
+        "10D"
+      ],
+      [
+        "JS",
+        "3C",
+        "6D",
+        "10H",
+        "5D",
+        "4C",
+        "2H"
+      ],
+      [
+        "5H",
+        "8C",
+        "7H",
+        "9C",
+        "QH",
+        "KH"
+      ],
+      [
+        "4D",
+        "9S",
+        "QD",
+        "JC",
+        "2D",
+        "8D"
+      ],
+      [
+        "4S",
+        "3D",
+        "10C",
+        "5S",
+        "9S",
+        "10S"
+      ],
+      [
+        "AD",
+        "7C",
+        "5C",
+        "KH",
+        "2C",
+        "6H"
+      ],
+      [
+        "JH",
+        "6C",
+        "10H",
+        "AS",
+        "7D",
+        "9H"
+      ],
+      [
+        "9S",
+        "KC",
+        "2S",
+        "QS",
+        "8C",
+        "8D"
+      ]
+    ],
+    "freeCells": [
+      null,
+      null,
+      null,
+      null
+    ],
+    "foundations": [
+      [
+        "AC"
+      ],
+      [
+        "AD"
+      ],
+      [
+        "AH"
+      ],
+      [
+        "AS"
+      ]
+    ]
+  }
+}

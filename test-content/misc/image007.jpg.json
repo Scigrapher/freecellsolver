@@ -1,0 +1,117 @@
+{
+  "$schema": "../game-state-sidecar.schema.v1.json",
+  "schemaVersion": "freecell-test-content-game-state/v1",
+  "orientation": {
+    "tableau": "top-to-bottom",
+    "freeCells": "left-to-right",
+    "foundations": "rank-ascending"
+  },
+  "image": "misc/image007.jpg",
+  "imageWidth": 1260,
+  "imageHeight": 732,
+  "completeness": "partial",
+  "representation": "visible-cards",
+  "tableauCounts": [
+    7,
+    7,
+    7,
+    7,
+    6,
+    5,
+    6,
+    6
+  ],
+  "notes": "Partial tutorial-style screenshot with visible tableau strips and four blank foundation/back slots.",
+  "duplicateExplanation": "The tutorial layout repeats face-card imagery and uses small custom pips; duplicate-looking tokens are retained.",
+  "visibleState": {
+    "tableaus": [
+      [
+        "AD",
+        "5D",
+        "JH",
+        "10C",
+        "10D",
+        "QS",
+        "JS"
+      ],
+      [
+        "AC",
+        "QH",
+        "10S",
+        "6D",
+        "4D",
+        "KD",
+        "8D"
+      ],
+      [
+        "AH",
+        "3S",
+        "4H",
+        "5S",
+        "7C",
+        "7H",
+        "9C"
+      ],
+      [
+        "AS",
+        "3C",
+        "6C",
+        "QD",
+        "4S",
+        "9H",
+        "9S"
+      ],
+      [
+        "2D",
+        "JH",
+        "JS",
+        "4H",
+        "8H",
+        "5C"
+      ],
+      [
+        "2S",
+        "QH",
+        "KH",
+        "KC",
+        "8S"
+      ],
+      [
+        "2H",
+        "6S",
+        "7S",
+        "6H",
+        "3H",
+        "5H"
+      ],
+      [
+        "2C",
+        "10H",
+        "8C",
+        "9D",
+        "7D",
+        "3D"
+      ]
+    ],
+    "freeCells": [
+      null,
+      null,
+      null,
+      null
+    ],
+    "foundations": [
+      [
+        "AC"
+      ],
+      [
+        "AD"
+      ],
+      [
+        "AH"
+      ],
+      [
+        "AS"
+      ]
+    ]
+  }
+}

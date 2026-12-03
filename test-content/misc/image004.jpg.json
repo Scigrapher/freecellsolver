@@ -1,0 +1,107 @@
+{
+  "$schema": "../game-state-sidecar.schema.v1.json",
+  "schemaVersion": "freecell-test-content-game-state/v1",
+  "orientation": {
+    "tableau": "top-to-bottom",
+    "freeCells": "left-to-right",
+    "foundations": "rank-ascending"
+  },
+  "image": "misc/image004.jpg",
+  "imageWidth": 1920,
+  "imageHeight": 1080,
+  "completeness": "partial",
+  "representation": "visible-cards",
+  "tableauCounts": [
+    3,
+    5,
+    5,
+    6,
+    5,
+    6,
+    5,
+    6
+  ],
+  "notes": "Partial screenshot. Top-row cards are treated as free cells then foundations according to the visible layout; exposed tableau labels are recorded.",
+  "duplicateExplanation": "The custom face art repeats tokens in the screenshot transcription; duplicates are retained as visible evidence.",
+  "visibleState": {
+    "tableaus": [
+      [
+        "KH",
+        "QH",
+        "JH"
+      ],
+      [
+        "6D",
+        "QH",
+        "8C",
+        "7H",
+        "6C"
+      ],
+      [
+        "8D",
+        "3H",
+        "10H",
+        "JH",
+        "10D"
+      ],
+      [
+        "9C",
+        "3H",
+        "10H",
+        "JD",
+        "10D",
+        "9H"
+      ],
+      [
+        "8H",
+        "7C",
+        "6H",
+        "5C",
+        "4H"
+      ],
+      [
+        "KD",
+        "QD",
+        "JC",
+        "10C",
+        "9D",
+        "8C"
+      ],
+      [
+        "KS",
+        "QS",
+        "10D",
+        "8S",
+        "5S"
+      ],
+      [
+        "JC",
+        "4C",
+        "9S",
+        "10S",
+        "9H",
+        "6H"
+      ]
+    ],
+    "freeCells": [
+      "KC",
+      "7D",
+      "5H",
+      null
+    ],
+    "foundations": [
+      [
+        "3C"
+      ],
+      [
+        "5D"
+      ],
+      [
+        "2H"
+      ],
+      [
+        "8S"
+      ]
+    ]
+  }
+}

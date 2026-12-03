@@ -1,0 +1,102 @@
+{
+  "$schema": "../game-state-sidecar.schema.v1.json",
+  "schemaVersion": "freecell-test-content-game-state/v1",
+  "orientation": {
+    "tableau": "top-to-bottom",
+    "freeCells": "left-to-right",
+    "foundations": "rank-ascending"
+  },
+  "image": "misc/image002.jpg",
+  "imageWidth": 2560,
+  "imageHeight": 1600,
+  "completeness": "partial",
+  "representation": "visible-cards",
+  "tableauCounts": [
+    6,
+    6,
+    7,
+    5,
+    4,
+    2,
+    6,
+    8
+  ],
+  "notes": "Partial screenshot with overlapping cards and non-standard spacer slots. Visible exposed labels are recorded exactly where legible.",
+  "duplicateExplanation": "Several custom-face cards are repeated in the visible transcription because their small suit glyphs cannot be distinguished reliably.",
+  "visibleState": {
+    "tableaus": [
+      [
+        "8C",
+        "10D",
+        "3S",
+        "8D",
+        "4D",
+        "QS"
+      ],
+      [
+        "7S",
+        "10H",
+        "5H",
+        "7H",
+        "2H",
+        "QC"
+      ],
+      [
+        "2C",
+        "5D",
+        "QD",
+        "5C",
+        "JH",
+        "6D",
+        "3H"
+      ],
+      [
+        "KD",
+        "KC",
+        "5S",
+        "4H",
+        "3C"
+      ],
+      [
+        "9H",
+        "7C",
+        "9C",
+        "8H"
+      ],
+      [
+        "9S",
+        "KH"
+      ],
+      [
+        "6H",
+        "8S",
+        "JS",
+        "6C",
+        "QH",
+        "JC"
+      ],
+      [
+        "6S",
+        "4S",
+        "KS",
+        "4C",
+        "10C",
+        "JD",
+        "10S",
+        "9D"
+      ]
+    ],
+    "freeCells": [
+      "7D",
+      null,
+      null,
+      null
+    ],
+    "foundations": [
+      ["AC"],
+      ["AD", "2D", "3D"],
+      ["AH"],
+      ["AS", "2S"]
+    ]
+  }
+}

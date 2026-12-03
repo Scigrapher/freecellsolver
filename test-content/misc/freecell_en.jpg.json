@@ -1,0 +1,110 @@
+{
+  "$schema": "../game-state-sidecar.schema.v1.json",
+  "schemaVersion": "freecell-test-content-game-state/v1",
+  "orientation": {
+    "tableau": "top-to-bottom",
+    "freeCells": "left-to-right",
+    "foundations": "rank-ascending"
+  },
+  "image": "misc/freecell_en.jpg",
+  "imageWidth": 1440,
+  "imageHeight": 810,
+  "completeness": "partial",
+  "representation": "visible-cards",
+  "tableauCounts": [
+    7,
+    7,
+    7,
+    7,
+    6,
+    6,
+    6,
+    6
+  ],
+  "notes": "Instructional diagram. Region labels identify Free Cells, Foundation, and Tableau; only visible tableau card labels are represented.",
+  "duplicateExplanation": "The diagram uses an apparent 0 glyph for some 10 ranks and repeats one ambiguous token; normalized visible tokens are retained.",
+  "visibleState": {
+    "tableaus": [
+      [
+        "6D",
+        "10C",
+        "JH",
+        "JC",
+        "3D",
+        "9H",
+        "AH"
+      ],
+      [
+        "10D",
+        "3S",
+        "2S",
+        "6C",
+        "3H",
+        "AS",
+        "4H"
+      ],
+      [
+        "8C",
+        "9D",
+        "10H",
+        "7H",
+        "AD",
+        "9C",
+        "4D"
+      ],
+      [
+        "2C",
+        "10S",
+        "2D",
+        "3C",
+        "KC",
+        "JS",
+        "2H"
+      ],
+      [
+        "10S",
+        "7S",
+        "AC",
+        "KH",
+        "6S",
+        "QC"
+      ],
+      [
+        "KD",
+        "8D",
+        "5H",
+        "8H",
+        "7D",
+        "9S"
+      ],
+      [
+        "8S",
+        "KS",
+        "7C",
+        "10H",
+        "10D",
+        "4C"
+      ],
+      [
+        "5S",
+        "4S",
+        "5D",
+        "6H",
+        "5C",
+        "JD"
+      ]
+    ],
+    "freeCells": [
+      null,
+      null,
+      null,
+      null
+    ],
+    "foundations": [
+      [],
+      [],
+      [],
+      []
+    ]
+  }
+}

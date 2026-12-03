@@ -1,0 +1,119 @@
+{
+  "$schema": "../game-state-sidecar.schema.v1.json",
+  "schemaVersion": "freecell-test-content-game-state/v1",
+  "orientation": {
+    "tableau": "top-to-bottom",
+    "freeCells": "left-to-right",
+    "foundations": "rank-ascending"
+  },
+  "image": "Linux freecell-solitaire/image001.jpg",
+  "imageWidth": 1280,
+  "imageHeight": 800,
+  "completeness": "complete",
+  "representation": "standard-game-state",
+  "tableauCounts": [
+    7,
+    7,
+    7,
+    7,
+    6,
+    6,
+    6,
+    6
+  ],
+  "notes": "Complete opening board transcribed from the screenshot and checked for 52 distinct cards.",
+  "gameState": {
+    "schemaVersion": "freecell-game-state/v1",
+    "orientation": {
+      "tableau": "top-to-bottom",
+      "freeCells": "left-to-right",
+      "foundations": "rank-ascending"
+    },
+    "metadata": {
+      "source": "Linux freecell-solitaire",
+      "title": "Opening board"
+    },
+    "tableaus": [
+      [
+        "7C",
+        "4D",
+        "10C",
+        "10H",
+        "3H",
+        "9H",
+        "4S"
+      ],
+      [
+        "8S",
+        "JS",
+        "QH",
+        "3S",
+        "5C",
+        "7H",
+        "5S"
+      ],
+      [
+        "9S",
+        "AS",
+        "8H",
+        "KS",
+        "AD",
+        "10D",
+        "QC"
+      ],
+      [
+        "AH",
+        "9D",
+        "6C",
+        "JH",
+        "JC",
+        "QD",
+        "7S"
+      ],
+      [
+        "6H",
+        "2C",
+        "JD",
+        "KC",
+        "4H",
+        "3C"
+      ],
+      [
+        "10S",
+        "5D",
+        "QS",
+        "5H",
+        "2H",
+        "2D"
+      ],
+      [
+        "4C",
+        "7D",
+        "6S",
+        "2S",
+        "8C",
+        "9C"
+      ],
+      [
+        "AC",
+        "KD",
+        "8D",
+        "3D",
+        "6D",
+        "KH"
+      ]
+    ],
+    "freeCells": [
+      null,
+      null,
+      null,
+      null
+    ],
+    "foundations": [
+      [],
+      [],
+      [],
+      []
+    ]
+  }
+}

@@ -1,0 +1,130 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://freecell.local/schemas/test-content-game-state-sidecar.v1.json",
+  "title": "FreeCell test-content image sidecar v1",
+  "description": "One JSON sidecar stored beside each test-content image as <image filename>.json.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "orientation",
+    "image",
+    "imageWidth",
+    "imageHeight",
+    "completeness",
+    "representation",
+    "tableauCounts",
+    "notes"
+  ],
+  "properties": {
+    "$schema": { "type": "string" },
+    "schemaVersion": { "const": "freecell-test-content-game-state/v1" },
+    "orientation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tableau", "freeCells", "foundations"],
+      "properties": {
+        "tableau": { "const": "top-to-bottom" },
+        "freeCells": { "const": "left-to-right" },
+        "foundations": { "const": "rank-ascending" }
+      }
+    },
+    "image": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Source image path relative to test-content/."
+    },
+    "imageWidth": { "type": "integer", "minimum": 1 },
+    "imageHeight": { "type": "integer", "minimum": 1 },
+    "completeness": {
+      "enum": ["complete", "partial", "not-a-position"]
+    },
+    "representation": {
+      "enum": ["standard-game-state", "visible-cards", "annotation-only"]
+    },
+    "tableauCounts": {
+      "type": "array",
+      "minItems": 8,
+      "maxItems": 8,
+      "items": { "type": "integer", "minimum": 0 }
+    },
+    "notes": { "type": "string", "minLength": 1 },
+    "duplicateExplanation": { "type": "string", "minLength": 1 },
+    "gameState": {
+      "oneOf": [
+        { "type": "null" },
+        { "$ref": "../public/schemas/game-state.schema.v1.json" }
+      ]
+    },
+    "visibleState": {
+      "oneOf": [
+        { "type": "null" },
+        { "$ref": "#/$defs/visibleState" }
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": { "representation": { "const": "standard-game-state" } }
+      },
+      "then": {
+        "required": ["gameState"],
+        "properties": {
+          "gameState": { "$ref": "../public/schemas/game-state.schema.v1.json" },
+          "completeness": { "const": "complete" }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": { "representation": { "const": "visible-cards" } }
+      },
+      "then": {
+        "required": ["visibleState"],
+        "properties": {
+          "visibleState": { "$ref": "#/$defs/visibleState" }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "card": {
+      "type": "string",
+      "pattern": "^(10|[A2-9JQK])[CDHS]$"
+    },
+    "visibleState": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tableaus", "freeCells", "foundations"],
+      "properties": {
+        "tableaus": {
+          "type": "array",
+          "minItems": 8,
+          "maxItems": 8,
+          "items": {
+            "type": "array",
+            "items": { "$ref": "#/$defs/card" }
+          }
+        },
+        "freeCells": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "items": {
+            "oneOf": [{ "$ref": "#/$defs/card" }, { "type": "null" }]
+          }
+        },
+        "foundations": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "items": {
+            "type": "array",
+            "items": { "$ref": "#/$defs/card" }
+          }
+        }
+      }
+    }
+  }
+}

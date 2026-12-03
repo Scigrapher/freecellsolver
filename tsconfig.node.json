@@ -14,6 +14,8 @@
   "include": [
     "vite.config.ts",
     "scripts/**/*.ts",
+    "src/game-state/json.ts",
+    "src/game-state/test-content-fixtures.ts",
     "src/recognition/card-model-geometry.ts",
     "src/recognition/card-model-features.ts",
     "src/recognition/card-model-scoring.ts",

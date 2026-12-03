@@ -1,0 +1,74 @@
+{
+  "$schema": "../game-state-sidecar.schema.v1.json",
+  "schemaVersion": "freecell-test-content-game-state/v1",
+  "orientation": {
+    "tableau": "top-to-bottom",
+    "freeCells": "left-to-right",
+    "foundations": "rank-ascending"
+  },
+  "image": "Solitaired/Screenshot 2026-12-02 191938.jpg",
+  "imageWidth": 1832,
+  "imageHeight": 1404,
+  "completeness": "partial",
+  "representation": "visible-cards",
+  "tableauCounts": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+  ],
+  "notes": "Partial themed screenshot. Only each pile's exposed/top card and the visible free-cell/foundation tops are recorded because the high-density custom card art obscures the lower pile labels.",
+  "duplicateExplanation": "Visible top-row foundation ranks use custom artwork; duplicate-looking exposed pile tops are retained conservatively.",
+  "visibleState": {
+    "tableaus": [
+      [
+        "8S"
+      ],
+      [
+        "10S"
+      ],
+      [
+        "4C"
+      ],
+      [
+        "4H"
+      ],
+      [
+        "10C"
+      ],
+      [
+        "QC"
+      ],
+      [
+        "4C"
+      ],
+      [
+        "4S"
+      ]
+    ],
+    "freeCells": [
+      "6S",
+      null,
+      null,
+      null
+    ],
+    "foundations": [
+      [
+        "AC"
+      ],
+      [
+        "3D"
+      ],
+      [
+        "3H"
+      ],
+      [
+        "JS"
+      ]
+    ]
+  }
+}

@@ -1,0 +1,109 @@
+{
+  "$schema": "../game-state-sidecar.schema.v1.json",
+  "schemaVersion": "freecell-test-content-game-state/v1",
+  "orientation": {
+    "tableau": "top-to-bottom",
+    "freeCells": "left-to-right",
+    "foundations": "rank-ascending"
+  },
+  "image": "Solitaired/Screenshot 2026-12-02 191105.jpg",
+  "imageWidth": 3182,
+  "imageHeight": 1808,
+  "completeness": "partial",
+  "representation": "visible-cards",
+  "tableauCounts": [
+    8,
+    11,
+    4,
+    7,
+    5,
+    4,
+    0,
+    5
+  ],
+  "notes": "Partial themed screenshot. All exposed face labels in the eight piles and top row are recorded; repeated tokens are preserved because the custom card art makes some small suit glyphs ambiguous.",
+  "duplicateExplanation": "Repeated low-resolution suit glyphs occur in the themed deck; duplicates are retained as visible transcription rather than guessed away.",
+  "visibleState": {
+    "tableaus": [
+      [
+        "KS",
+        "6H",
+        "10C",
+        "10D",
+        "7H",
+        "6C",
+        "5H",
+        "4C"
+      ],
+      [
+        "8S",
+        "3C",
+        "5C",
+        "9H",
+        "8H",
+        "JS",
+        "7S",
+        "6D",
+        "5C",
+        "4D",
+        "3C"
+      ],
+      [
+        "KD",
+        "QS",
+        "JD",
+        "10C"
+      ],
+      [
+        "4C",
+        "2C",
+        "QH",
+        "QC",
+        "5D",
+        "QD",
+        "3D"
+      ],
+      [
+        "9D",
+        "9C",
+        "2D",
+        "7D",
+        "4H"
+      ],
+      [
+        "10H",
+        "9S",
+        "8D",
+        "7C"
+      ],
+      [],
+      [
+        "2C",
+        "JC",
+        "KH",
+        "KC",
+        "8S"
+      ]
+    ],
+    "freeCells": [
+      "JH",
+      "6C",
+      null,
+      null
+    ],
+    "foundations": [
+      [
+        "AC"
+      ],
+      [
+        "AD"
+      ],
+      [
+        "3H"
+      ],
+      [
+        "AS"
+      ]
+    ]
+  }
+}

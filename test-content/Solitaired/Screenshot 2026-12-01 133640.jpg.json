@@ -1,0 +1,120 @@
+{
+  "$schema": "../game-state-sidecar.schema.v1.json",
+  "schemaVersion": "freecell-test-content-game-state/v1",
+  "orientation": {
+    "tableau": "top-to-bottom",
+    "freeCells": "left-to-right",
+    "foundations": "rank-ascending"
+  },
+  "image": "Solitaired/Screenshot 2026-12-01 133640.jpg",
+  "imageWidth": 1776,
+  "imageHeight": 1496,
+  "completeness": "complete",
+  "representation": "standard-game-state",
+  "tableauCounts": [
+    7,
+    5,
+    7,
+    7,
+    6,
+    8,
+    4,
+    5
+  ],
+  "notes": "Complete in-progress position; the two screenshots show the same cards in alternate responsive layouts.",
+  "gameState": {
+    "schemaVersion": "freecell-game-state/v1",
+    "orientation": {
+      "tableau": "top-to-bottom",
+      "freeCells": "left-to-right",
+      "foundations": "rank-ascending"
+    },
+    "metadata": {
+      "source": "Solitaired",
+      "title": "In-progress custom deal"
+    },
+    "tableaus": [
+      [
+        "4D",
+        "KD",
+        "7C",
+        "QS",
+        "5H",
+        "QC",
+        "KC"
+      ],
+      [
+        "2H",
+        "2D",
+        "5S",
+        "6D",
+        "10C"
+      ],
+      [
+        "QD",
+        "AS",
+        "4H",
+        "10S",
+        "5C",
+        "8S",
+        "7H"
+      ],
+      [
+        "JC",
+        "9H",
+        "8D",
+        "JS",
+        "7S",
+        "4S",
+        "3D"
+      ],
+      [
+        "10D",
+        "2S",
+        "JH",
+        "9C",
+        "2C",
+        "5D"
+      ],
+      [
+        "QH",
+        "AH",
+        "4C",
+        "9S",
+        "6H",
+        "9D",
+        "8C",
+        "7D"
+      ],
+      [
+        "10H",
+        "JD",
+        "3S",
+        "3C"
+      ],
+      [
+        "6S",
+        "KS",
+        "6C",
+        "KH",
+        "3H"
+      ]
+    ],
+    "freeCells": [
+      "8H",
+      null,
+      null,
+      null
+    ],
+    "foundations": [
+      [
+        "AC"
+      ],
+      [
+        "AD"
+      ],
+      [],
+      []
+    ]
+  }
+}
