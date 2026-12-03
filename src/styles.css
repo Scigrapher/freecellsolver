@@ -403,8 +403,25 @@ h1 span {
 }
 
 .board {
-  --card-width: clamp(60px, 6.6vw, 102px);
+  --card-gap: clamp(8px, 1.1vw, 16px);
+  --top-row-gap: 24px;
+  --card-width-min: 48px;
+  --card-width-max: 102px;
+  /*
+   * Fit the same card width into both the eight tableau columns and the two
+   * four-card top zones. Using board-relative container units keeps every
+   * card equal even when the solver panel leaves less room for the board.
+   */
+  --card-width: clamp(
+    var(--card-width-min),
+    calc(
+      (100cqw - var(--top-row-gap) - var(--card-gap) * 6) /
+        8
+    ),
+    var(--card-width-max)
+  );
   --card-height: calc(var(--card-width) * 1.4);
+  container-type: inline-size;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -425,7 +442,7 @@ h1 span {
 .top-row {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 24px;
+  gap: var(--top-row-gap);
 }
 
 .top-zone {
@@ -445,7 +462,7 @@ h1 span {
 .top-slot-grid {
   display: grid;
   grid-template-columns: repeat(4, var(--card-width));
-  gap: clamp(8px, 1.1vw, 16px);
+  gap: var(--card-gap);
 }
 
 .foundation-zone .top-slot-grid {
@@ -490,15 +507,19 @@ h1 span {
 }
 
 .foundation-slot.is-complete {
-  border-color: rgba(217, 173, 97, 0.48);
   box-shadow:
+    inset 0 0 0 1px rgba(217, 173, 97, 0.48),
     inset 0 0 18px rgba(217, 173, 97, 0.12),
     0 0 0 1px rgba(217, 173, 97, 0.1);
 }
 
 .foundation-slot {
+  border: 0;
   height: calc(var(--card-height) + 38px);
   aspect-ratio: auto;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.16),
+    inset 0 2px 8px rgba(0, 0, 0, 0.12);
 }
 
 .foundation-stack {
@@ -594,14 +615,15 @@ h1 span {
 
 .tableau-grid {
   display: grid;
-  grid-template-columns: repeat(8, minmax(0, 1fr));
-  gap: clamp(8px, 1.1vw, 16px);
+  grid-template-columns: repeat(8, var(--card-width));
+  justify-content: space-between;
+  gap: var(--card-gap);
   min-height: 420px;
 }
 
 .tableau-column {
   position: relative;
-  width: 100%;
+  width: var(--card-width);
   min-height: 420px;
   border-radius: calc(var(--card-width) * 0.1);
 }
@@ -2471,16 +2493,13 @@ fieldset.settings-field {
   }
 
   .board {
-    --card-width: clamp(54px, 6.7vw, 86px);
+    --card-gap: 9px;
+    --top-row-gap: 16px;
+    --card-width-max: 86px;
   }
 
   .top-row {
-    gap: 16px;
-  }
-
-  .top-slot-grid,
-  .tableau-grid {
-    gap: 9px;
+    gap: var(--top-row-gap);
   }
 
   .column-editor {
@@ -2508,7 +2527,7 @@ fieldset.settings-field {
   }
 
   .board {
-    --card-width: clamp(55px, 8.5vw, 92px);
+    --card-width-max: 92px;
     min-height: 470px;
   }
 
@@ -2580,7 +2599,9 @@ fieldset.settings-field {
   }
 
   .board {
-    --card-width: 58px;
+    --card-gap: 8px;
+    --top-row-gap: 0px;
+    --card-width-max: 58px;
     min-width: 580px;
     min-height: 400px;
     gap: 18px;
@@ -2594,11 +2615,6 @@ fieldset.settings-field {
 
   .foundation-zone .top-slot-grid {
     justify-content: start;
-  }
-
-  .top-slot-grid,
-  .tableau-grid {
-    gap: 8px;
   }
 
   .tableau-grid,

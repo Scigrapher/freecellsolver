@@ -2402,12 +2402,36 @@ export class FreeCellApp {
     if (cardCount <= 1) {
       return 0;
     }
-    const compact = window.innerWidth < 760;
-    const cardWidth = compact ? 58 : Math.min(102, Math.max(60, window.innerWidth * 0.066));
+    const compact = window.matchMedia("(max-width: 720px)").matches;
+    const cardWidth = this.measuredCardWidth();
     const cardHeight = cardWidth * 1.4;
-    const columnHeight = compact ? 300 : 420;
+    const columnHeight = compact
+      ? 300
+      : window.matchMedia("(max-width: 960px)").matches
+        ? 380
+        : 420;
     const fittedStep = (columnHeight - cardHeight - 8) / Math.max(1, cardCount - 1);
     return Math.max(compact ? 5 : 6, Math.min(compact ? 24 : 31, fittedStep));
+  }
+
+  private measuredCardWidth(): number {
+    const renderedCard = this.board.querySelector<HTMLElement>(".playing-card");
+    if (renderedCard) {
+      const width = renderedCard.getBoundingClientRect().width;
+      if (width > 0) {
+        return width;
+      }
+    }
+
+    const probe = document.createElement("div");
+    probe.className = "card-slot";
+    probe.style.position = "absolute";
+    probe.style.visibility = "hidden";
+    probe.style.pointerEvents = "none";
+    this.board.append(probe);
+    const width = probe.getBoundingClientRect().width;
+    probe.remove();
+    return width > 0 ? width : 60;
   }
 
   private runLength(column: readonly Card[]): number {
