@@ -148,7 +148,7 @@ export function measureGeometry(
   const pitch = (columns[7].left - columns[0].left) / 7;
   const cardWidth = Math.max(8, Math.round(pitch * 0.702));
   const cardHeight = Math.round(cardWidth * 1.4);
-  const tableauTop = detectTableauTop(
+  const detectedTableauTop = detectTableauTop(
     data,
     width,
     height,
@@ -156,7 +156,8 @@ export function measureGeometry(
     columns,
     Math.max(Math.round(height * 0.26), toolbarBottom + 2),
   );
-  const topRowTop = detectTopRowTop(
+  const tableauTop = detectedTableauTop ?? Math.round(height * 0.31);
+  const detectedTopRow = detectTopRowTop(
     data,
     width,
     height,
@@ -166,6 +167,9 @@ export function measureGeometry(
     tableauTop,
     cardHeight,
   );
+  const topRowTop =
+    detectedTopRow ??
+    tableauTop - cardHeight - Math.round(width * 0.015);
   return {
     felt,
     threshold,
@@ -384,7 +388,7 @@ function detectTableauTop(
   felt: readonly number[],
   columns: readonly Column[],
   from: number,
-): number {
+): number | null {
   for (let y = from; y < height * 0.6; y += 1) {
     let active = 0;
     for (const column of columns) {
@@ -405,7 +409,7 @@ function detectTableauTop(
       return y;
     }
   }
-  return Math.round(height * 0.31);
+  return null;
 }
 
 function detectTopRowTop(
@@ -417,7 +421,7 @@ function detectTopRowTop(
   toolbarBottom: number,
   tableauTop: number,
   cardHeight: number,
-): number {
+): number | null {
   const limit = Math.min(
     tableauTop - Math.round(cardHeight * 0.2),
     Math.round(height * 0.35),
@@ -443,7 +447,7 @@ function detectTopRowTop(
   if (tops.length > 0) {
     return median(tops);
   }
-  return tableauTop - cardHeight - Math.round(width * 0.015);
+  return null;
 }
 
 function median(values: number[]): number {
@@ -719,6 +723,37 @@ export function selectTemplate(input: TemplateRecognizerInput): {
     input.height,
     provisional.felt,
   );
+  // Template anchors are width ratios, but window chrome can shift the board a
+  // few pixels vertically at other window sizes. Refine against the image when
+  // the detector finds clear evidence.
+  geometry.toolbarBottom = provisional.toolbarBottom;
+  const detectedTableauTop = detectTableauTop(
+    input.data,
+    input.width,
+    input.height,
+    provisional.felt,
+    geometry.columns,
+    Math.max(
+      Math.round(input.height * 0.26),
+      provisional.toolbarBottom + 2,
+    ),
+  );
+  if (detectedTableauTop !== null) {
+    geometry.tableauTop = detectedTableauTop;
+  }
+  const detectedTopRow = detectTopRowTop(
+    input.data,
+    input.width,
+    input.height,
+    provisional.felt,
+    geometry.columns,
+    provisional.toolbarBottom,
+    geometry.tableauTop,
+    geometry.cardHeight,
+  );
+  if (detectedTopRow !== null) {
+    geometry.topRowTop = detectedTopRow;
+  }
   return { template: selected.template, score: selected.score, geometry };
 }
 
@@ -758,41 +793,66 @@ export function extractPositionSpecs(
       });
     }
   }
-  const topRowOccupied = (slot: number) => {
+  // Free-cell and foundation cards can sit at slightly different heights, so
+  // locate each top-row slot's own card edge instead of using one y for all.
+  const expectedTop = geometry.topRowTop;
+  const windowStart = Math.max(
+    0,
+    expectedTop - Math.round(geometry.cardHeight * 0.25),
+  );
+  const windowEnd = Math.min(
+    geometry.tableauTop,
+    expectedTop + Math.round(geometry.cardHeight * 0.4),
+  );
+  const minimumRun = Math.max(4, Math.round(geometry.cardHeight * 0.2));
+  const topSlotTop = (slot: number): number | null => {
     const left = geometry.columns[slot].left;
-    return (
-      faceFraction(
-        input.data,
-        input.width,
-        geometry.felt,
-        left,
-        left + geometry.cardWidth,
-        geometry.topRowTop + Math.round(geometry.cardHeight * 0.3),
-      ) > 0.5
-    );
+    let run = 0;
+    for (let y = windowStart; y < windowEnd; y += 1) {
+      if (
+        faceFraction(
+          input.data,
+          input.width,
+          geometry.felt,
+          left,
+          left + geometry.cardWidth,
+          y,
+        ) > 0.5
+      ) {
+        run += 1;
+        if (run >= minimumRun) {
+          return y - run + 1;
+        }
+      } else {
+        run = 0;
+      }
+    }
+    return null;
   };
   for (let slot = 0; slot < 4; slot += 1) {
-    if (topRowOccupied(slot)) {
+    const top = topSlotTop(slot);
+    if (top !== null) {
       specs.push({
         kind: "freecell",
         column: 0,
         index: 0,
         slot,
         left: geometry.columns[slot].left,
-        top: geometry.topRowTop,
+        top,
         step,
       });
     }
   }
   for (let slot = 0; slot < 4; slot += 1) {
-    if (topRowOccupied(slot + 4)) {
+    const top = topSlotTop(slot + 4);
+    if (top !== null) {
       specs.push({
         kind: "foundation",
         column: 0,
         index: 0,
         slot,
         left: geometry.columns[slot + 4].left,
-        top: geometry.topRowTop,
+        top,
         step,
       });
     }
