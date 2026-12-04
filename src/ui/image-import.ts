@@ -19,6 +19,9 @@ import {
   type ImageSourceTheme,
   type SourceProfileMatch,
 } from "./image-source-profiles";
+import { decodeRecognitionTemplateFile } from "../recognition/templates";
+import { finalizeRecognition } from "../recognition/template-recognizer";
+import { runTemplateRecognition } from "../recognition/template-recognizer-pool";
 import {
   classifyCardCorners,
   type CardClassifierPrediction,
@@ -6060,9 +6063,141 @@ export async function recognizeGameImage(
   options: ImageRecognitionOptions = {},
 ): Promise<ImageRecognitionResult> {
   try {
+    // The template path is the primary recognizer. The detailed OCR pipeline
+    // remains available as a fallback and whenever diagnostics were requested.
+    if (!options.diagnostics) {
+      const templateResult = await recognizeGameImageWithTemplates(file, progress);
+      if (templateResult) {
+        return templateResult;
+      }
+      progress({
+        label: "Retrying with the detailed recognizer",
+        progress: 0.2,
+      });
+    }
     return await recognizeGameImageInternal(file, progress, options);
   } catch (error) {
     throw new Error(formatImageRecognitionError(error), { cause: error });
+  }
+}
+
+/**
+ * Lightweight template-matching recognizer. It runs entirely in Web Workers:
+ * geometry comes from board templates derived from known screenshots, cards are
+ * matched against reference strips extracted from those same screenshots, and
+ * FreeCell deck constraints resolve or flag uncertain results.
+ */
+async function recognizeGameImageWithTemplates(
+  file: File,
+  progress: (update: ImageImportProgress) => void,
+): Promise<ImageRecognitionResult | null> {
+  if (typeof Worker === "undefined" || typeof createImageBitmap === "undefined") {
+    return null;
+  }
+  try {
+    progress({ label: "Identifying the board template", progress: 0.08 });
+    const templateUrl = new URL(
+      "recognition/templates/ms-solitaire.v1.json",
+      document.baseURI,
+    ).href;
+    const run = await runTemplateRecognition(file, templateUrl);
+    if (run.analysis.templateConfidence < 0.45) {
+      return null;
+    }
+    const response = await fetch(templateUrl, { cache: "force-cache" });
+    if (!response.ok) {
+      return null;
+    }
+    const templates = decodeRecognitionTemplateFile(
+      await response.json(),
+    ).templates;
+    const template = templates.find(
+      (candidate) => candidate.id === run.analysis.templateId,
+    );
+    if (!template) {
+      return null;
+    }
+    progress({ label: "Validating the deck", progress: 0.9 });
+    const recognition = finalizeRecognition(
+      template,
+      run.analysis.templateConfidence,
+      run.analysis.specs,
+      run.candidates,
+    );
+    const columns = recognition.tableaus.map((column) =>
+      column.map(parseCard),
+    );
+    const freeCells = recognition.freeCells.map((token) =>
+      token === null ? null : parseCard(token),
+    );
+    const foundations = recognition.foundations.map((pile) =>
+      pile.map(parseCard),
+    );
+    const deck = [
+      ...columns.flat(),
+      ...freeCells.filter((card): card is Card => card !== null),
+      ...foundations.flat(),
+    ];
+    if (deck.length < 40) {
+      return null;
+    }
+    const uncertainCards: Card[] = [];
+    for (const entry of recognition.uncertain) {
+      const token = entry.split(" ")[0];
+      if (/^(10|[A2-9JQK])[CDHS]$/.test(token)) {
+        uncertainCards.push(parseCard(token));
+      }
+    }
+    let snapshot: PositionSnapshot | null = null;
+    try {
+      snapshot = GameState.fromSnapshot({
+        columns,
+        freeCells,
+        foundations: foundations.map((pile) => pile.length),
+      }).toSnapshot();
+    } catch {
+      snapshot = null;
+    }
+    const reviewPosition = buildPartialReviewPosition({
+      deck: [...new Set(deck)],
+      columns,
+      freeCells,
+      knownFoundations: foundations.map((pile) => pile.length),
+      // If the deck resolved to a legal position, keep every recognized card
+      // in the review board; uncertain labels are reported as warnings.
+      uncertainCards: snapshot === null ? uncertainCards : [],
+    });
+    const profile = IMAGE_SOURCE_PROFILES["microsoft-solitaire-desktop"];
+    const sourceProfile: SourceProfileMatch = {
+      profile,
+      confidence: Math.max(0.6, recognition.templateConfidence),
+      method: "theme-and-aspect",
+      reason: `Matched the board template ${recognition.templateLabel}.`,
+    };
+    const warnings = [...recognition.warnings];
+    if (snapshot === null) {
+      warnings.push(
+        "The recognized deck did not resolve to a complete, legal position.",
+      );
+    }
+    progress({ label: "Recognized the board", progress: 1 });
+    return {
+      gameName: "Microsoft Solitaire Collection FreeCell",
+      gameNumber: null,
+      imageWidth: run.analysis.width,
+      imageHeight: run.analysis.height,
+      tableauCounts: recognition.tableaus.map((column) => column.length),
+      snapshot,
+      reviewPosition,
+      isPartial: snapshot === null,
+      confidence: recognition.templateConfidence,
+      recognizedCards: deck.length,
+      usedOpeningLayout: false,
+      sourceProfile,
+      warnings,
+    };
+  } catch {
+    return null;
   }
 }
 

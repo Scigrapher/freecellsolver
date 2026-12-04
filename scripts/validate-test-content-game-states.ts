@@ -28,8 +28,11 @@ const files = readdirSync(testContentDirectory, {
 const images = files.filter((file) =>
   /\.(jpe?g|png|webp|avif|bmp)$/i.test(file),
 );
-const expectedSidecars = images.map((image) => `${image}.json`).sort();
 const actualSidecars = files.filter((file) => file.endsWith(".jpg.json")).sort();
+const labeledImages = images.filter((image) =>
+  actualSidecars.includes(`${image}.json`),
+);
+const expectedSidecars = labeledImages.map((image) => `${image}.json`).sort();
 const errors: string[] = [];
 let complete = 0;
 let partial = 0;
@@ -50,7 +53,7 @@ if (
   );
 }
 
-for (const image of images) {
+for (const image of labeledImages) {
   const sidecarPath = join(testContentDirectory, `${image}.json`);
   let sidecar: TestContentGameStateSidecar;
   try {
@@ -82,7 +85,8 @@ if (errors.length > 0) {
   process.exitCode = 1;
 } else {
   console.log(
-    `Validated ${images.length} image sidecars: ` +
+    `Validated ${labeledImages.length} image sidecars ` +
+      `(${images.length - labeledImages.length} unlabeled image(s) skipped): ` +
       `${complete} complete, ${partial} partial, ${notAPosition} not-a-position.`,
   );
   console.log(`Directory: ${testContentDirectory}`);

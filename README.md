@@ -281,6 +281,49 @@ The generated model and manifest are stored in `public/models/`. The current
 model remains in the low-megabyte range and the total model-asset budget is
 tested to stay below 10 MB.
 
+### Template matching (primary path)
+
+The default importer first runs a lightweight, fully local template-matching
+pipeline and only falls back to the OCR/ONNX recognizer above when the
+templates do not fit.
+
+- Board geometry templates are generated from the screenshots in
+  `test-content/Microsoft Solitaire and Casual Games` (including themed
+  subfolders). Each template stores the eight column anchors, card width and
+  height, tableau top, top-row top, and stack step as ratios of the image
+  **width**. The card size scales with window width, so a template reproduces
+  its source window exactly and still maps cards when the window is resized
+  non-proportionally.
+- A template's applicability is scored from its aspect ratio, card-width
+  ratio, felt colour, card-face luminance, and a direct strip match, so the
+  best-fitting template is selected for each screenshot.
+- Reference card strips are extracted from the same screenshots. Only the
+  portion commonly visible in a stacked tableau is used: the rank, the small
+  suit, and the top of the face/pips. Matching compares contrast-normalized
+  grayscale strips at a few small vertical offsets, which tolerates
+  compression artifacts, antialiasing, minor scaling differences, and colour
+  differences.
+- Image decoding, geometry fitting, template selection, and strip extraction
+  run in a Web Worker. Matching is split across up to four workers so the
+  browser UI stays responsive.
+- FreeCell deck constraints (exactly 52 distinct cards, one of each, and
+  foundations implying all lower ranks of their suit) resolve duplicate reads.
+  Cards whose score or margin is too low are reported as uncertain instead of
+  being silently accepted.
+- Screenshots and generated templates stay on the device. The templates live
+  under `public/recognition/templates/` and are precached by the service worker
+  for offline use.
+
+Rebuild and evaluate templates after adding or moving reference screenshots:
+
+```powershell
+npm run templates:build
+npm run benchmark:templates
+```
+
+`benchmark:templates` prints per-image card-placement accuracy for every
+screenshot that has a `.json` sidecar.
+
 ### Recognition benchmark and diagnostics
 
 The recognition benchmark uses a versioned ground-truth corpus and exercises

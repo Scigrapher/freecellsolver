@@ -30,7 +30,13 @@ const imageFiles = files.filter((file) =>
   /\.(jpe?g|png|webp|avif|bmp)$/i.test(file),
 );
 const sidecarFiles = files.filter((file) => file.endsWith(".jpg.json"));
-const sidecars = imageFiles.map((image) => {
+// Screenshots dropped into test-content for recognizer evaluation may not have
+// a hand-transcribed sidecar yet. Every sidecar that exists must still match an
+// image and validate; unlabeled images are simply recognition targets.
+const labeledImages = imageFiles.filter((image) =>
+  sidecarFiles.includes(`${image}.json`),
+);
+const sidecars = labeledImages.map((image) => {
   const sidecarPath = join(testContentDirectory, `${image}.json`);
   const sidecar = JSON.parse(
     readFileSync(sidecarPath, "utf8"),
@@ -51,12 +57,12 @@ const sidecars = imageFiles.map((image) => {
 });
 
 describe("test-content sidecar game-state fixtures", () => {
-  it("has one valid sidecar next to every image", () => {
-    expect(sidecars.map(({ image }) => `${image}.json`).sort()).toEqual(
-      sidecarFiles,
-    );
-    expect(imageFiles).toHaveLength(42);
-    expect(sidecarFiles).toHaveLength(imageFiles.length);
+  it("validates every labeled image sidecar", () => {
+    expect(
+      sidecars.map(({ image }) => `${image}.json`).sort(),
+    ).toEqual(sidecarFiles);
+    expect(labeledImages.length).toBeGreaterThan(0);
+    expect(imageFiles.length).toBeGreaterThanOrEqual(labeledImages.length);
     for (const { image, validation } of sidecars) {
       expect(validation.errors, image).toEqual([]);
       expect(validation.valid, image).toBe(true);
@@ -110,7 +116,7 @@ describe("test-content sidecar game-state fixtures", () => {
     ).length;
     expect(complete).toBeGreaterThan(0);
     expect(partial).toBeGreaterThan(0);
-    expect(complete + partial + notAPosition).toBe(42);
+    expect(complete + partial + notAPosition).toBe(sidecars.length);
   });
 
   it("requires an explanation whenever visible cards repeat", () => {

@@ -1,0 +1,123 @@
+{
+  "$schema": "../game-state-sidecar.schema.v1.json",
+  "schemaVersion": "freecell-test-content-game-state/v1",
+  "orientation": {
+    "tableau": "top-to-bottom",
+    "freeCells": "left-to-right",
+    "foundations": "rank-ascending"
+  },
+  "image": "Microsoft Solitaire and Casual Games/Screenshot 2026-12-03 211240.jpg",
+  "imageWidth": 2258,
+  "imageHeight": 1558,
+  "completeness": "complete",
+  "representation": "standard-game-state",
+  "tableauCounts": [
+    9,
+    6,
+    8,
+    6,
+    6,
+    2,
+    6,
+    6
+  ],
+  "notes": "Complete in-progress board transcribed from the screenshot. Free cells are empty; AH, AD and AS are on foundations.",
+  "gameState": {
+    "schemaVersion": "freecell-game-state/v1",
+    "orientation": {
+      "tableau": "top-to-bottom",
+      "freeCells": "left-to-right",
+      "foundations": "rank-ascending"
+    },
+    "metadata": {
+      "dealNumber": 1319054,
+      "source": "Microsoft Solitaire Collection",
+      "title": "In-progress Microsoft deal 1319054"
+    },
+    "tableaus": [
+      [
+        "9D",
+        "7S",
+        "10C",
+        "5S",
+        "8D",
+        "AC",
+        "8C",
+        "7H",
+        "6C"
+      ],
+      [
+        "10S",
+        "9H",
+        "8H",
+        "7C",
+        "6H",
+        "5C"
+      ],
+      [
+        "KS",
+        "2D",
+        "KD",
+        "6D",
+        "KC",
+        "4S",
+        "6S",
+        "5D"
+      ],
+      [
+        "7D",
+        "QH",
+        "3D",
+        "5H",
+        "JD",
+        "QS"
+      ],
+      [
+        "JH",
+        "9C",
+        "10D",
+        "QC",
+        "4D",
+        "3S"
+      ],
+      [
+        "JC",
+        "10H"
+      ],
+      [
+        "4C",
+        "2S",
+        "9S",
+        "KH",
+        "4H",
+        "3H"
+      ],
+      [
+        "8S",
+        "JS",
+        "2C",
+        "QD",
+        "2H",
+        "3C"
+      ]
+    ],
+    "freeCells": [
+      null,
+      null,
+      null,
+      null
+    ],
+    "foundations": [
+      [],
+      [
+        "AD"
+      ],
+      [
+        "AH"
+      ],
+      [
+        "AS"
+      ]
+    ]
+  }
+}

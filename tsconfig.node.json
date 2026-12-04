@@ -20,6 +20,8 @@
     "src/recognition/card-model-features.ts",
     "src/recognition/card-model-scoring.ts",
     "src/recognition/corpus.ts",
+    "src/recognition/templates.ts",
+    "src/recognition/template-recognizer.ts",
     "src/ui/rank-templates.ts",
     "src/ui/suit-templates.ts",
     "src/solver/benchmark.ts",

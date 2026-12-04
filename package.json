@@ -10,6 +10,8 @@
     "benchmark": "tsx scripts/benchmark.ts",
     "benchmark:hash": "tsx scripts/hash-benchmark.ts",
     "benchmark:recognition": "tsx scripts/recognition-benchmark.ts",
+    "templates:build": "tsx scripts/build-recognition-templates.ts",
+    "benchmark:templates": "tsx scripts/evaluate-template-recognition.ts",
     "train:recognition": "tsx scripts/train-card-classifier.ts",
     "test": "vitest run",
     "test:watch": "vitest",
