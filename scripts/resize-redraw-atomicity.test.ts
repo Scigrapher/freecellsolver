@@ -59,10 +59,11 @@ describe("atomic resize redraw", () => {
     expect(overlay).not.toMatch(/wrapper\.style|style\.left|style\.top|style\.width|style\.height/);
     expect(replica).toContain("tableau-card-wrap");
     expect(replica).toContain("tableau-grid");
-    expect(replica).toContain("slot-card-wrap");
-    expect(replica).toContain("grid-column:");
     expect(replica).toContain("--card-index:");
     expect(replica).toContain("--card-count:");
+    // The free-cell and foundation cells come from a pure helper whose unit
+    // tests assert that every slot keeps a sized cell.
+    expect(replica).toContain("transitionReplicaTopRowCells");
     expect(replica).not.toMatch(/getBoundingClientRect|clientWidth|clientHeight/);
   });
 
@@ -70,8 +71,13 @@ describe("atomic resize redraw", () => {
     expect(styles).toMatch(
       /\.move-transition-layer\s*\{[^}]*display:\s*flex/,
     );
+    // Gap and padding must be inherited from `.board`: recomputing them
+    // resolves container units against the wrong box and misplaces the clone.
     expect(styles).toMatch(
-      /\.move-transition-layer\s*\{[^}]*padding:\s*16px/,
+      /\.move-transition-layer\s*\{[^}]*gap:\s*inherit/,
+    );
+    expect(styles).toMatch(
+      /\.move-transition-layer\s*\{[^}]*padding:\s*inherit/,
     );
     const cloneRule = styles.match(
       /\.move-transition-source-card\s*\{([^}]*)\}/,

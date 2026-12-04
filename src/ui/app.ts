@@ -55,6 +55,7 @@ import {
 import { createPlaybackWait, type PlaybackWait } from "./playback-wait";
 import { notationMarkup, notationMoveTokens } from "./solution-notation";
 import { buildTimeline, type TimelineStep } from "./timeline";
+import { transitionReplicaTopRowCells } from "./transition-replica";
 import {
   cardAtEditorSource,
   clearEditorPositionToFoundations,
@@ -2260,29 +2261,12 @@ export class FreeCellApp {
     cards: readonly string[],
   ): string {
     const wanted = new Set(cards);
-    const freecellClones: string[] = [];
-    const foundationClones: string[] = [];
-
-    sourceState.freeCells.forEach((card, index) => {
-      if (card === null || !wanted.has(cardCode(card))) {
-        return;
-      }
-      freecellClones.push(
-        `<div class="slot-card-wrap move-transition-source-card" style="grid-column:${index + 1}" aria-hidden="true">${this.cardMarkup(card, "freecell-card", "", false)}</div>`,
-      );
-    });
-
-    sourceState.foundations.forEach((count, suit) => {
-      for (let rank = 0; rank < count; rank += 1) {
-        const card = suit * 13 + rank;
-        if (!wanted.has(cardCode(card))) {
-          continue;
-        }
-        foundationClones.push(
-          `<div class="slot-card-wrap move-transition-source-card" style="grid-column:${suit + 1}" aria-hidden="true">${this.cardMarkup(card, "foundation-card", "", false)}</div>`,
-        );
-      }
-    });
+    const topRow = transitionReplicaTopRowCells(
+      sourceState.freeCells,
+      sourceState.foundations,
+      wanted,
+      (card, className) => this.cardMarkup(card, className, "", false),
+    );
 
     const columns = sourceState.columns
       .map((column, columnIndex) => {
@@ -2322,11 +2306,11 @@ export class FreeCellApp {
       <div class="top-row" aria-hidden="true">
         <div class="top-zone freecell-zone">
           <span class="zone-label" aria-hidden="true">Free cells</span>
-          <div class="top-slot-grid">${freecellClones.join("")}</div>
+          <div class="top-slot-grid">${topRow.freeCells}</div>
         </div>
         <div class="top-zone foundation-zone">
           <span class="zone-label" aria-hidden="true">Foundations</span>
-          <div class="top-slot-grid">${foundationClones.join("")}</div>
+          <div class="top-slot-grid">${topRow.foundations}</div>
         </div>
       </div>
       <div class="tableau-grid" aria-hidden="true">${columns}</div>

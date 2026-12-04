@@ -771,8 +771,13 @@ h1 span {
   pointer-events: none;
   display: flex;
   flex-direction: column;
-  gap: var(--board-row-gap);
-  padding: 16px;
+  /*
+   * gap and padding are inherited rather than recomputed: .board resolves its
+   * own --board-row-gap against the viewport, but a descendant resolves it
+   * against the .board container, so only inherit matches the real grid.
+   */
+  gap: inherit;
+  padding: inherit;
   box-sizing: border-box;
 }
 
