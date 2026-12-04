@@ -11,6 +11,7 @@ import type { RecognitionCorpusEntry } from "./corpus";
 
 interface BenchmarkApiOptions {
   diagnostics?: boolean;
+  filter?: string;
 }
 
 interface BenchmarkApiResult {
@@ -352,6 +353,7 @@ async function executeBenchmark(
       "/recognition/corpus.v1.json",
       {
         diagnostics: options.diagnostics ?? diagnosticsCheckbox.checked,
+        filter: options.filter,
         onProgress: (completed, total, entryId) => {
           statusElement.textContent = `Recognized ${completed} / ${total}: ${entryId}`;
         },

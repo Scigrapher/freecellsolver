@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  applyProfileColumnFaceEvidence,
   estimateStackStepFromAlignedRows,
   estimateStackStepFromColumnPositions,
   registerProfileColumns,
@@ -60,6 +61,34 @@ describe("card layout localization", () => {
       true,
       true,
     ]);
+  });
+
+  it("promotes short columns only when face evidence confirms a card", () => {
+    const columns = Array.from({ length: 8 }, (_, slot) => ({
+      left: 84 + slot * 104,
+      right: 84 + slot * 104 + 78,
+      width: 78,
+      score: slot === 1 || slot === 4 ? 0 : 1,
+    }));
+
+    const recovered = applyProfileColumnFaceEvidence(
+      columns,
+      [0, 0.72, 0, 0, 0.12, 0, 0, 0],
+      0.35,
+    );
+
+    expect(recovered.map((column) => column.score > 0)).toEqual([
+      true,
+      true,
+      true,
+      true,
+      false,
+      true,
+      true,
+      true,
+    ]);
+    expect(recovered[1].left).toBe(columns[1].left);
+    expect(recovered[1].width).toBe(columns[1].width);
   });
 
   it("keeps the profile lattice when only one column anchor is visible", () => {

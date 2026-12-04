@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createServer as createViteServer } from "vite";
 import { validateRecognitionCorpus } from "../src/recognition/corpus";
+import { parseRecognitionBenchmarkCliOptions } from "./recognition-benchmark-options";
 
 interface BenchmarkAggregate {
   entries: number;
@@ -76,6 +77,12 @@ interface BenchmarkReport {
       expectedProfileId: string;
       completeRecognition: boolean;
       cardMismatches: Array<{
+        zone: "tableau" | "freecell" | "foundation";
+        column?: number;
+        row?: number;
+        slot?: number;
+        suit?: string;
+        rank?: number;
         expected: string;
         predicted: string | null;
       }>;
@@ -305,6 +312,43 @@ function percent(value: number): string {
   return `${(value * 100).toFixed(1)}%`;
 }
 
+function printEntryTable(report: BenchmarkReport): void {
+  process.stdout.write(
+    "\n| Entry | Correct | Accuracy | Exact |\n|---|---:|---:|---:|\n",
+  );
+  for (const { groundTruth, score } of report.entries) {
+    process.stdout.write(
+      `| ${groundTruth.id} | ${score.correctlyPlacedCards}/${score.comparedCards} | ${percent(
+        score.cardAccuracy,
+      )} | ${score.exactBoard ? "yes" : "no"} |\n`,
+    );
+  }
+  for (const { groundTruth, observation, score } of report.entries) {
+    if (score.exactBoard) {
+      continue;
+    }
+    process.stdout.write(
+      `\n${groundTruth.id}: profile ${observation.profileId}, counts ${observation.tableauCounts.join(
+        ",",
+      )}, detected ${score.correctlyPlacedCards}/${score.comparedCards}.\n`,
+    );
+    for (const mismatch of score.cardMismatches.slice(0, 8)) {
+      process.stdout.write(
+        `  ${mismatch.zone}${
+          mismatch.column === undefined ? "" : `[${mismatch.column}]`
+        }${mismatch.row === undefined ? "" : `[${mismatch.row}]`}${
+          mismatch.slot === undefined ? "" : `[${mismatch.slot}]`
+        }: expected ${mismatch.expected}, got ${
+          mismatch.predicted ?? "unknown"
+        }\n`,
+      );
+    }
+    for (const warning of observation.warnings.slice(0, 4)) {
+      process.stdout.write(`  warning: ${warning}\n`);
+    }
+  }
+}
+
 function markdownReport(
   report: BenchmarkReport,
   revision: string,
@@ -411,6 +455,7 @@ async function gitValue(args: string[]): Promise<string> {
 }
 
 async function main(): Promise<void> {
+  const cli = parseRecognitionBenchmarkCliOptions(process.argv.slice(2));
   const root = resolve(import.meta.dirname, "..");
   const corpusPath = join(root, "public", "recognition", "corpus.v1.json");
   const corpus = validateRecognitionCorpus(
@@ -419,6 +464,16 @@ async function main(): Promise<void> {
   if (!corpus.valid || !corpus.corpus) {
     throw new Error(
       `Recognition corpus is invalid:\n${corpus.errors.join("\n")}`,
+    );
+  }
+  const expectedEntryCount =
+    cli.filter === null
+      ? corpus.corpus.entries.length
+      : corpus.corpus.entries.filter((entry) => entry.id.includes(cli.filter!))
+          .length;
+  if (expectedEntryCount === 0) {
+    throw new Error(
+      `No recognition corpus entry id contains ${JSON.stringify(cli.filter)}.`,
     );
   }
 
@@ -467,15 +522,21 @@ async function main(): Promise<void> {
     session = await CdpSession.connect(page.webSocketDebuggerUrl);
     await waitForBenchmarkReady(session);
     process.stdout.write(
-      `Running ${corpus.corpus.entries.length} recognition corpus entries in Edge...\n`,
+      `Running ${expectedEntryCount} recognition corpus entries in Edge...\n`,
     );
+    const benchmarkExpression =
+      cli.filter === null
+        ? "window.runRecognitionBenchmark({ diagnostics: true })"
+        : `window.runRecognitionBenchmark({ diagnostics: true, filter: ${JSON.stringify(
+            cli.filter,
+          )} })`;
     const result = await session.evaluate<BrowserBenchmarkResult>(
-      "window.runRecognitionBenchmark({ diagnostics: true })",
+      benchmarkExpression,
     );
     if (
       !result ||
       !result.report ||
-      result.report.entries.length !== corpus.corpus.entries.length
+      result.report.entries.length !== expectedEntryCount
     ) {
       throw new Error("The browser returned an incomplete benchmark result.");
     }
@@ -496,7 +557,7 @@ async function main(): Promise<void> {
       10_000,
     );
     if (
-      diagnosticDom.overlays !== corpus.corpus.entries.length ||
+      diagnosticDom.overlays !== expectedEntryCount ||
       diagnosticDom.geometryRects === 0 ||
       diagnosticDom.anchorMarkers === 0 ||
       diagnosticDom.summaries === 0
@@ -508,33 +569,38 @@ async function main(): Promise<void> {
       );
     }
 
-    const revision = await gitValue(["rev-parse", "HEAD"]);
-    const branch = await gitValue(["rev-parse", "--abbrev-ref", "HEAD"]);
-    const coverageDirectory = join(root, "coverage");
-    await mkdir(coverageDirectory, { recursive: true });
-    const reportPayload = {
-      runSchemaVersion: "freecell-recognition-baseline-run/v1",
-      revision,
-      branch,
-      corpusPath: "public/recognition/corpus.v1.json",
-      corpusSchema: corpus.corpus,
-      report: result.report,
-      diagnostics: result.diagnostics,
-      diagnosticDom,
-    };
-    await writeFile(
-      join(coverageDirectory, "recognition-baseline.json"),
-      `${JSON.stringify(reportPayload, null, 2)}\n`,
-      "utf8",
-    );
-    await writeFile(
-      join(coverageDirectory, "recognition-baseline.md"),
-      markdownReport(result.report, revision, branch),
-      "utf8",
-    );
-    process.stdout.write(
-      `Saved coverage/recognition-baseline.json and coverage/recognition-baseline.md\n`,
-    );
+    printEntryTable(result.report);
+    if (cli.write) {
+      const revision = await gitValue(["rev-parse", "HEAD"]);
+      const branch = await gitValue(["rev-parse", "--abbrev-ref", "HEAD"]);
+      const coverageDirectory = join(root, "coverage");
+      await mkdir(coverageDirectory, { recursive: true });
+      const reportPayload = {
+        runSchemaVersion: "freecell-recognition-baseline-run/v1",
+        revision,
+        branch,
+        corpusPath: "public/recognition/corpus.v1.json",
+        corpusSchema: corpus.corpus,
+        report: result.report,
+        diagnostics: result.diagnostics,
+        diagnosticDom,
+      };
+      await writeFile(
+        join(coverageDirectory, "recognition-baseline.json"),
+        `${JSON.stringify(reportPayload, null, 2)}\n`,
+        "utf8",
+      );
+      await writeFile(
+        join(coverageDirectory, "recognition-baseline.md"),
+        markdownReport(result.report, revision, branch),
+        "utf8",
+      );
+      process.stdout.write(
+        `Saved coverage/recognition-baseline.json and coverage/recognition-baseline.md\n`,
+      );
+    } else {
+      process.stdout.write("Skipped writing coverage/ (--no-write).\n");
+    }
     process.stdout.write(
       `Exact boards: ${result.report.aggregate.exactBoards}/${result.report.aggregate.completeGroundTruthEntries}; card accuracy ${percent(
         result.report.aggregate.cardAccuracy,

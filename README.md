@@ -305,7 +305,8 @@ the browser/runtime path directly:
 - `npm run benchmark:recognition` starts a local Vite server and headless Edge,
   runs every corpus entry, and writes
   `coverage/recognition-baseline.json` plus
-  `coverage/recognition-baseline.md`.
+  `coverage/recognition-baseline.md`. Pass `--filter <entry-id-substring>` to
+  run a subset and `--no-write` to skip updating `coverage/`.
 - `coverage/recognition-model-training.json` records the deterministic Node
   training run, model checksum, architecture, augmentation, and corpus-fit
   metrics.

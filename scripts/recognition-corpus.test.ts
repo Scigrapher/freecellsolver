@@ -6,6 +6,58 @@ import {
   validateRecognitionCorpus,
 } from "../src/recognition/corpus";
 
+interface TestContentSidecar {
+  imageWidth: number;
+  imageHeight: number;
+  gameState: {
+    metadata: { dealNumber: number };
+    tableaus: string[][];
+    freeCells: Array<string | null>;
+    foundations: string[][];
+  };
+}
+
+function readCorpus(): {
+  entries: Array<{
+    id: string;
+    imageWidth: number;
+    imageHeight: number;
+    completeness: string;
+    labelSource: string;
+    notes: string;
+    tags: string[];
+    expected: {
+      profileId: string;
+      gameNumber: number | null;
+      tableauCounts: number[];
+      position: {
+        columns: string[][];
+        freeCells: Array<string | null>;
+        foundations: string[][];
+      };
+    };
+  }>;
+} {
+  return JSON.parse(
+    readFileSync(
+      new URL("../public/recognition/corpus.v1.json", import.meta.url),
+      "utf8",
+    ),
+  );
+}
+
+function readTestContentSidecar(file: string): TestContentSidecar {
+  return JSON.parse(
+    readFileSync(
+      new URL(
+        `../test-content/Microsoft Solitaire and Casual Games/${file}.json`,
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
+}
+
 describe("checked-in recognition corpus", () => {
   it("validates against the versioned corpus contract", () => {
     const corpus = JSON.parse(
@@ -96,5 +148,48 @@ describe("checked-in recognition corpus", () => {
     expect(schema.properties?.schemaVersion?.const).toBe(
       RECOGNITION_CORPUS_SCHEMA_VERSION,
     );
+  });
+
+  it("converts each mid-game Microsoft sidecar into a corpus entry", () => {
+    const corpus = readCorpus();
+    const cases = [
+      {
+        id: "microsoft-desktop-midgame-205520-4885659",
+        sidecar: "Screenshot 2026-11-30 205520.jpg",
+      },
+      {
+        id: "microsoft-desktop-midgame-223408-4885659",
+        sidecar: "Screenshot 2026-11-30 223408.jpg",
+      },
+    ];
+    for (const { id, sidecar: sidecarFile } of cases) {
+      const entry = corpus.entries.find((candidate) => candidate.id === id);
+      expect(entry, id).toBeDefined();
+      const sidecar = readTestContentSidecar(sidecarFile);
+      expect(entry!.imageWidth, id).toBe(sidecar.imageWidth);
+      expect(entry!.imageHeight, id).toBe(sidecar.imageHeight);
+      expect(entry!.completeness, id).toBe("complete");
+      expect(entry!.labelSource, id).toBe("manual-transcription");
+      expect(entry!.expected.profileId, id).toBe(
+        "microsoft-solitaire-desktop",
+      );
+      expect(entry!.expected.gameNumber, id).toBe(
+        sidecar.gameState.metadata.dealNumber,
+      );
+      expect(entry!.expected.tableauCounts, id).toEqual(
+        sidecar.gameState.tableaus.map((pile) => pile.length),
+      );
+      expect(entry!.expected.position.columns, id).toEqual(
+        sidecar.gameState.tableaus,
+      );
+      expect(entry!.expected.position.freeCells, id).toEqual(
+        sidecar.gameState.freeCells,
+      );
+      expect(entry!.expected.position.foundations, id).toEqual(
+        sidecar.gameState.foundations,
+      );
+      expect(entry!.notes.length, id).toBeGreaterThan(0);
+      expect(entry!.tags, id).toContain("microsoft");
+    }
   });
 });

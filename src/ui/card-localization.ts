@@ -311,6 +311,23 @@ export function registerProfileColumns(
 }
 
 /**
+ * Short tableau columns can fall below the whole-column activity threshold even
+ * though a card face clearly starts at the registered tableau top. Promote an
+ * unobserved lattice slot when local face evidence says a card is present.
+ */
+export function applyProfileColumnFaceEvidence(
+  columns: readonly ColumnBox[],
+  faceEvidence: readonly number[],
+  minimumEvidence: number,
+): ColumnBox[] {
+  return columns.map((column, slot) =>
+    column.score === 0 && (faceEvidence[slot] ?? 0) > minimumEvidence
+      ? { ...column, score: 1 }
+      : column,
+  );
+}
+
+/**
  * Estimate a repeated vertical stack interval from rank-glyph top positions.
  * Each tableau column contributes one observation, avoiding row coincidences
  * across columns that can produce a multiple of the real interval.

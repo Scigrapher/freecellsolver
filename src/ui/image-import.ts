@@ -53,6 +53,7 @@ import {
   type OcrTopCellClassification,
 } from "./generic-ocr-layout";
 import {
+  applyProfileColumnFaceEvidence,
   estimateStackStepFromAlignedRows,
   estimateStackStepFromColumnPositions,
   registerProfileColumns,
@@ -62,6 +63,9 @@ import {
 } from "./card-localization";
 import type { EditorPosition } from "./position-editor";
 import { RANK_TEMPLATES } from "./rank-templates";
+import { CLASSIC_RANK_TEMPLATES } from "./classic-rank-templates";
+import { LIGHT_RANK_TEMPLATES } from "./light-rank-templates";
+import { CLASSIC_SUIT_TEMPLATES } from "./classic-suit-templates";
 import { SUIT_TEMPLATES } from "./suit-templates";
 import {
   SOLITAIRE_MIDGAME_CARD_EXEMPLARS,
@@ -514,11 +518,26 @@ function getRankTemplates(profile: ImageSourceProfile): RankTemplate[] {
     return cached;
   }
   const decoded: RankTemplate[] = [];
-  const templates = templatesForProfile(
-    { ...RANK_TEMPLATES, ...SOLITAIRE_MIDGAME_RANK_TEMPLATES },
-    profile,
-    profile.id === "solitaired",
-  );
+  const baseTemplates = {
+    ...RANK_TEMPLATES,
+    ...SOLITAIRE_MIDGAME_RANK_TEMPLATES,
+  };
+  const templates =
+    profile.id === "microsoft-solitaire-desktop"
+      ? templatesForProfile(
+          {
+            ...baseTemplates,
+            ...CLASSIC_RANK_TEMPLATES,
+            ...LIGHT_RANK_TEMPLATES,
+          },
+          profile,
+          false,
+        )
+      : templatesForProfile(
+          baseTemplates,
+          profile,
+          profile.id === "solitaired",
+        );
   for (const [key, values] of Object.entries(templates)) {
     const rankLabel = key.split("|")[1];
     const rank = rankIndex(rankLabel);
@@ -543,11 +562,22 @@ function getSuitTemplates(profile: ImageSourceProfile): RankTemplate[] {
     return cached;
   }
   const decoded: RankTemplate[] = [];
-  const templates = templatesForProfile(
-    { ...SUIT_TEMPLATES, ...SOLITAIRE_MIDGAME_SUIT_TEMPLATES },
-    profile,
-    profile.id === "solitaired",
-  );
+  const baseTemplates = {
+    ...SUIT_TEMPLATES,
+    ...SOLITAIRE_MIDGAME_SUIT_TEMPLATES,
+  };
+  const templates =
+    profile.id === "microsoft-solitaire-desktop"
+      ? templatesForProfile(
+          { ...baseTemplates, ...CLASSIC_SUIT_TEMPLATES },
+          profile,
+          false,
+        )
+      : templatesForProfile(
+          baseTemplates,
+          profile,
+          profile.id === "solitaired",
+        );
   for (const [key, values] of Object.entries(templates)) {
     const suitToken = key.split("|")[1];
     const suit = SUITS.indexOf(suitToken as (typeof SUITS)[number]);
@@ -1029,6 +1059,7 @@ function detectDesktopTopSlots(
   top: number,
   height: number,
   cardWidth: number,
+  expectedColumns: readonly ColumnBox[],
 ): { columns: ColumnBox[]; occupied: boolean[] } | null {
   const startY = Math.max(0, Math.round(top + height * 0.15));
   const endY = Math.min(buffer.height, Math.round(top + height * 0.75));
@@ -1072,81 +1103,35 @@ function detectDesktopTopSlots(
   if (runs.length === 0) {
     return null;
   }
-  const mergedRuns: Array<{ left: number; right: number }> = [];
-  for (const run of runs) {
-    const previous = mergedRuns.at(-1);
-    if (
-      previous &&
-      run.left - previous.right <= cardWidth * 0.15 &&
-      run.right - previous.left <= cardWidth * 1.05
-    ) {
-      previous.right = Math.max(previous.right, run.right);
-    } else {
-      mergedRuns.push({ ...run });
-    }
-  }
-  const groups: Array<Array<{ left: number; right: number }>> = [];
-  for (const run of mergedRuns) {
-    const group = groups.at(-1);
-    const previous = group?.at(-1);
-    if (group && previous && run.left - previous.right <= cardWidth * 0.35) {
-      group.push(run);
-    } else {
-      groups.push([run]);
-    }
-  }
-  const usedGroups = groups
-    .map((group) => ({
-      group,
-      left: Math.min(...group.map((run) => run.left)),
-      right: Math.max(...group.map((run) => run.right)),
-    }))
-    .sort((a, b) => a.left - b.left)
-    .slice(0, 2);
-  const columns: ColumnBox[] = [];
-  const occupied: boolean[] = [];
-  for (let groupIndex = 0; groupIndex < 2; groupIndex += 1) {
-    const group = usedGroups[groupIndex];
-    const slotBase = groupIndex === 0 ? 0 : FREE_CELL_COUNT;
-    const cards: Array<{ left: number; right: number }> = [];
-    if (group) {
-      for (const run of group.group) {
-        const cardCount = clamp(
-          Math.round(runWidth(run) / cardWidth),
-          1,
-          4,
-        );
-        for (let card = 0; card < cardCount; card += 1) {
-          const left =
-            cardCount === 1
-              ? run.left
-              : run.left +
-                ((run.right - run.left - cardWidth) * card) /
-                  (cardCount - 1);
-          cards.push({ left, right: left + cardWidth });
-        }
+  const columns = expectedColumns.map((column) => ({
+    ...column,
+    score: 0,
+  }));
+  const occupied = expectedColumns.map(() => false);
+  runs.forEach((run) => {
+    let bestSlot = -1;
+    let bestOverlap = 0;
+    expectedColumns.forEach((column, slot) => {
+      const overlap =
+        Math.min(run.right, column.right) - Math.max(run.left, column.left);
+      if (overlap > bestOverlap) {
+        bestOverlap = overlap;
+        bestSlot = slot;
       }
+    });
+    if (bestSlot >= 0 && bestOverlap >= cardWidth * 0.25) {
+      const column = columns[bestSlot];
+      column.score = 1;
+      column.left = clamp(
+        run.left,
+        expectedColumns[bestSlot].left - cardWidth * 0.3,
+        expectedColumns[bestSlot].left + cardWidth * 0.3,
+      );
+      column.right = column.left + column.width;
+      occupied[bestSlot] = true;
     }
-    for (let slot = 0; slot < FREE_CELL_COUNT; slot += 1) {
-      const card = cards[slot];
-      if (card) {
-        columns[slotBase + slot] = {
-          left: card.left,
-          right: card.right,
-          width: cardWidth,
-          score: 1,
-        };
-        occupied[slotBase + slot] = true;
-      }
-    }
-  }
-  return columns.some(Boolean)
-    ? { columns, occupied }
-    : null;
-}
-
-function runWidth(run: { left: number; right: number }): number {
-  return run.right - run.left;
+  });
+  return occupied.some(Boolean) ? { columns, occupied } : null;
 }
 
 function inferTableauTopFromRankBlocks(
@@ -2057,21 +2042,37 @@ function localizeProfileTableau(
       .sort((left, right) => left - right)
       .at(Math.floor(TABLEAU_COLUMN_COUNT / 2)) ?? prior.cardWidth;
   const cardHeight = cardWidth * layout.cardAspectRatio;
+  const columnFaceEvidence = registered.columns.map((column) =>
+    Math.max(
+      ...([0.25, 0.45, 0.65].map((fraction) =>
+        cardFaceDensityAt(
+          buffer,
+          column,
+          Math.round(prior.tableauTop + cardHeight * fraction),
+        ),
+      )),
+    ),
+  );
+  const columns = applyProfileColumnFaceEvidence(
+    registered.columns,
+    columnFaceEvidence,
+    0.35,
+  );
   const faceTopsByColumn = detectAlignedCardFaceTops(
     buffer,
-    registered.columns,
+    columns,
     prior.tableauTop,
     cardWidth,
     cardHeight,
   );
   const blocks = rankCornerBlockTops(
     buffer,
-    registered.columns,
+    columns,
     Math.max(0, prior.tableauTop - cardHeight * 1.12),
   );
   const inkPositionsByColumn = detectRankRowTopsFromInk(
     buffer,
-    registered.columns,
+    columns,
     faceTopsByColumn,
     cardWidth,
     cardHeight,
@@ -2185,7 +2186,7 @@ function localizeProfileTableau(
   }
 
   return {
-    columns: registered.columns,
+    columns,
     cardWidth,
     tableauTop: topFit.top,
     stackStep: stackFit.step,
@@ -2912,10 +2913,11 @@ export function shouldAllowNeuralSuitOverride(
   templateSuitTopScore: number,
   templateRank: number | null,
   neuralRank: number | null,
+  minimumTemplateScore = 0.9,
 ): boolean {
   return (
     !rankTemplateConfident ||
-    templateSuitTopScore < 0.9 ||
+    templateSuitTopScore < minimumTemplateScore ||
     (neuralRank !== null &&
       templateRank !== null &&
       neuralRank === templateRank)
@@ -4192,6 +4194,7 @@ function extractLargestSymbolMask(
 function classifySuitZones(
   session: OcrSession,
   zones: Array<{ left: number; right: number; top: number; bottom: number }>,
+  minimumScore = 0.5,
 ): SuitGuess {
   let bestSuit = -1;
   let bestScore = 0;
@@ -4224,7 +4227,7 @@ function classifySuitZones(
       }
     }
   }
-  if (bestSuit < 0 || bestScore < 0.5) {
+  if (bestSuit < 0 || bestScore < minimumScore) {
     return {
       suit: null,
       confidence: bestScore,
@@ -4236,6 +4239,38 @@ function classifySuitZones(
     suit: bestSuit,
     confidence: clamp(bestScore * 0.9, 0, 0.94),
     raw: `suitTemplate:${bestScore.toFixed(2)}:${bestSuit}`,
+    scores,
+  };
+}
+
+function majoritySuitGuess(guesses: readonly SuitGuess[]): SuitGuess | null {
+  const valid = guesses.filter(
+    (guess): guess is SuitGuess & { suit: number } => guess.suit !== null,
+  );
+  const counts = new Map<number, number>();
+  for (const guess of valid) {
+    counts.set(guess.suit, (counts.get(guess.suit) ?? 0) + 1);
+  }
+  const majority = [...counts.entries()].find(([, count]) => count >= 2)?.[0];
+  if (majority === undefined) {
+    return null;
+  }
+  const scores = Array<number>(SUITS.length).fill(0);
+  for (const guess of valid) {
+    (guess.scores ?? []).forEach((score, suit) => {
+      scores[suit] = Math.max(scores[suit], score);
+    });
+  }
+  scores[majority] = Math.max(scores[majority], 0.7);
+  return {
+    suit: majority,
+    confidence: Math.max(
+      0.6,
+      ...valid
+        .filter((guess) => guess.suit === majority)
+        .map((guess) => guess.confidence),
+    ),
+    raw: `vote:${valid.map((guess) => SUITS[guess.suit]).join(",")}`,
     scores,
   };
 }
@@ -4263,6 +4298,35 @@ function classifySuitTemplate(
       bottom: top + geometry.cardWidth * 0.34,
   };
   if (!geometry.foundationsFirst) {
+    if (session.sourceProfile.id === "microsoft-solitaire-desktop") {
+      const pipGuess = classifySuitZones(session, [
+        {
+          left: column.left + geometry.cardWidth * 0.25,
+          right: column.right - geometry.cardWidth * 0.02,
+          top: top + geometry.cardWidth * 0.02,
+          bottom: Math.min(
+            top + geometry.stackStep - 1,
+            top + geometry.cardWidth * 0.42,
+          ),
+        },
+      ], 0.35);
+      const vote = majoritySuitGuess([
+        pipGuess,
+        classifySuitZones(session, [
+          {
+            left: column.left + geometry.cardWidth * 0.02,
+            right: column.left + geometry.cardWidth * 0.3,
+            top: top + geometry.cardWidth * 0.22,
+            bottom: top + geometry.cardWidth * 0.5,
+          },
+        ], 0.35),
+        classifySuitZones(session, [nearRankSuitZone], 0.35),
+        classifySuitZones(session, [suitZone], 0.35),
+      ]);
+      if (vote !== null) {
+        return vote;
+      }
+    }
     const nearRank = classifySuitZones(session, [nearRankSuitZone]);
     if (
       faceOrTen &&
@@ -4311,6 +4375,30 @@ function classifyTopSlotSuit(
     bottom: top + geometry.cardWidth * 0.3,
   };
   if (!geometry.foundationsFirst) {
+    if (session.sourceProfile.id === "microsoft-solitaire-desktop") {
+      const bodyPip = classifySuitZones(session, [
+        {
+          left: column.left + geometry.cardWidth * 0.28,
+          right: column.right - geometry.cardWidth * 0.05,
+          top: top + geometry.cardWidth * 0.18,
+          bottom: top + geometry.cardWidth * 0.85,
+        },
+      ]);
+      if (bodyPip.suit !== null && bodyPip.confidence >= 0.5) {
+        return bodyPip;
+      }
+      const corner = classifySuitZones(session, [
+        {
+          left: column.left + geometry.cardWidth * 0.02,
+          right: column.left + geometry.cardWidth * 0.3,
+          top: top + geometry.cardWidth * 0.16,
+          bottom: top + geometry.cardWidth * 0.45,
+        },
+      ]);
+      if (corner.suit !== null && corner.confidence >= 0.5) {
+        return corner;
+      }
+    }
     const nearRank = classifySuitZones(session, [nearRankZone]);
     if (nearRank.suit !== null && nearRank.confidence >= 0.55) {
       return nearRank;
@@ -4819,6 +4907,7 @@ async function recognizeTopRow(
           geometry.topSlotTop,
           geometry.topSlotHeight,
           geometry.cardWidth,
+          geometry.topColumns,
         )
       : null;
     geometry.topSlotsOccupied.fill(false);
@@ -4868,6 +4957,12 @@ async function recognizeTopRow(
     neuralPredictions = await classifyCardCorners(
       session.source,
       topCornerRects,
+      {
+        colorRowsRatio:
+          session.sourceProfile.id === "microsoft-solitaire-desktop"
+            ? 0.62
+            : 1,
+      },
     );
   } catch {
     // Template and OCR classification remain the fallback for top cells.
@@ -4949,6 +5044,8 @@ async function recognizeTopRow(
         ? exemplar.rank
         : rankTemplateConfident
         ? rank.rank
+        : rank.rank !== null && rank.confidence >= 0.5
+          ? rank.rank
         : neural && neural.rankConfidence >= 0.55
           ? neural.rank
           : rank.rank ?? neural?.rank ?? null;
@@ -4998,13 +5095,29 @@ async function recognizeTopRow(
           top: (cropRect.y + cropRect.height * 0.1) / scaleY,
           bottom: (cropRect.y + cropRect.height * 0.9) / scaleY,
         },
-      ]);
+      ], session.sourceProfile.id === "microsoft-solitaire-desktop" ? 0.4 : 0.5);
       const rankCropShapeSuit = classifyTopRankCropSuitShape(
         session,
         cropRect,
       );
+      const suitVotes = [
+        rankCropShapeSuit.suit,
+        rankCropSuit.suit,
+        neural?.suit ?? null,
+      ].filter((candidate): candidate is number => candidate !== null);
+      const suitVoteCounts = new Map<number, number>();
+      for (const vote of suitVotes) {
+        suitVoteCounts.set(vote, (suitVoteCounts.get(vote) ?? 0) + 1);
+      }
+      const majoritySuit =
+        session.sourceProfile.id === "microsoft-solitaire-desktop"
+          ? [...suitVoteCounts.entries()].find(
+              ([, count]) => count >= 2,
+            )?.[0]
+          : undefined;
       const chosenSuit =
-        exemplar !== null &&
+        majoritySuit ??
+        (exemplar !== null &&
         exemplar.confidence >= SOLITAIRE_EXEMPLAR_MIN_CONFIDENCE
           ? exemplar.suit
           : rankCropShapeSuit.suit !== null &&
@@ -5016,7 +5129,7 @@ async function recognizeTopRow(
           ? suit.suit
           : neural && neural.suitConfidence >= 0.7
           ? neural.suit
-          : suit.suit;
+          : suit.suit);
       guess.suit = chosenSuit;
       guess.confidence = Math.max(
         rank.confidence,
@@ -5155,6 +5268,12 @@ async function recognizeTableauCards(
     neuralPredictions = await classifyCardCorners(
       session.source,
       crops.map((crop) => crop.cornerRect),
+      {
+        colorRowsRatio:
+          session.sourceProfile.id === "microsoft-solitaire-desktop"
+            ? 0.62
+            : 1,
+      },
     );
   } catch (error) {
     session.diagnostics?.addCrop({
@@ -5239,6 +5358,14 @@ async function recognizeTableauCards(
       rank.rank !== null &&
       rankTemplateScore >= 0.72 &&
       rank.confidence >= 0.55;
+    const rankTemplateRawScore = Number(
+      rank.raw.split("template:")[1]?.split(":")[0] ?? 0,
+    );
+    const neuralRankDominant =
+      session.sourceProfile.id === "microsoft-solitaire-desktop" &&
+      neural !== null &&
+      neural.rankConfidence >= 0.9 &&
+      neural.rankConfidence > rankTemplateRawScore + 0.25;
     const suitTemplateConfident =
       suit.suit !== null &&
       suitTemplateScore >= 0.6 &&
@@ -5282,14 +5409,23 @@ async function recognizeTableauCards(
       exemplar.confidence >= SOLITAIRE_EXEMPLAR_MIN_CONFIDENCE
       ? exemplar.rank
       : rankTemplateConfident
-      ? rank.rank
+      ? neuralRankDominant
+        ? neural?.rank ?? rank.rank
+        : rank.rank
       : neuralRank ?? rank.rank ?? bestRank;
     const allowNeuralSuitOverride = shouldAllowNeuralSuitOverride(
       rankTemplateConfident,
       templateSuitTopScore,
       rank.rank,
       neuralRank,
-    );
+      session.sourceProfile.id === "microsoft-solitaire-desktop"
+        ? 0.75
+        : 0.9,
+    ) &&
+      !(
+        suit.raw?.startsWith("vote:") &&
+        (suit.suit === 0 || suit.suit === 3)
+      );
     const fusedSuit =
       exemplar !== null &&
       exemplar.confidence >= SOLITAIRE_EXEMPLAR_MIN_CONFIDENCE
@@ -5445,6 +5581,9 @@ function reconcileTableauCardTotal(
   }
   const target = CARD_COUNT - foundationCards - freeCellCards;
   let total = geometry.tableauCounts.reduce((sum, count) => sum + count, 0);
+  if (geometry.localization && Math.abs(target - total) > 2) {
+    return;
+  }
   while (total > target) {
     const candidate = geometry.columns
       .map((column, index) => ({

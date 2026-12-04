@@ -129,9 +129,25 @@ export async function runRecognitionBaseline(
   manifestUrl = "/recognition/corpus.v1.json",
   options: {
     diagnostics?: boolean;
+    filter?: string;
     onProgress?: (completed: number, total: number, entryId: string) => void;
   } = {},
 ): Promise<RecognitionBenchmarkRun> {
   const corpus = await loadRecognitionCorpus(manifestUrl);
-  return runRecognitionCorpusBenchmark(corpus, manifestUrl, options);
+  if (options.filter === undefined) {
+    return runRecognitionCorpusBenchmark(corpus, manifestUrl, options);
+  }
+  const entries = corpus.entries.filter((entry) =>
+    entry.id.includes(options.filter!),
+  );
+  if (entries.length === 0) {
+    throw new Error(
+      `No recognition corpus entry id contains ${JSON.stringify(options.filter)}.`,
+    );
+  }
+  return runRecognitionCorpusBenchmark(
+    { ...corpus, entries },
+    manifestUrl,
+    options,
+  );
 }

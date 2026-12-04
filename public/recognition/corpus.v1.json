@@ -1817,6 +1817,231 @@
                                                                           ]
                                                       }
                                      }
+                    },
+                    {
+                        "id": "microsoft-desktop-midgame-205520-4885659",
+                        "image": "corpus/images/microsoft-desktop-midgame-205520-4885659.jpg",
+                        "imageWidth": 2880,
+                        "imageHeight": 1824,
+                        "completeness": "complete",
+                        "labelSource": "manual-transcription",
+                        "notes": "Mid-game Microsoft deal 4885659 with two occupied free cells and partial foundations.",
+                        "tags": [
+                            "microsoft",
+                            "desktop",
+                            "midgame-205520",
+                            "in-progress"
+                        ],
+                        "expected": {
+                            "profileId": "microsoft-solitaire-desktop",
+                            "gameNumber": 4885659,
+                            "tableauCounts": [
+                                7,
+                                7,
+                                7,
+                                7,
+                                2,
+                                6,
+                                4,
+                                7
+                            ],
+                            "position": {
+                                "columns": [
+                                    [
+                                        "6D",
+                                        "9C",
+                                        "KS",
+                                        "5S",
+                                        "KH",
+                                        "9D",
+                                        "3S"
+                                    ],
+                                    [
+                                        "2D",
+                                        "8C",
+                                        "7H",
+                                        "8H",
+                                        "3C",
+                                        "9S",
+                                        "2C"
+                                    ],
+                                    [
+                                        "QH",
+                                        "7C",
+                                        "JD",
+                                        "6C",
+                                        "KC",
+                                        "8S",
+                                        "JH"
+                                    ],
+                                    [
+                                        "QD",
+                                        "4H",
+                                        "10C",
+                                        "5D",
+                                        "10S",
+                                        "KD",
+                                        "10H"
+                                    ],
+                                    [
+                                        "JS",
+                                        "4S"
+                                    ],
+                                    [
+                                        "3H",
+                                        "7S",
+                                        "AC",
+                                        "4D",
+                                        "JC",
+                                        "8D"
+                                    ],
+                                    [
+                                        "10D",
+                                        "2H",
+                                        "QS",
+                                        "3D"
+                                    ],
+                                    [
+                                        "QC",
+                                        "6H",
+                                        "AH",
+                                        "5H",
+                                        "4C",
+                                        "7D",
+                                        "6S"
+                                    ]
+                                ],
+                                "freeCells": [
+                                    "9H",
+                                    "5C",
+                                    null,
+                                    null
+                                ],
+                                "foundations": [
+                                    [],
+                                    [
+                                        "AD"
+                                    ],
+                                    [],
+                                    [
+                                        "AS",
+                                        "2S"
+                                    ]
+                                ]
+                            }
+                        }
+                    },
+                    {
+                        "id": "microsoft-desktop-midgame-223408-4885659",
+                        "image": "corpus/images/microsoft-desktop-midgame-223408-4885659.jpg",
+                        "imageWidth": 2880,
+                        "imageHeight": 1824,
+                        "completeness": "complete",
+                        "labelSource": "manual-transcription",
+                        "notes": "Mid-game Microsoft deal 4885659 with two occupied free cells, partial foundations, and an empty tableau column.",
+                        "tags": [
+                            "microsoft",
+                            "desktop",
+                            "midgame-223408",
+                            "in-progress"
+                        ],
+                        "expected": {
+                            "profileId": "microsoft-solitaire-desktop",
+                            "gameNumber": 4885659,
+                            "tableauCounts": [
+                                7,
+                                8,
+                                7,
+                                7,
+                                0,
+                                6,
+                                8,
+                                4
+                            ],
+                            "position": {
+                                "columns": [
+                                    [
+                                        "5S",
+                                        "2H",
+                                        "KS",
+                                        "JC",
+                                        "JH",
+                                        "6D",
+                                        "5C"
+                                    ],
+                                    [
+                                        "8S",
+                                        "4D",
+                                        "4H",
+                                        "KH",
+                                        "4C",
+                                        "5H",
+                                        "JS",
+                                        "10H"
+                                    ],
+                                    [
+                                        "JD",
+                                        "QC",
+                                        "6C",
+                                        "10S",
+                                        "KD",
+                                        "QH",
+                                        "3C"
+                                    ],
+                                    [
+                                        "3D",
+                                        "6S",
+                                        "10C",
+                                        "9H",
+                                        "QD",
+                                        "7C",
+                                        "3S"
+                                    ],
+                                    [],
+                                    [
+                                        "AS",
+                                        "2S",
+                                        "5D",
+                                        "9C",
+                                        "10D",
+                                        "7D"
+                                    ],
+                                    [
+                                        "7H",
+                                        "8D",
+                                        "3H",
+                                        "8C",
+                                        "KC",
+                                        "9S",
+                                        "8H",
+                                        "7S"
+                                    ],
+                                    [
+                                        "9D",
+                                        "6H",
+                                        "AD",
+                                        "2D"
+                                    ]
+                                ],
+                                "freeCells": [
+                                    "4S",
+                                    "QS",
+                                    null,
+                                    null
+                                ],
+                                "foundations": [
+                                    [
+                                        "AC",
+                                        "2C"
+                                    ],
+                                    [],
+                                    [
+                                        "AH"
+                                    ],
+                                    []
+                                ]
+                            }
+                        }
                     }
                 ]
 }

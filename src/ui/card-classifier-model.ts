@@ -194,10 +194,18 @@ export function resetCardClassifierModelForTests(): void {
   loadedClassifierPromise = null;
 }
 
-function observedColor(features: Float32Array): "red" | "black" {
+function observedColor(
+  features: Float32Array,
+  colorRowsRatio: number,
+): "red" | "black" {
   let redEvidence = 0;
   let inkEvidence = 0;
-  for (let pixel = 0; pixel < CARD_MODEL_INPUT_WIDTH * CARD_MODEL_INPUT_HEIGHT; pixel += 1) {
+  const visibleRows = Math.ceil(CARD_MODEL_INPUT_HEIGHT * colorRowsRatio);
+  for (
+    let pixel = 0;
+    pixel < CARD_MODEL_INPUT_WIDTH * visibleRows;
+    pixel += 1
+  ) {
     const offset = pixel * CARD_MODEL_INPUT_CHANNELS;
     inkEvidence += features[offset];
     redEvidence += features[offset + 1];
@@ -210,6 +218,7 @@ function observedColor(features: Float32Array): "red" | "black" {
 function cropTensor(
   source: CanvasImageSource,
   rects: readonly CardModelSourceRect[],
+  colorRowsRatio: number,
 ): { input: Float32Array; colors: Array<"red" | "black"> } {
   const canvas = document.createElement("canvas");
   canvas.width = CARD_MODEL_INPUT_WIDTH;
@@ -249,7 +258,7 @@ function cropTensor(
       rgb[index * 3 + 2] = pixels[index * 4 + 2] / 255;
     }
     const features = cardModelFeaturesFromRgb(rgb);
-    colors.push(observedColor(features));
+    colors.push(observedColor(features, colorRowsRatio));
     for (let channel = 0; channel < CARD_MODEL_INPUT_CHANNELS; channel += 1) {
       for (let pixel = 0; pixel < plane; pixel += 1) {
         input[sample * CARD_MODEL_INPUT_SIZE + channel * plane + pixel] =
@@ -278,6 +287,7 @@ function marginFor(scores: number[]): number {
 export async function classifyCardCorners(
   source: CanvasImageSource,
   rects: readonly CardModelSourceRect[],
+  options: { colorRowsRatio?: number } = {},
 ): Promise<CardClassifierPrediction[] | null> {
   if (rects.length === 0) {
     return [];
@@ -291,7 +301,11 @@ export async function classifyCardCorners(
     return null;
   }
   try {
-    const { input, colors } = cropTensor(source, rects);
+    const { input, colors } = cropTensor(
+      source,
+      rects,
+      options.colorRowsRatio ?? 1,
+    );
     const ort = await import("onnxruntime-web/webgpu");
     const tensor = new ort.Tensor("float32", input, [
       rects.length,
