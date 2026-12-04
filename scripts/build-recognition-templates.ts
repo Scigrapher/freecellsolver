@@ -10,6 +10,10 @@ import {
   type RecognitionTemplate,
   type RecognitionTemplateFile,
 } from "../src/recognition/templates";
+import {
+  cardColumnBottom,
+  measureGeometry,
+} from "../src/recognition/template-recognizer";
 
 interface DecodedImage {
   width: number;
@@ -37,8 +41,8 @@ interface MeasuredBoard {
   appearance: AppearanceSignature;
 }
 
-const REFERENCE_WIDTH = 48;
-const REFERENCE_HEIGHT = 18;
+const REFERENCE_WIDTH = 72;
+const REFERENCE_HEIGHT = 32;
 const MICROSOFT_FOUNDATION_ORDER = [2, 0, 1, 3] as const;
 const testContentDirectory = fileURLToPath(
   new URL("../test-content/", import.meta.url),
@@ -527,94 +531,124 @@ function median(values: number[]): number {
   return sorted[Math.floor(sorted.length / 2)];
 }
 
+/**
+ * Estimates card spacing from the strong edges along a card's right side.
+ * Downsampled screenshots have larger steps than a width-scaled template
+ * predicts, so use this when several columns agree.
+ */
+function boundaryStepForColumn(
+  image: DecodedImage,
+  column: { left: number; width: number },
+  top: number,
+  bottom: number,
+  baseStep: number,
+): number | null {
+  if (bottom < top + 4) {
+    return null;
+  }
+  const xStart = column.left + Math.round(column.width * 0.86);
+  const xEnd = column.left + Math.round(column.width * 0.99);
+  const profile: number[] = [];
+  for (let y = top; y <= bottom; y += 1) {
+    let sum = 0;
+    let count = 0;
+    for (let x = xStart; x < xEnd; x += 1) {
+      sum += luma(image.data, image.width, x, y);
+      count += 1;
+    }
+    profile.push(sum / Math.max(1, count));
+  }
+  const peaks: number[] = [];
+  for (let index = 1; index < profile.length - 1; index += 1) {
+    const before = Math.abs(profile[index] - profile[index - 1]);
+    const after = Math.abs(profile[index + 1] - profile[index]);
+    if (before > after && before > 6) {
+      peaks.push(top + index);
+    }
+  }
+  const diffs: number[] = [];
+  for (let index = 1; index < peaks.length; index += 1) {
+    const diff = peaks[index] - peaks[index - 1];
+    if (diff > baseStep * 0.6 && diff < baseStep * 1.4) {
+      diffs.push(diff);
+    }
+  }
+  if (diffs.length < 2) {
+    return null;
+  }
+  diffs.sort((left, right) => left - right);
+  return diffs[Math.floor(diffs.length / 2)];
+}
+
 function measureBoard(
   imageFile: string,
   image: DecodedImage,
   sidecar: SidecarState,
 ): MeasuredBoard {
-  const felt = modalColor(image, {
-    left: Math.max(1, Math.round(image.width * 0.01)),
-    right: Math.max(2, Math.round(image.width * 0.035)),
-    top: Math.round(image.height * 0.12),
-    bottom: Math.round(image.height * 0.42),
-  });
-  // Card faces (white, grey, or black) are always at least ~140 away from the
-  // green felt; the soft felt vignette stays below ~100. 110 splits them for
-  // every theme, including the dark card faces.
-  const threshold = 110;
-  const toolbarBottom = detectToolbarBottom(image, felt, 80);
-  const bottomBarTop = detectBottomBarTop(image, felt, threshold);
-  const proportional = proportionLattice(image.width);
-  const provisionalWidth = proportional[0].width;
-  const cardHeight = Math.round(provisionalWidth * 1.4);
-  const columns = detectColumns(image, felt, cardHeight, threshold);
-  // The detected run includes the card's border and shadow, so derive the
-  // true card width from the column pitch (card width / pitch ≈ 0.702).
-  const pitch = (columns[7].left - columns[0].left) / 7;
-  const cardWidth = Math.max(8, Math.round(pitch * 0.702));
-  const adjustedCardHeight = Math.round(cardWidth * 1.4);
-  const tableauTop = detectTableauTop(
-    image,
-    felt,
-    columns,
-    Math.max(Math.round(image.height * 0.26), toolbarBottom + 2),
-    threshold,
-  );
-  const topRow = detectTopRow(
-    image,
-    felt,
-    columns,
-    toolbarBottom,
-    tableauTop,
-    adjustedCardHeight,
-    threshold,
-  );
-  const steps: number[] = [];
-  const stepSamples: Array<{ step: number; weight: number }> = [];
+  const data = new Uint8ClampedArray(image.data);
+  const geometry = measureGeometry(data, image.width, image.height);
+  const felt = geometry.felt;
+  const columns = geometry.columns;
+  const cardWidth = geometry.cardWidth;
+  const cardHeight = geometry.cardHeight;
+  const tableauTop = geometry.tableauTop;
+  const topRowTop = geometry.topRowTop;
   const extentLimit = Math.round(image.height * 0.9);
+  const steps: number[] = [];
+  const bottoms: number[] = [];
   for (let column = 0; column < 8; column += 1) {
     const count = sidecar.tableaus[column].length;
-    if (count < 2) {
-      continue;
-    }
-    const extent = columnExtent(
-      image,
+    const bottom = cardColumnBottom(
+      data,
+      image.width,
+      image.height,
       felt,
       columns[column],
       tableauTop,
-      Math.min(bottomBarTop - 2, extentLimit),
-      threshold,
+      cardHeight,
+      extentLimit,
     );
-    const step =
-      (extent.bottom - extent.top - adjustedCardHeight) / (count - 1);
-    steps.push(step);
-    stepSamples.push({ step, weight: count - 1 });
-  }
-  const plausibleSteps = steps.filter(
-    (step) => step > cardWidth * 0.25 && step < cardWidth * 0.55,
-  );
-  let stepWeight = 0;
-  let stepNumerator = 0;
-  for (const sample of stepSamples) {
-    if (sample.step <= cardWidth * 0.25 || sample.step >= cardWidth * 0.55) {
+    bottoms.push(bottom);
+    if (count < 2) {
       continue;
     }
-    stepNumerator += sample.weight * sample.step;
-    stepWeight += sample.weight;
+    if (bottom < 0) {
+      continue;
+    }
+    steps.push((bottom - tableauTop - cardHeight) / (count - 1));
   }
-  const regressionStep = stepWeight > 0 ? stepNumerator / stepWeight : 0;
-  const stackStep =
-    plausibleSteps.length > 0
-      ? Math.max(
-          cardWidth * 0.25,
-          Math.min(cardWidth * 0.55, regressionStep),
-        )
-      : cardWidth * 0.39;
-  console.log(
-    `  [debug] ${imageFile}: felt=${felt.join(",")} thr=${threshold} toolbar=${toolbarBottom} bottom=${bottomBarTop} cols=${columns
-      .map((column) => column.left)
-      .join(",")} widths=${columns[0].width} topRow=${topRow.top}-${topRow.bottom} tableau=${tableauTop} steps=${steps.map((step) => step.toFixed(1)).join(",")}`,
+  const plausible = steps.filter(
+    (step) => step > cardWidth * 0.2 && step < cardWidth * 0.9,
   );
+  const baseStep =
+    plausible.length > 0 ? median(plausible) : cardWidth * 0.39;
+  const boundarySteps: number[] = [];
+  for (let column = 0; column < 8; column += 1) {
+    if (sidecar.tableaus[column].length < 2 || bottoms[column] < 0) {
+      continue;
+    }
+    const candidate = boundaryStepForColumn(
+      image,
+      columns[column],
+      tableauTop,
+      bottoms[column],
+      baseStep,
+    );
+    if (candidate !== null) {
+      boundarySteps.push(candidate);
+    }
+  }
+  let stackStep = baseStep;
+  if (boundarySteps.length >= 2) {
+    boundarySteps.sort((left, right) => left - right);
+    const candidate = boundarySteps[Math.floor(boundarySteps.length / 2)];
+    const consistent = boundarySteps.filter(
+      (value) => Math.abs(value - candidate) <= candidate * 0.05,
+    ).length;
+    if (consistent >= 2) {
+      stackStep = candidate;
+    }
+  }
 
   const cardSamples: number[] = [];
   for (let column = 0; column < 8; column += 1) {
@@ -622,7 +656,7 @@ function measureBoard(
       const top = tableauTop + Math.round(index * stackStep);
       const centerY = Math.min(
         image.height - 1,
-        top + Math.round(adjustedCardHeight * 0.5),
+        top + Math.round(cardHeight * 0.5),
       );
       const centerX = Math.min(
         image.width - 1,
@@ -634,15 +668,19 @@ function measureBoard(
   const cardBackgroundLuma = median(cardSamples);
   const darkCards = cardBackgroundLuma < 100;
 
+  console.log(
+    `  [debug] ${imageFile}: cw=${cardWidth} step=${stackStep.toFixed(1)} top=${tableauTop} topRow=${topRowTop}`,
+  );
+
   return {
     file: imageFile,
     width: image.width,
     height: image.height,
     felt,
     cardWidth,
-    cardHeight: adjustedCardHeight,
+    cardHeight,
     columnLefts: columns.map((column) => column.left),
-    topRowTop: topRow.top,
+    topRowTop,
     tableauTop,
     stackStep,
     appearance: {
@@ -682,20 +720,38 @@ function normalizeVector(
         sample(y1, x1) * fx * fy;
     }
   }
+  // Blur slightly so JPEG chroma upsampling differences between decoders do
+  // not dominate the comparison.
+  const blurred = new Float32Array(out.length);
+  for (let y = 0; y < REFERENCE_HEIGHT; y += 1) {
+    for (let x = 0; x < REFERENCE_WIDTH; x += 1) {
+      let sum = 0;
+      let count = 0;
+      for (let dy = -1; dy <= 1; dy += 1) {
+        for (let dx = -1; dx <= 1; dx += 1) {
+          const yy = Math.max(0, Math.min(REFERENCE_HEIGHT - 1, y + dy));
+          const xx = Math.max(0, Math.min(REFERENCE_WIDTH - 1, x + dx));
+          sum += out[yy * REFERENCE_WIDTH + xx];
+          count += 1;
+        }
+      }
+      blurred[y * REFERENCE_WIDTH + x] = sum / count;
+    }
+  }
   let mean = 0;
-  for (const value of out) {
+  for (const value of blurred) {
     mean += value;
   }
-  mean /= out.length;
+  mean /= blurred.length;
   let variance = 0;
-  for (const value of out) {
+  for (const value of blurred) {
     variance += (value - mean) * (value - mean);
   }
-  const deviation = Math.sqrt(variance / out.length) || 1;
-  for (let index = 0; index < out.length; index += 1) {
-    out[index] = (out[index] - mean) / deviation;
+  const deviation = Math.sqrt(variance / blurred.length) || 1;
+  for (let index = 0; index < blurred.length; index += 1) {
+    blurred[index] = (blurred[index] - mean) / deviation;
   }
-  return out;
+  return blurred;
 }
 
 function stripVector(
@@ -740,7 +796,7 @@ function extractReferences(
           image,
           board.columnLefts[column],
           board.tableauTop + Math.round(index * board.stackStep),
-          Math.max(4, Math.round(board.cardWidth * 0.4)),
+          Math.max(4, Math.round(board.cardWidth * 0.6)),
           stripHeight,
         ),
       );
@@ -755,7 +811,7 @@ function extractReferences(
           image,
           board.columnLefts[slot],
           board.topRowTop,
-          Math.max(4, Math.round(board.cardWidth * 0.4)),
+          Math.max(4, Math.round(board.cardWidth * 0.6)),
           stripHeight,
         ),
       );
@@ -772,7 +828,7 @@ function extractReferences(
           image,
           board.columnLefts[slot + 4],
           board.topRowTop,
-          Math.max(4, Math.round(board.cardWidth * 0.4)),
+          Math.max(4, Math.round(board.cardWidth * 0.6)),
           stripHeight,
         ),
       );

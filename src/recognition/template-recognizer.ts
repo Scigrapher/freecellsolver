@@ -142,33 +142,23 @@ export function measureGeometry(
 ): BoardGeometry {
   const felt = borderModalColor(data, width, height);
   const threshold = FACE_THRESHOLD;
-  const toolbarBottom = detectToolbarBottom(data, width, height, felt);
   const columns = detectColumns(data, width, height, felt);
   // Runs include the card border/shadow; the pitch gives the true card width.
   const pitch = (columns[7].left - columns[0].left) / 7;
   const cardWidth = Math.max(8, Math.round(pitch * 0.702));
   const cardHeight = Math.round(cardWidth * 1.4);
-  const detectedTableauTop = detectTableauTop(
+  const detected = detectBoardAnchors(
     data,
     width,
     height,
     felt,
     columns,
-    Math.max(Math.round(height * 0.26), toolbarBottom + 2),
-  );
-  const tableauTop = detectedTableauTop ?? Math.round(height * 0.31);
-  const detectedTopRow = detectTopRowTop(
-    data,
-    width,
-    height,
-    felt,
-    columns,
-    toolbarBottom,
-    tableauTop,
     cardHeight,
   );
+  const toolbarBottom = detectToolbarBottom(data, width, height, felt);
+  const tableauTop = detected.tableauTop ?? Math.round(height * 0.31);
   const topRowTop =
-    detectedTopRow ??
+    detected.topRowTop ??
     tableauTop - cardHeight - Math.round(width * 0.015);
   return {
     felt,
@@ -250,30 +240,262 @@ function faceFraction(
   return samples === 0 ? 0 : hits / samples;
 }
 
+/**
+ * Fraction of a row that looks like a card face: a bright, low-saturation
+ * surface (light themes) or a very dark, neutral surface (dark themes). Coloured
+ * chrome such as the green toolbar and its buttons is rejected.
+ */
+function cardLikeFraction(
+  data: Uint8ClampedArray,
+  width: number,
+  left: number,
+  right: number,
+  y: number,
+): number {
+  let hits = 0;
+  let samples = 0;
+  for (let x = left; x < right; x += 2) {
+    samples += 1;
+    const offset = (y * width + x) * 4;
+    const red = data[offset];
+    const green = data[offset + 1];
+    const blue = data[offset + 2];
+    const max = Math.max(red, green, blue);
+    const min = Math.min(red, green, blue);
+    const chroma = max - min;
+    const luma = 0.299 * red + 0.587 * green + 0.114 * blue;
+    if (
+      (luma > 170 && chroma < 45) ||
+      (luma < 55 && chroma < 25)
+    ) {
+      hits += 1;
+    }
+  }
+  return samples === 0 ? 0 : hits / samples;
+}
+
+/**
+ * Bottom of the title bar + toolbar: the first run of rows that are almost
+ * entirely felt. Toolbar buttons and text keep earlier rows busy even when the
+ * toolbar background itself matches the felt colour.
+ */
 function detectToolbarBottom(
   data: Uint8ClampedArray,
   width: number,
   height: number,
   felt: readonly number[],
 ): number {
-  let sawToolbar = false;
-  for (let y = 1; y < Math.round(height * 0.25); y += 1) {
-    let hits = 0;
+  let quiet = 0;
+  for (let y = 1; y < Math.round(height * 0.3); y += 1) {
+    let feltHits = 0;
     let samples = 0;
     for (let x = 0; x < width; x += 4) {
       samples += 1;
-      if (feltDistance(data, (y * width + x) * 4, felt) > 80) {
-        hits += 1;
+      if (feltDistance(data, (y * width + x) * 4, felt) <= FACE_THRESHOLD) {
+        feltHits += 1;
       }
     }
-    const fraction = hits / samples;
-    if (fraction > 0.5) {
-      sawToolbar = true;
-    } else if (sawToolbar && fraction < 0.15) {
-      return y;
+    if (feltHits / samples > 0.92) {
+      quiet += 1;
+      if (quiet >= 5) {
+        return y - quiet + 1;
+      }
+    } else {
+      quiet = 0;
     }
   }
   return Math.round(height * 0.1);
+}
+
+interface CardRun {
+  top: number;
+  bottom: number;
+}
+
+/** Runs of rows where at least six columns show a card face. */
+function detectBoardAnchors(
+  data: Uint8ClampedArray,
+  width: number,
+  height: number,
+  felt: readonly number[],
+  columns: readonly Column[],
+  cardHeight: number,
+): { tableauTop: number | null; topRowTop: number | null } {
+  const minimumRun = Math.max(6, Math.round(cardHeight * 0.2));
+  const limit = Math.round(height * 0.86);
+  const runs: CardRun[] = [];
+  let start = -1;
+  let gap = 0;
+  for (let y = 0; y < limit; y += 1) {
+    let active = 0;
+    for (const column of columns) {
+      if (
+        faceFraction(
+          data,
+          width,
+          felt,
+          column.left,
+          column.left + column.width,
+          y,
+        ) > 0.4
+      ) {
+        active += 1;
+      }
+    }
+    if (active >= 6) {
+      if (start < 0) {
+        start = y;
+      }
+      gap = 0;
+    } else if (start >= 0) {
+      gap += 1;
+      // Card boundaries can dip for a row or two; do not split the board there.
+      if (gap > 3) {
+        if (y - gap - start >= minimumRun) {
+          runs.push({ top: start, bottom: y - gap });
+        }
+        start = -1;
+        gap = 0;
+      }
+    }
+  }
+  if (start >= 0 && limit - start >= minimumRun) {
+    runs.push({ top: start, bottom: limit });
+  }
+  if (runs.length === 0) {
+    return { tableauTop: null, topRowTop: null };
+  }
+  const tableau = runs[runs.length - 1];
+  const previous = runs.length > 1 ? runs[runs.length - 2] : null;
+  const topRowTop =
+    previous && tableau.top - previous.bottom < cardHeight * 0.6
+      ? previous.top
+      : null;
+  return { tableauTop: tableau.top, topRowTop };
+}
+
+/**
+ * Finds the first sustained card band near an expected anchor. Used to correct
+ * a template's width-scaled anchors for window chrome that does not scale with
+ * the cards.
+ */
+function refineCardBandTop(
+  data: Uint8ClampedArray,
+  width: number,
+  height: number,
+  felt: readonly number[],
+  columns: readonly Column[],
+  expected: number,
+  cardHeight: number,
+  span: number,
+  minimumColumns: number,
+): number | null {
+  const minimumRun = Math.max(6, Math.round(cardHeight * 0.15));
+  const from = Math.max(0, Math.round(expected - span));
+  const to = Math.min(Math.round(height * 0.92), Math.round(expected + span));
+  let start = -1;
+  let gap = 0;
+  for (let y = from; y < to; y += 1) {
+    let active = 0;
+    for (const column of columns) {
+      if (
+        faceFraction(
+          data,
+          width,
+          felt,
+          column.left,
+          column.left + column.width,
+          y,
+        ) > 0.4
+      ) {
+        active += 1;
+      }
+    }
+    if (active >= minimumColumns) {
+      if (start < 0) {
+        start = y;
+      }
+      gap = 0;
+    } else if (start >= 0) {
+      gap += 1;
+      if (gap > 3) {
+        if (y - gap - start >= minimumRun) {
+          return start;
+        }
+        start = -1;
+        gap = 0;
+      }
+    }
+  }
+  if (start >= 0 && to - start >= minimumRun) {
+    return start;
+  }
+  return null;
+}
+
+/** Finds the top-row band near an expected anchor using card colours. */
+function refineTopRowTop(
+  data: Uint8ClampedArray,
+  width: number,
+  height: number,
+  columns: readonly Column[],
+  expected: number,
+  cardHeight: number,
+  span: number,
+  minimumY: number,
+): number | null {
+  const minimumRun = Math.max(6, Math.round(cardHeight * 0.5));
+  const from = Math.max(minimumY + 2, Math.round(expected - span));
+  const to = Math.min(
+    Math.round(height * 0.6),
+    Math.round(expected + span),
+  );
+  let start = -1;
+  let gap = 0;
+  const runs: number[] = [];
+  for (let y = from; y < to; y += 1) {
+    let active = 0;
+    for (const column of columns) {
+      if (
+        cardLikeFraction(
+          data,
+          width,
+          column.left,
+          column.left + column.width,
+          y,
+        ) > 0.35
+      ) {
+        active += 1;
+      }
+    }
+    if (active >= 1) {
+      if (start < 0) {
+        start = y;
+      }
+      gap = 0;
+    } else if (start >= 0) {
+      gap += 1;
+      if (gap > 3) {
+        if (y - gap - start >= minimumRun) {
+          runs.push(start);
+        }
+        start = -1;
+        gap = 0;
+      }
+    }
+  }
+  if (start >= 0 && to - start >= minimumRun) {
+    runs.push(start);
+  }
+  if (runs.length === 0) {
+    return null;
+  }
+  // Prefer the band closest to where the template says the top row should be.
+  runs.sort(
+    (left, right) =>
+      Math.abs(left - expected) - Math.abs(right - expected),
+  );
+  return runs[0];
 }
 
 function detectColumns(
@@ -381,81 +603,7 @@ function fitColumnLattice(
   }));
 }
 
-function detectTableauTop(
-  data: Uint8ClampedArray,
-  width: number,
-  height: number,
-  felt: readonly number[],
-  columns: readonly Column[],
-  from: number,
-): number | null {
-  for (let y = from; y < height * 0.6; y += 1) {
-    let active = 0;
-    for (const column of columns) {
-      if (
-        faceFraction(
-          data,
-          width,
-          felt,
-          column.left,
-          column.left + column.width,
-          y,
-        ) > 0.6
-      ) {
-        active += 1;
-      }
-    }
-    if (active >= 6) {
-      return y;
-    }
-  }
-  return null;
-}
-
-function detectTopRowTop(
-  data: Uint8ClampedArray,
-  width: number,
-  height: number,
-  felt: readonly number[],
-  columns: readonly Column[],
-  toolbarBottom: number,
-  tableauTop: number,
-  cardHeight: number,
-): number | null {
-  const limit = Math.min(
-    tableauTop - Math.round(cardHeight * 0.2),
-    Math.round(height * 0.35),
-  );
-  const tops: number[] = [];
-  for (const column of columns) {
-    for (let y = toolbarBottom + 2; y < limit; y += 1) {
-      if (
-        faceFraction(
-          data,
-          width,
-          felt,
-          column.left,
-          column.left + column.width,
-          y,
-        ) > 0.6
-      ) {
-        tops.push(y);
-        break;
-      }
-    }
-  }
-  if (tops.length > 0) {
-    return median(tops);
-  }
-  return null;
-}
-
-function median(values: number[]): number {
-  const sorted = [...values].sort((a, b) => a - b);
-  return sorted[Math.floor(sorted.length / 2)];
-}
-
-function cardExtentCount(
+export function cardColumnBottom(
   data: Uint8ClampedArray,
   width: number,
   height: number,
@@ -463,7 +611,6 @@ function cardExtentCount(
   column: Column,
   tableauTop: number,
   cardHeight: number,
-  step: number,
   bottomLimit: number,
 ): number {
   const sampleX = Math.min(
@@ -505,12 +652,9 @@ function cardExtentCount(
     }
   }
   if (bottom < 0) {
-    return 0;
+    return -1;
   }
-  return Math.max(
-    1,
-    Math.min(15, Math.round((bottom - tableauTop - cardHeight) / step) + 1),
-  );
+  return bottom;
 }
 
 function normalizeStrip(
@@ -557,6 +701,24 @@ function normalizeStrip(
         sample(y1, x1) * fx * fy;
     }
   }
+  // Slight blur so decoder-specific JPEG chroma upsampling does not dominate.
+  const blurred = new Float32Array(vector.length);
+  for (let y = 0; y < targetHeight; y += 1) {
+    for (let x = 0; x < targetWidth; x += 1) {
+      let sum = 0;
+      let count = 0;
+      for (let dy = -1; dy <= 1; dy += 1) {
+        for (let dx = -1; dx <= 1; dx += 1) {
+          const yy = Math.max(0, Math.min(targetHeight - 1, y + dy));
+          const xx = Math.max(0, Math.min(targetWidth - 1, x + dx));
+          sum += vector[yy * targetWidth + xx];
+          count += 1;
+        }
+      }
+      blurred[y * targetWidth + x] = sum / count;
+    }
+  }
+  vector.set(blurred);
   let mean = 0;
   for (const value of vector) {
     mean += value;
@@ -595,7 +757,7 @@ function stripVector(
     input.width,
     left,
     top,
-    Math.max(4, Math.round(geometry.cardWidth * 0.4)),
+    Math.max(4, Math.round(geometry.cardWidth * 0.6)),
     Math.max(4, Math.round(step)),
     template.referenceWidth,
     template.referenceHeight,
@@ -726,33 +888,53 @@ export function selectTemplate(input: TemplateRecognizerInput): {
   // Template anchors are width ratios, but window chrome can shift the board a
   // few pixels vertically at other window sizes. Refine against the image when
   // the detector finds clear evidence.
+  // Refine the template's width-scaled anchors against the actual card bands.
+  // The whole board can shift vertically (window chrome does not scale with the
+  // cards), so correct the top row locally and keep the template's relative
+  // tableau offset.
   geometry.toolbarBottom = provisional.toolbarBottom;
-  const detectedTableauTop = detectTableauTop(
+  const anchors = detectBoardAnchors(
     input.data,
     input.width,
     input.height,
     provisional.felt,
     geometry.columns,
-    Math.max(
-      Math.round(input.height * 0.26),
-      provisional.toolbarBottom + 2,
-    ),
-  );
-  if (detectedTableauTop !== null) {
-    geometry.tableauTop = detectedTableauTop;
-  }
-  const detectedTopRow = detectTopRowTop(
-    input.data,
-    input.width,
-    input.height,
-    provisional.felt,
-    geometry.columns,
-    provisional.toolbarBottom,
-    geometry.tableauTop,
     geometry.cardHeight,
   );
-  if (detectedTopRow !== null) {
-    geometry.topRowTop = detectedTopRow;
+  if (anchors.topRowTop !== null) {
+    geometry.topRowTop = anchors.topRowTop;
+  } else {
+    const refinedTopRow = refineTopRowTop(
+      input.data,
+      input.width,
+      input.height,
+      geometry.columns,
+      geometry.topRowTop,
+      geometry.cardHeight,
+      geometry.cardHeight * 0.6,
+      provisional.toolbarBottom,
+    );
+    if (refinedTopRow !== null) {
+      geometry.topRowTop = refinedTopRow;
+    }
+  }
+  if (anchors.tableauTop !== null) {
+    geometry.tableauTop = anchors.tableauTop;
+  } else {
+    const refinedTableau = refineCardBandTop(
+      input.data,
+      input.width,
+      input.height,
+      provisional.felt,
+      geometry.columns,
+      geometry.tableauTop,
+      geometry.cardHeight,
+      geometry.cardHeight * 0.6,
+      6,
+    );
+    if (refinedTableau !== null) {
+      geometry.tableauTop = refinedTableau;
+    }
   }
   return { template: selected.template, score: selected.score, geometry };
 }
@@ -765,22 +947,37 @@ export function extractPositionSpecs(
   const specs: PositionSpec[] = [];
   // Keep the step fractional and round each card top: rounding the step first
   // accumulates drift down a seven-card column.
-  const step = Math.max(
+  const baseStep = Math.max(
     4,
     geometry.cardWidth * template.geometry.tableau.stackStepRatio,
   );
-  for (let column = 0; column < 8; column += 1) {
-    const count = cardExtentCount(
+  const bottoms = geometry.columns.map((column) =>
+    cardColumnBottom(
       input.data,
       input.width,
       input.height,
       geometry.felt,
-      geometry.columns[column],
+      column,
       geometry.tableauTop,
       geometry.cardHeight,
-      step,
       geometry.bottomLimit,
-    );
+    ),
+  );
+  const countFor = (bottom: number, step: number): number =>
+    bottom < 0
+      ? 0
+      : Math.max(
+          1,
+          Math.min(
+            15,
+            Math.round(
+              (bottom - geometry.tableauTop - geometry.cardHeight) / step,
+            ) + 1,
+          ),
+        );
+  const step = baseStep;
+  for (let column = 0; column < 8; column += 1) {
+    const count = countFor(bottoms[column], step);
     for (let index = 0; index < count; index += 1) {
       specs.push({
         kind: "tableau",
@@ -817,7 +1014,7 @@ export function extractPositionSpecs(
           left,
           left + geometry.cardWidth,
           y,
-        ) > 0.5
+        ) > 0.45
       ) {
         run += 1;
         if (run >= minimumRun) {
