@@ -1,14 +1,14 @@
 {
-  "$schema": "../game-state-sidecar.schema.v1.json",
+  "$schema": "../../../game-state-sidecar.schema.v1.json",
   "schemaVersion": "freecell-test-content-game-state/v1",
   "orientation": {
     "tableau": "top-to-bottom",
     "freeCells": "left-to-right",
     "foundations": "rank-ascending"
   },
-  "image": "Microsoft Solitaire and Casual Games/non-basic/image002.jpg",
-  "imageWidth": 1004,
-  "imageHeight": 966,
+  "image": "Microsoft Solitaire and Casual Games/non-basic/Card faces/Screenshot 2026-11-30 205520.jpg",
+  "imageWidth": 2880,
+  "imageHeight": 1824,
   "completeness": "complete",
   "representation": "standard-game-state",
   "tableauCounts": [
@@ -16,12 +16,12 @@
     7,
     7,
     7,
+    2,
     6,
-    6,
-    6,
-    6
+    4,
+    7
   ],
-  "notes": "Complete opening layout for Microsoft deal 4885659, derived from the known seed and visually matched to the screenshot.",
+  "notes": "Complete in-progress board transcribed from the screenshot. 9H and 5C are in free cells; AD and AS/2S are visible on foundations.",
   "gameState": {
     "schemaVersion": "freecell-game-state/v1",
     "orientation": {
@@ -32,7 +32,7 @@
     "metadata": {
       "dealNumber": 4885659,
       "source": "Microsoft Solitaire Collection",
-      "title": "Microsoft deal 4885659 opening"
+      "title": "In-progress Microsoft deal 4885659"
     },
     "tableaus": [
       [
@@ -73,11 +73,7 @@
       ],
       [
         "JS",
-        "4S",
-        "AS",
-        "9H",
-        "6S",
-        "AD"
+        "4S"
       ],
       [
         "3H",
@@ -91,9 +87,7 @@
         "10D",
         "2H",
         "QS",
-        "3D",
-        "2S",
-        "5C"
+        "3D"
       ],
       [
         "QC",
@@ -101,20 +95,26 @@
         "AH",
         "5H",
         "4C",
-        "7D"
+        "7D",
+        "6S"
       ]
     ],
     "freeCells": [
-      null,
-      null,
+      "9H",
+      "5C",
       null,
       null
     ],
     "foundations": [
       [],
+      [
+        "AD"
+      ],
       [],
-      [],
-      []
+      [
+        "AS",
+        "2S"
+      ]
     ]
   }
 }

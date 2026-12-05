@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 
 import type { ScreenshotRecognizerRequest } from "./screenshot-recognizer-protocol";
-import { getCardFaceProfile } from "./card-face-profiles";
+import { resolveCardFaceProfiles } from "./card-face-profiles";
 import { recognizeScreenshot } from "./recognize-screenshot";
 
 const worker = self as unknown as DedicatedWorkerGlobalScope;
@@ -27,7 +27,9 @@ worker.addEventListener(
       return;
     }
     try {
-      const profile = getCardFaceProfile(request.cardFaceProfileId);
+      // No explicit id means auto-select across all bundled themes; forcing
+      // the default profile here makes every non-classic deck fail recognition.
+      const profiles = resolveCardFaceProfiles(request.cardFaceProfileId);
       const screenshotBitmap = await createImageBitmap(request.file);
       try {
         const screenshot = await decodeBitmap(screenshotBitmap);
@@ -37,7 +39,7 @@ worker.addEventListener(
             width: screenshot.width,
             height: screenshot.height,
           },
-          profile,
+          profiles,
           (update) => {
             worker.postMessage({
               type: "progress",

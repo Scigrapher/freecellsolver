@@ -1,10 +1,101 @@
 {
   "defaultProfileId": "ms-classic",
+  "sourceRoot": "../../temp/Microsoft.MicrosoftSolitaireCollection_4.27.9181.0_x64__8wekyb3d8bbwe/archives/uwp_large",
   "profiles": [
+    {
+      "id": "ms-aquarium",
+      "label": "Microsoft Solitaire Aquarium",
+      "directory": "aquarium"
+    },
+    {
+      "id": "ms-autumn",
+      "label": "Microsoft Solitaire Autumn",
+      "directory": "autumn"
+    },
+    {
+      "id": "ms-beach",
+      "label": "Microsoft Solitaire Beach",
+      "directory": "beach"
+    },
     {
       "id": "ms-classic",
       "label": "Microsoft Solitaire Classic",
-      "directory": "test-content/MS Solitaire classic cards"
+      "directory": "classic"
+    },
+    {
+      "id": "ms-daily-challenge",
+      "label": "Microsoft Solitaire Daily Challenge",
+      "directory": "dailychallenge"
+    },
+    {
+      "id": "ms-dark",
+      "label": "Microsoft Solitaire Dark",
+      "directory": "dark"
+    },
+    {
+      "id": "ms-fable",
+      "label": "Microsoft Solitaire Fable",
+      "directory": "fable"
+    },
+    {
+      "id": "ms-forza",
+      "label": "Microsoft Solitaire Forza",
+      "directory": "forza"
+    },
+    {
+      "id": "ms-halo",
+      "label": "Microsoft Solitaire Halo",
+      "directory": "halo"
+    },
+    {
+      "id": "ms-high-contrast",
+      "label": "Microsoft Solitaire High Contrast",
+      "directory": "high_contrast"
+    },
+    {
+      "id": "ms-jumbo",
+      "label": "Microsoft Solitaire Jumbo",
+      "directory": "jumbo"
+    },
+    {
+      "id": "ms-jumbo-dark",
+      "label": "Microsoft Solitaire Jumbo Dark",
+      "directory": "jumbodark"
+    },
+    {
+      "id": "ms-minecraft",
+      "label": "Microsoft Solitaire Minecraft",
+      "directory": "minecraft"
+    },
+    {
+      "id": "ms-retro",
+      "label": "Microsoft Solitaire Retro",
+      "directory": "retro"
+    },
+    {
+      "id": "ms-sea-of-thieves",
+      "label": "Microsoft Solitaire Sea of Thieves",
+      "directory": "seaofthieves"
+    },
+    {
+      "id": "ms-solitaire-celebrates",
+      "label": "Microsoft Solitaire Celebrates",
+      "directory": "solitairecelebrates"
+    },
+    {
+      "id": "ms-western",
+      "label": "Microsoft Solitaire Western",
+      "directory": "western"
+    },
+    {
+      "id": "ms-windows-50",
+      "label": "Microsoft Solitaire Windows 50",
+      "directory": "windows50"
+    },
+    {
+      "id": "ms-xbox-20th-anniversary",
+      "label": "Microsoft Solitaire Xbox 20th Anniversary",
+      "directory": "xbox20thanniversary"
     }
   ]
 }

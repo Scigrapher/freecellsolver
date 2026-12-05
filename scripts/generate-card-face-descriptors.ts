@@ -32,11 +32,12 @@ interface ProfileConfigEntry {
 
 interface CardFaceProfileConfig {
   defaultProfileId: string;
+  sourceRoot?: string;
   profiles: ProfileConfigEntry[];
 }
 
 const DEFAULT_CONFIG = "scripts/card-face-profiles.config.json";
-const DEFAULT_OUTPUT = "src/recognition/profiles/ms-classic.profile.json";
+const DEFAULT_OUTPUT = "src/recognition/profiles/ms-themes.profile.json";
 
 function decodePng(path: string): RgbaImage {
   const png = PNG.sync.read(readFileSync(path));
@@ -51,12 +52,15 @@ function decodePng(path: string): RgbaImage {
   };
 }
 
-function buildProfile(entry: ProfileConfigEntry): EncodedCardFaceProfile {
+function buildProfile(
+  entry: ProfileConfigEntry,
+  sourceRoot?: string,
+): EncodedCardFaceProfile {
   const rankTemplates = RANK_LABELS.map(() => [] as string[]);
-  const suitTemplates: string[] = Array.from({ length: SUITS.length });
+  const suitTemplates = SUITS.map(() => [] as string[]);
   const stripTemplates: string[] = Array.from({ length: CARD_COUNT });
   let cardAspectRatio = 0;
-  const directory = resolve(entry.directory);
+  const directory = resolve(sourceRoot ?? "", entry.directory);
 
   for (const card of sortedDeck()) {
     const token = cardCode(card);
@@ -84,13 +88,12 @@ function buildProfile(entry: ProfileConfigEntry): EncodedCardFaceProfile {
       descriptors.strip,
       CARD_FACE_PROFILE_QUANTIZATION_SCALE,
     );
-    const suit = suitOf(card);
-    if (suitTemplates[suit] === undefined) {
-      suitTemplates[suit] = encodeQuantizedDescriptor(
+    suitTemplates[suitOf(card)].push(
+      encodeQuantizedDescriptor(
         descriptors.suit,
         CARD_FACE_PROFILE_QUANTIZATION_SCALE,
-      );
-    }
+      ),
+    );
   }
 
   return {
@@ -112,11 +115,13 @@ function main(): void {
     readFileSync(configPath, "utf8"),
   ) as CardFaceProfileConfig;
   const output: CardFaceProfileData = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     encoding: CARD_FACE_PROFILE_ENCODING,
     quantizationScale: CARD_FACE_PROFILE_QUANTIZATION_SCALE,
     defaultProfileId: config.defaultProfileId,
-    profiles: config.profiles.map(buildProfile),
+    profiles: config.profiles.map((entry) =>
+      buildProfile(entry, config.sourceRoot),
+    ),
   };
   validateCardFaceProfileData(output);
   mkdirSync(dirname(outputPath), { recursive: true });
@@ -125,7 +130,9 @@ function main(): void {
     (total, profile) =>
       total +
       profile.rankTemplates.flat().reduce((sum, value) => sum + value.length, 0) +
-      profile.suitTemplates.reduce((sum, value) => sum + value.length, 0) +
+      profile.suitTemplates
+        .flat()
+        .reduce((sum, value) => sum + value.length, 0) +
       profile.stripTemplates.reduce((sum, value) => sum + value.length, 0),
     0,
   );

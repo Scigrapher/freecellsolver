@@ -9,7 +9,9 @@ import {
   CARD_FACE_PROFILE_SUMMARIES,
   DEFAULT_CARD_FACE_PROFILE_ID,
   assertGeneratedProfileCoverage,
+  getAllCardFaceProfiles,
   getCardFaceProfile,
+  resolveCardFaceProfiles,
 } from "./card-face-profiles";
 
 describe("generated card-face profiles", () => {
@@ -38,17 +40,52 @@ describe("generated card-face profiles", () => {
       label: "Microsoft Solitaire Classic",
       cardCount: CARD_COUNT,
     });
+    expect(CARD_FACE_PROFILE_SUMMARIES).toHaveLength(19);
+    expect(
+      CARD_FACE_PROFILE_SUMMARIES.every(
+        (profile) => profile.cardCount === CARD_COUNT,
+      ),
+    ).toBe(true);
 
     const profile = getCardFaceProfile();
     expect(profile.id).toBe(DEFAULT_CARD_FACE_PROFILE_ID);
     expect(profile.rankTemplates).toHaveLength(RANK_LABELS.length);
     expect(profile.suitTemplates).toHaveLength(SUITS.length);
+    expect(
+      profile.suitTemplates.every((templates) => templates.length > 0),
+    ).toBe(true);
     expect(profile.stripTemplates).toHaveLength(CARD_COUNT);
     expect(profile.rankTemplates.every((templates) => templates.length > 0)).toBe(
       true,
     );
     expect(profile.layout.strip.bottom).toBeLessThan(0.3);
     expect(() => assertGeneratedProfileCoverage()).not.toThrow();
+  });
+
+  it("loads every bundled Microsoft Solitaire theme", () => {
+    const profiles = getAllCardFaceProfiles();
+    expect(profiles.map((profile) => profile.id)).toEqual(
+      CARD_FACE_PROFILE_SUMMARIES.map((profile) => profile.id),
+    );
+    expect(
+      profiles.every(
+        (profile) =>
+          profile.rankTemplates.length === RANK_LABELS.length &&
+          profile.suitTemplates.length === SUITS.length &&
+          profile.suitTemplates.every((templates) => templates.length > 0) &&
+          profile.stripTemplates.length === CARD_COUNT,
+      ),
+    ).toBe(true);
+  });
+
+  it("auto-selects every theme unless a profile override is supplied", () => {
+    const allProfiles = getAllCardFaceProfiles();
+    expect(resolveCardFaceProfiles().map((profile) => profile.id)).toEqual(
+      allProfiles.map((profile) => profile.id),
+    );
+    expect(
+      resolveCardFaceProfiles("ms-windows-50").map((profile) => profile.id),
+    ).toEqual(["ms-windows-50"]);
   });
 
   it("rejects unknown profile ids", () => {

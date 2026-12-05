@@ -1,5 +1,5 @@
 import { CARD_COUNT, RANK_LABELS, SUITS } from "../solver/cards";
-import profileData from "./profiles/ms-classic.profile.json";
+import profileData from "./profiles/ms-themes.profile.json";
 import {
   CARD_FACE_PROFILE_ENCODING,
   CARD_FACE_PROFILE_QUANTIZATION_SCALE,
@@ -50,6 +50,20 @@ export function getCardFaceProfile(
   return decoded;
 }
 
+export function getAllCardFaceProfiles(): readonly CardFaceProfile[] {
+  return data.profiles.map((profile) => getCardFaceProfile(profile.id));
+}
+
+/**
+ * An explicit id forces one profile. Omitting it keeps theme
+ * auto-detection enabled across every bundled Microsoft Solitaire face.
+ */
+export function resolveCardFaceProfiles(
+  id?: string,
+): readonly CardFaceProfile[] {
+  return id ? [getCardFaceProfile(id)] : getAllCardFaceProfiles();
+}
+
 function decodeProfile(
   profile: EncodedCardFaceProfile,
   scale: number,
@@ -69,8 +83,10 @@ function decodeProfile(
         decodeQuantizedDescriptor(template, rankLength, scale),
       ),
     ),
-    suitTemplates: profile.suitTemplates.map((template) =>
-      decodeQuantizedDescriptor(template, suitLength, scale),
+    suitTemplates: profile.suitTemplates.map((templates) =>
+      templates.map((template) =>
+        decodeQuantizedDescriptor(template, suitLength, scale),
+      ),
     ),
     stripTemplates: profile.stripTemplates.map((template) =>
       decodeQuantizedDescriptor(template, stripLength, scale),
@@ -79,15 +95,23 @@ function decodeProfile(
 }
 
 export function assertGeneratedProfileCoverage(): void {
-  const profile = getCardFaceProfile();
-  if (profile.stripTemplates.length !== CARD_COUNT) {
-    throw new Error("The default profile does not cover all cards.");
-  }
-  if (profile.rankTemplates.length !== RANK_LABELS.length) {
-    throw new Error("The default profile does not cover all ranks.");
-  }
-  if (profile.suitTemplates.length !== SUITS.length) {
-    throw new Error("The default profile does not cover all suits.");
+  for (const profile of getAllCardFaceProfiles()) {
+    if (profile.stripTemplates.length !== CARD_COUNT) {
+      throw new Error(`Profile "${profile.id}" does not cover all cards.`);
+    }
+    if (profile.rankTemplates.length !== RANK_LABELS.length) {
+      throw new Error(`Profile "${profile.id}" does not cover all ranks.`);
+    }
+    if (profile.suitTemplates.length !== SUITS.length) {
+      throw new Error(`Profile "${profile.id}" does not cover all suits.`);
+    }
+    if (
+      profile.rankTemplates.some((templates) => templates.length === 0) ||
+      profile.suitTemplates.some((templates) => templates.length === 0) ||
+      profile.stripTemplates.some((template) => template.length === 0)
+    ) {
+      throw new Error(`Profile "${profile.id}" contains an empty template.`);
+    }
   }
 }
 

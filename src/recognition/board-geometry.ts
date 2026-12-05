@@ -73,16 +73,6 @@ function median(values: readonly number[]): number {
   return sorted[Math.floor(sorted.length / 2)];
 }
 
-function percentile(values: readonly number[], fraction: number): number {
-  if (values.length === 0) {
-    return 0;
-  }
-  const sorted = [...values].sort((left, right) => left - right);
-  return sorted[
-    clamp(Math.floor(sorted.length * fraction), 0, sorted.length - 1)
-  ];
-}
-
 function cardFacePixel(
   image: RgbaImage,
   x: number,
@@ -98,7 +88,22 @@ function cardFacePixel(
   const maximum = Math.max(red, green, blue);
   const minimum = Math.min(red, green, blue);
   const luma = red * 0.2126 + green * 0.7152 + blue * 0.0722;
-  return luma > 150 && maximum - minimum < 48;
+  const saturation = maximum - minimum;
+  // The table background is a saturated green in every Microsoft theme.
+  // Card faces can be white, black, parchment, or heavily illustrated, so
+  // reject green-dominant pixels instead of requiring a bright card surface.
+  if (green > red * 1.08 && green > blue * 1.08) {
+    return false;
+  }
+  if (saturation < 64 && (luma > 120 || luma < 95)) {
+    return true;
+  }
+  return (
+    red > 150 &&
+    green > 120 &&
+    blue < maximum * 0.94 &&
+    green <= red * 1.08
+  );
 }
 
 function buildCoarseMask(image: RgbaImage): CoarseMask {
@@ -270,6 +275,7 @@ function findMajorCardBlobs(
   const candidates = blobs.filter(
     (blob) =>
       blob.width >= imageWidth * 0.025 &&
+      blob.width <= imageWidth * 0.35 &&
       blob.aspect > 0.12 &&
       blob.aspect < 0.92 &&
       blob.height >= blob.width * 1.1,
@@ -277,15 +283,7 @@ function findMajorCardBlobs(
   if (candidates.length === 0) {
     return null;
   }
-  const maximumWidth = percentile(
-    candidates.map((blob) => blob.width),
-    0.95,
-  );
-  const cardWidth = median(
-    candidates
-      .map((blob) => blob.width)
-      .filter((width) => width >= maximumWidth * 0.8),
-  );
+  const cardWidth = median(candidates.map((blob) => blob.width));
   if (cardWidth <= 0) {
     return null;
   }
@@ -298,27 +296,30 @@ function findMajorCardBlobs(
   return major.length === 0 ? null : { cardWidth, major };
 }
 
-function clusterY(
-  values: readonly number[],
+function clusterCardRows(
+  blobs: readonly CardBlob[],
   tolerance: number,
-): number[] {
-  if (values.length === 0) {
+): Array<{ y: number; blobs: CardBlob[] }> {
+  if (blobs.length === 0) {
     return [];
   }
-  const sorted = [...values].sort((left, right) => left - right);
-  const clusters: { values: number[]; mean: number }[] = [];
-  for (const value of sorted) {
+  const sorted = [...blobs].sort((left, right) => left.y - right.y);
+  const clusters: Array<{ blobs: CardBlob[]; y: number }> = [];
+  for (const blob of sorted) {
     const current = clusters.at(-1);
-    if (!current || value - current.values.at(-1)! > tolerance) {
-      clusters.push({ values: [value], mean: value });
+    if (!current || blob.y - current.blobs.at(-1)!.y > tolerance) {
+      clusters.push({ blobs: [blob], y: blob.y });
       continue;
     }
-    current.values.push(value);
-    current.mean =
-      current.values.reduce((total, entry) => total + entry, 0) /
-      current.values.length;
+    current.blobs.push(blob);
+    current.y =
+      current.blobs.reduce((total, entry) => total + entry.y, 0) /
+      current.blobs.length;
   }
-  return clusters.map((cluster) => Math.round(cluster.mean));
+  return clusters.map((cluster) => ({
+    y: Math.round(cluster.y),
+    blobs: cluster.blobs,
+  }));
 }
 
 function detectColumnStack(
@@ -411,6 +412,65 @@ function detectColumnStack(
   return {
     count,
     step: count <= 1 ? 0 : Math.max(0, (current - clustered[0].y) / (count - 1)),
+  };
+}
+
+function detectCardColumnSpan(
+  image: RgbaImage,
+  x: number,
+  top: number,
+  cardWidth: number,
+): CardBlob | null {
+  const left = Math.max(0, Math.floor(x + cardWidth * 0.12));
+  const right = Math.min(
+    image.width,
+    Math.ceil(x + cardWidth * 0.88),
+  );
+  const maximumGap = Math.max(4, Math.round(cardWidth * 0.15));
+  const maximumBottom = Math.min(
+    image.height,
+    Math.round(top + cardWidth * 18),
+  );
+  if (right - left < 8 || maximumBottom <= top) {
+    return null;
+  }
+
+  let started = false;
+  let bottom = top;
+  let gap = 0;
+  for (let y = Math.max(0, Math.floor(top)); y < maximumBottom; y += 1) {
+    let hits = 0;
+    let samples = 0;
+    for (let sampleX = left; sampleX < right; sampleX += 2) {
+      hits += cardFacePixel(image, sampleX, y) ? 1 : 0;
+      samples += 1;
+    }
+    const active = hits / Math.max(1, samples) >= 0.3;
+    if (active) {
+      if (!started && y - top > cardWidth * 0.35) {
+        break;
+      }
+      started = true;
+      bottom = y + 1;
+      gap = 0;
+    } else if (started) {
+      gap += 1;
+      if (gap > maximumGap) {
+        break;
+      }
+    }
+  }
+  const height = bottom - top;
+  if (!started || height < cardWidth * 0.7) {
+    return null;
+  }
+  return {
+    x,
+    y: top,
+    width: cardWidth,
+    height,
+    aspect: cardWidth / height,
+    pixels: height * cardWidth * 0.75,
   };
 }
 
@@ -697,14 +757,13 @@ function topSlotLayout(
   cardWidth: number,
   pitch: number,
 ): Rect[] {
-  const span = 3 * pitch + cardWidth;
-  const freeBase = imageWidth * 0.25 - span / 2;
-  const foundationBase = imageWidth * 0.75 - span / 2;
+  const groupGap = pitch * 0.6;
+  const span = 7 * pitch + groupGap + cardWidth;
+  const base = (imageWidth - span) / 2;
   return Array.from({ length: TOP_SLOT_COUNT }, (_, slot) => ({
-    x:
-      slot < 4
-        ? Math.round(freeBase + slot * pitch)
-        : Math.round(foundationBase + (slot - 4) * pitch),
+    x: Math.round(
+      base + slot * pitch + (slot >= 4 ? groupGap : 0),
+    ),
     y: 0,
     width: Math.round(cardWidth),
     height: 0,
@@ -725,21 +784,35 @@ export function detectBoardGeometry(image: RgbaImage): BoardGeometry | null {
   }
   const cardWidth = Math.round(cardBlobs.cardWidth);
   const cardHeight = Math.round(cardWidth * CARD_ASPECT);
-  const yClusters = clusterY(
-    cardBlobs.major.map((blob) => blob.y),
+  const cardRows = clusterCardRows(
+    cardBlobs.major,
     cardWidth * 0.3,
   );
-  if (yClusters.length === 0) {
+  if (cardRows.length === 0) {
     return null;
   }
-  const tableauTop = yClusters.at(-1)!;
-  const topCandidatesY = yClusters.filter(
-    (y) => y < tableauTop - cardWidth * 0.65,
-  );
-  const topRowObserved = topCandidatesY.at(-1);
+  const tableauRow =
+    [...cardRows]
+      .filter((row) => row.blobs.length >= 2)
+      .sort((left, right) => right.y - left.y)[0] ??
+    [...cardRows].sort(
+      (left, right) =>
+        right.blobs.length - left.blobs.length || right.y - left.y,
+    )[0];
+  const tableauTop = tableauRow.y;
+  const topRow =
+    [...cardRows]
+      .filter(
+        (row) =>
+          row.y < tableauTop - cardWidth * 0.65 &&
+          row.y >= tableauTop - cardHeight * 1.65 &&
+          row.blobs.length > 0,
+      )
+      .sort((left, right) => right.y - left.y)[0];
+  const topRowObserved = topRow?.y;
 
-  const tableauBlobs = cardBlobs.major.filter(
-    (blob) => Math.abs(blob.y - tableauTop) <= cardWidth * 0.35,
+  const tableauBlobs = tableauRow.blobs.filter(
+    (blob) => blob.aspect > 0.12 && blob.aspect < 0.92,
   );
   if (tableauBlobs.length === 0) {
     return null;
@@ -765,16 +838,42 @@ export function detectBoardGeometry(image: RgbaImage): BoardGeometry | null {
       observedColumns.push({ column: slot, blob });
     }
   });
+  for (let slot = 0; slot < TABLEAU_COUNT; slot += 1) {
+    if (columnBlobs[slot] !== null) {
+      continue;
+    }
+    const x = Math.round(lattice.base + slot * lattice.pitch);
+    const blob = detectCardColumnSpan(image, x, tableauTop, cardWidth);
+    if (blob) {
+      columnBlobs[slot] = blob;
+      observedColumns.push({ column: slot, blob });
+    }
+  }
   const countFit = inferCounts(columnBlobs, cardWidth, cardHeight);
   const edgeFits = columnBlobs.map((blob) =>
     blob ? detectColumnStack(image, blob, cardWidth, cardHeight) : null,
   );
-  const tableauCounts = countFit.counts.map((fallbackCount, column) =>
-    edgeFits[column]?.count ?? fallbackCount,
-  );
-  const columnSteps = countFit.columnSteps.map((fallbackStep, column) => {
+  const tableauCounts = columnBlobs.map((blob, column) => {
+    if (!blob) {
+      return 0;
+    }
     const detected = edgeFits[column];
-    return detected && detected.step > 0 ? detected.step : fallbackStep;
+    if (!detected || detected.count <= 1 || detected.step <= 0) {
+      return countFit.counts[column];
+    }
+    const impliedHeight =
+      cardHeight + (detected.count - 1) * detected.step;
+    return Math.abs(blob.height - impliedHeight) / Math.max(1, cardHeight) <=
+      0.25
+      ? detected.count
+      : countFit.counts[column];
+  });
+  const columnSteps = tableauCounts.map((count, column) => {
+    const blob = columnBlobs[column];
+    if (!blob || count <= 1) {
+      return countFit.step;
+    }
+    return Math.max(0, (blob.height - cardHeight) / (count - 1));
   });
   const observedStackSteps = columnSteps
     .filter((_, column) => tableauCounts[column] > 1)
@@ -792,11 +891,7 @@ export function detectBoardGeometry(image: RgbaImage): BoardGeometry | null {
   const slots = topSlotLayout(image.width, cardWidth, lattice.pitch).map(
     (slot) => ({ ...slot, y: topRowTop, height: cardHeight }),
   );
-  const topComponents = topRowObserved
-    ? cardBlobs.major.filter(
-        (blob) => Math.abs(blob.y - topRowObserved) <= cardWidth * 0.35,
-      )
-    : [];
+  const topComponents = topRow?.blobs ?? [];
   const topCards: TopCardBlob[] = topComponents.map((blob) => ({
     ...blob,
     slot: slots.reduce(

@@ -1,14 +1,14 @@
 {
-  "$schema": "../game-state-sidecar.schema.v1.json",
+  "$schema": "../../../game-state-sidecar.schema.v1.json",
   "schemaVersion": "freecell-test-content-game-state/v1",
   "orientation": {
     "tableau": "top-to-bottom",
     "freeCells": "left-to-right",
     "foundations": "rank-ascending"
   },
-  "image": "Microsoft Solitaire and Casual Games/non-basic/image008.jpg",
-  "imageWidth": 1004,
-  "imageHeight": 1518,
+  "image": "Microsoft Solitaire and Casual Games/non-basic/Card faces/image005.jpg",
+  "imageWidth": 2880,
+  "imageHeight": 1824,
   "completeness": "complete",
   "representation": "standard-game-state",
   "tableauCounts": [

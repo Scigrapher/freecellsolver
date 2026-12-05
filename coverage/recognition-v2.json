@@ -1,5 +1,5 @@
 {
-  "screenshotDetectionRate": 1,
+  "screenshotDetectionRate": 0.8333333333333334,
   "labeledExactBoardRate": 1,
   "labeledCardAccuracy": 1,
   "labeledEveryCardCorrect": true,
@@ -9,100 +9,518 @@
       "image": "91R0APf9x8L.jpg",
       "detected": false,
       "confidence": 0,
-      "runtimeMs": 8390.1956
+      "runtimeMs": 12357.607399999979
     },
     {
       "image": "apps.2999.9007199266467036.15a415a1-dbd4-4eb9-afcd-2520d5646edc.jpg",
       "detected": false,
       "confidence": 0,
-      "runtimeMs": 8613.909299999992
+      "runtimeMs": 12273.212
     },
     {
       "image": "freecell_en.jpg",
       "detected": false,
       "confidence": 0,
-      "runtimeMs": 7751.7016999999905
+      "runtimeMs": 13298.692900000024
     },
     {
       "image": "how-to-play-freecell_1@2x.jpg",
       "detected": false,
       "confidence": 0,
-      "runtimeMs": 3194.522100000002
+      "runtimeMs": 11507.93299999996
     },
     {
       "image": "image001.jpg",
       "detected": false,
       "confidence": 0,
-      "runtimeMs": 3071.1417999999976
+      "runtimeMs": 5.002399999997579
     },
     {
       "image": "image002.jpg",
       "detected": false,
       "confidence": 0,
-      "runtimeMs": 6940.366299999994
+      "runtimeMs": 10977.83659999998
     },
     {
       "image": "image003.jpg",
       "detected": false,
       "confidence": 0,
-      "runtimeMs": 8628.093300000008
+      "runtimeMs": 12305.722999999998
     },
     {
       "image": "image004.jpg",
       "detected": false,
       "confidence": 0,
-      "runtimeMs": 3738.1577999999863
+      "runtimeMs": 9448.092599999974
     },
     {
       "image": "image005.jpg",
       "detected": false,
       "confidence": 0,
-      "runtimeMs": 7810.948799999998
+      "runtimeMs": 26.205600000044797
     },
     {
       "image": "image006.jpg",
       "detected": false,
       "confidence": 0,
-      "runtimeMs": 72.5515000000014
+      "runtimeMs": 43.78519999998389
     },
     {
       "image": "image007.jpg",
       "detected": false,
       "confidence": 0,
-      "runtimeMs": 13.020699999993667
+      "runtimeMs": 12.28249999997206
     },
     {
       "image": "image008.jpg",
       "detected": false,
       "confidence": 0,
-      "runtimeMs": 7512.762000000002
+      "runtimeMs": 10466.919799999974
     },
     {
       "image": "screen-5.jpg",
       "detected": false,
       "confidence": 0,
-      "runtimeMs": 8180.480800000005
+      "runtimeMs": 13289.403499999957
     },
     {
       "image": "ss_6c3b3840e519b8bdf04235f50147702eb0a214da.1920x1080.jpg",
       "detected": false,
       "confidence": 0,
-      "runtimeMs": 3398.2720999999874
+      "runtimeMs": 11769.5527
     },
     {
       "image": "ss_c57b1eefa7fd8a4280b0ffb3e07fec0e79783429.1920x1080.jpg",
       "detected": false,
       "confidence": 0,
-      "runtimeMs": 6396.016199999998
+      "runtimeMs": 3936.27429999999
     }
   ],
   "entries": [
     {
+      "image": "image007.jpg",
+      "detected": true,
+      "error": null,
+      "confidence": 0.8832657218211015,
+      "gameConfidence": 0.8613523440536942,
+      "tableauCounts": [
+        7,
+        7,
+        7,
+        7,
+        6,
+        6,
+        6,
+        6
+      ],
+      "expectedTableauCounts": [
+        7,
+        7,
+        7,
+        7,
+        6,
+        6,
+        6,
+        6
+      ],
+      "tableauCountsExact": true,
+      "correctlyPlacedCards": 52,
+      "comparedCards": 52,
+      "cardAccuracy": 1,
+      "unknownCards": [],
+      "runtimeMs": 11896.982,
+      "warnings": [],
+      "mismatches": []
+    },
+    {
+      "image": "non-basic/backgrounds/Screenshot 2026-12-05 022240.jpg",
+      "detected": false,
+      "error": "The screenshot matches a FreeCell board, but its card faces were not recognized. Switch Microsoft Solitaire to one of its included card themes and try again.",
+      "confidence": 0,
+      "gameConfidence": 0,
+      "tableauCounts": [],
+      "expectedTableauCounts": null,
+      "tableauCountsExact": false,
+      "correctlyPlacedCards": null,
+      "comparedCards": null,
+      "cardAccuracy": null,
+      "unknownCards": [],
+      "runtimeMs": 11877.154499999999,
+      "warnings": [],
+      "mismatches": []
+    },
+    {
+      "image": "non-basic/backgrounds/Screenshot 2026-12-05 120924.jpg",
+      "detected": false,
+      "error": "The screenshot matches a FreeCell board, but its card faces were not recognized. Switch Microsoft Solitaire to one of its included card themes and try again.",
+      "confidence": 0,
+      "gameConfidence": 0,
+      "tableauCounts": [],
+      "expectedTableauCounts": null,
+      "tableauCountsExact": false,
+      "correctlyPlacedCards": null,
+      "comparedCards": null,
+      "cardAccuracy": null,
+      "unknownCards": [],
+      "runtimeMs": 12498.239699999998,
+      "warnings": [],
+      "mismatches": []
+    },
+    {
+      "image": "non-basic/backgrounds/Screenshot 2026-12-05 121333.jpg",
+      "detected": false,
+      "error": "The screenshot does not contain a recognizable FreeCell board.",
+      "confidence": 0,
+      "gameConfidence": 0,
+      "tableauCounts": [],
+      "expectedTableauCounts": null,
+      "tableauCountsExact": false,
+      "correctlyPlacedCards": null,
+      "comparedCards": null,
+      "cardAccuracy": null,
+      "unknownCards": [],
+      "runtimeMs": 187.44670000000042,
+      "warnings": [],
+      "mismatches": []
+    },
+    {
+      "image": "non-basic/Card faces/image001.jpg",
+      "detected": true,
+      "error": null,
+      "confidence": 0.8439917225990765,
+      "gameConfidence": 0.8080608603518503,
+      "tableauCounts": [
+        7,
+        7,
+        7,
+        7,
+        6,
+        6,
+        6,
+        6
+      ],
+      "expectedTableauCounts": [
+        7,
+        7,
+        7,
+        7,
+        6,
+        6,
+        6,
+        6
+      ],
+      "tableauCountsExact": true,
+      "correctlyPlacedCards": 52,
+      "comparedCards": 52,
+      "cardAccuracy": 1,
+      "unknownCards": [],
+      "runtimeMs": 12404.003899999996,
+      "warnings": [],
+      "mismatches": []
+    },
+    {
+      "image": "non-basic/Card faces/image002.jpg",
+      "detected": true,
+      "error": null,
+      "confidence": 0.853601908062918,
+      "gameConfidence": 0.8199649581589189,
+      "tableauCounts": [
+        7,
+        7,
+        7,
+        7,
+        6,
+        6,
+        6,
+        6
+      ],
+      "expectedTableauCounts": [
+        7,
+        7,
+        7,
+        7,
+        6,
+        6,
+        6,
+        6
+      ],
+      "tableauCountsExact": true,
+      "correctlyPlacedCards": 52,
+      "comparedCards": 52,
+      "cardAccuracy": 1,
+      "unknownCards": [],
+      "runtimeMs": 11791.557700000005,
+      "warnings": [],
+      "mismatches": []
+    },
+    {
+      "image": "non-basic/Card faces/image003.jpg",
+      "detected": true,
+      "error": null,
+      "confidence": 0.8638955192333344,
+      "gameConfidence": 0.8264001265098005,
+      "tableauCounts": [
+        7,
+        7,
+        7,
+        7,
+        6,
+        6,
+        6,
+        6
+      ],
+      "expectedTableauCounts": [
+        7,
+        7,
+        7,
+        7,
+        6,
+        6,
+        6,
+        6
+      ],
+      "tableauCountsExact": true,
+      "correctlyPlacedCards": 52,
+      "comparedCards": 52,
+      "cardAccuracy": 1,
+      "unknownCards": [],
+      "runtimeMs": 12947.079800000007,
+      "warnings": [],
+      "mismatches": []
+    },
+    {
+      "image": "non-basic/Card faces/image004.jpg",
+      "detected": true,
+      "error": null,
+      "confidence": 0.8493541660495255,
+      "gameConfidence": 0.8100612172933908,
+      "tableauCounts": [
+        7,
+        7,
+        7,
+        7,
+        6,
+        6,
+        6,
+        6
+      ],
+      "expectedTableauCounts": [
+        7,
+        7,
+        7,
+        7,
+        6,
+        6,
+        6,
+        6
+      ],
+      "tableauCountsExact": true,
+      "correctlyPlacedCards": 52,
+      "comparedCards": 52,
+      "cardAccuracy": 1,
+      "unknownCards": [],
+      "runtimeMs": 12140.472500000003,
+      "warnings": [],
+      "mismatches": []
+    },
+    {
+      "image": "non-basic/Card faces/image005.jpg",
+      "detected": true,
+      "error": null,
+      "confidence": 0.9766255312652792,
+      "gameConfidence": 0.9825685058226549,
+      "tableauCounts": [
+        7,
+        7,
+        7,
+        7,
+        6,
+        6,
+        6,
+        6
+      ],
+      "expectedTableauCounts": [
+        7,
+        7,
+        7,
+        7,
+        6,
+        6,
+        6,
+        6
+      ],
+      "tableauCountsExact": true,
+      "correctlyPlacedCards": 52,
+      "comparedCards": 52,
+      "cardAccuracy": 1,
+      "unknownCards": [],
+      "runtimeMs": 12226.454700000002,
+      "warnings": [],
+      "mismatches": []
+    },
+    {
+      "image": "non-basic/Card faces/image006.jpg",
+      "detected": true,
+      "error": null,
+      "confidence": 0.8704491812274762,
+      "gameConfidence": 0.8342540396265888,
+      "tableauCounts": [
+        7,
+        7,
+        7,
+        7,
+        6,
+        6,
+        6,
+        6
+      ],
+      "expectedTableauCounts": [
+        7,
+        7,
+        7,
+        7,
+        6,
+        6,
+        6,
+        6
+      ],
+      "tableauCountsExact": true,
+      "correctlyPlacedCards": 52,
+      "comparedCards": 52,
+      "cardAccuracy": 1,
+      "unknownCards": [],
+      "runtimeMs": 13076.108800000002,
+      "warnings": [],
+      "mismatches": []
+    },
+    {
+      "image": "non-basic/Card faces/image008.jpg",
+      "detected": true,
+      "error": null,
+      "confidence": 0.8536022614919807,
+      "gameConfidence": 0.8155871462304066,
+      "tableauCounts": [
+        7,
+        7,
+        7,
+        7,
+        6,
+        6,
+        6,
+        6
+      ],
+      "expectedTableauCounts": [
+        7,
+        7,
+        7,
+        7,
+        6,
+        6,
+        6,
+        6
+      ],
+      "tableauCountsExact": true,
+      "correctlyPlacedCards": 52,
+      "comparedCards": 52,
+      "cardAccuracy": 1,
+      "unknownCards": [],
+      "runtimeMs": 12040.157999999996,
+      "warnings": [],
+      "mismatches": []
+    },
+    {
+      "image": "non-basic/Card faces/Screenshot 2026-11-30 205520.jpg",
+      "detected": true,
+      "error": null,
+      "confidence": 0.8174895249249163,
+      "gameConfidence": 0.8150597735607932,
+      "tableauCounts": [
+        7,
+        7,
+        7,
+        7,
+        2,
+        6,
+        4,
+        7
+      ],
+      "expectedTableauCounts": [
+        7,
+        7,
+        7,
+        7,
+        2,
+        6,
+        4,
+        7
+      ],
+      "tableauCountsExact": true,
+      "correctlyPlacedCards": 52,
+      "comparedCards": 52,
+      "cardAccuracy": 1,
+      "unknownCards": [],
+      "runtimeMs": 12238.53839999999,
+      "warnings": [],
+      "mismatches": []
+    },
+    {
+      "image": "non-basic/Card faces/Screenshot 2026-11-30 223408.jpg",
+      "detected": true,
+      "error": null,
+      "confidence": 0.806457132169335,
+      "gameConfidence": 0.8076309980487294,
+      "tableauCounts": [
+        7,
+        8,
+        7,
+        7,
+        0,
+        6,
+        8,
+        4
+      ],
+      "expectedTableauCounts": [
+        7,
+        8,
+        7,
+        7,
+        0,
+        6,
+        8,
+        4
+      ],
+      "tableauCountsExact": true,
+      "correctlyPlacedCards": 52,
+      "comparedCards": 52,
+      "cardAccuracy": 1,
+      "unknownCards": [],
+      "runtimeMs": 12737.99550000002,
+      "warnings": [],
+      "mismatches": []
+    },
+    {
+      "image": "non-basic/fully themed/Screenshot 2026-12-05 120454.jpg",
+      "detected": false,
+      "error": "The screenshot matches a FreeCell board, but its card faces were not recognized. Switch Microsoft Solitaire to one of its included card themes and try again.",
+      "confidence": 0,
+      "gameConfidence": 0,
+      "tableauCounts": [],
+      "expectedTableauCounts": null,
+      "tableauCountsExact": false,
+      "correctlyPlacedCards": null,
+      "comparedCards": null,
+      "cardAccuracy": null,
+      "unknownCards": [],
+      "runtimeMs": 11616.776600000012,
+      "warnings": [],
+      "mismatches": []
+    },
+    {
       "image": "Screenshot 2026-12-03 211240.jpg",
       "detected": true,
       "error": null,
-      "confidence": 0.853579265891878,
-      "gameConfidence": 0.8686207352322562,
+      "confidence": 0.8798510859788968,
+      "gameConfidence": 0.9029221212891795,
       "tableauCounts": [
         9,
         6,
@@ -128,7 +546,7 @@
       "comparedCards": 52,
       "cardAccuracy": 1,
       "unknownCards": [],
-      "runtimeMs": 7828.210599999999,
+      "runtimeMs": 17772.459600000002,
       "warnings": [],
       "mismatches": []
     },
@@ -136,8 +554,8 @@
       "image": "Screenshot 2026-12-03 221520.jpg",
       "detected": true,
       "error": null,
-      "confidence": 0.8520315615940686,
-      "gameConfidence": 0.8729331714064973,
+      "confidence": 0.8759984156772127,
+      "gameConfidence": 0.9067749805961438,
       "tableauCounts": [
         8,
         8,
@@ -153,21 +571,17 @@
       "correctlyPlacedCards": null,
       "comparedCards": null,
       "cardAccuracy": null,
-      "unknownCards": [
-        "9S"
-      ],
-      "runtimeMs": 6409.2057,
-      "warnings": [
-        "Ambiguous cards: 9S."
-      ],
+      "unknownCards": [],
+      "runtimeMs": 11235.148099999991,
+      "warnings": [],
       "mismatches": []
     },
     {
       "image": "Screenshot 2026-12-03 223823.jpg",
       "detected": true,
       "error": null,
-      "confidence": 0.860366737766252,
-      "gameConfidence": 0.8454218300209418,
+      "confidence": 0.7991678802440165,
+      "gameConfidence": 0.8109447288843985,
       "tableauCounts": [
         12,
         3,
@@ -183,26 +597,17 @@
       "correctlyPlacedCards": null,
       "comparedCards": null,
       "cardAccuracy": null,
-      "unknownCards": [
-        "AC",
-        "3C",
-        "5C",
-        "6C",
-        "7C",
-        "10C"
-      ],
-      "runtimeMs": 7865.423900000002,
-      "warnings": [
-        "Ambiguous cards: AC, 3C, 5C, 6C, 7C, 10C."
-      ],
+      "unknownCards": [],
+      "runtimeMs": 13492.107999999978,
+      "warnings": [],
       "mismatches": []
     },
     {
       "image": "Screenshot 2026-12-03 224928.jpg",
       "detected": true,
       "error": null,
-      "confidence": 0.8634744194831708,
-      "gameConfidence": 0.8978259647272885,
+      "confidence": 0.8791482511172437,
+      "gameConfidence": 0.9180646425517351,
       "tableauCounts": [
         4,
         1,
@@ -218,22 +623,17 @@
       "correctlyPlacedCards": null,
       "comparedCards": null,
       "cardAccuracy": null,
-      "unknownCards": [
-        "8C",
-        "9C"
-      ],
-      "runtimeMs": 3633.3708000000006,
-      "warnings": [
-        "Ambiguous cards: 8C, 9C."
-      ],
+      "unknownCards": [],
+      "runtimeMs": 7404.411300000007,
+      "warnings": [],
       "mismatches": []
     },
     {
       "image": "Screenshot 2026-12-03 225321.jpg",
       "detected": true,
       "error": null,
-      "confidence": 0.8683539307887469,
-      "gameConfidence": 0.8929312241669589,
+      "confidence": 0.885160544301721,
+      "gameConfidence": 0.9148863487283384,
       "tableauCounts": [
         4,
         3,
@@ -259,7 +659,7 @@
       "comparedCards": 52,
       "cardAccuracy": 1,
       "unknownCards": [],
-      "runtimeMs": 6730.516899999995,
+      "runtimeMs": 11698.119099999982,
       "warnings": [],
       "mismatches": []
     },
@@ -267,8 +667,8 @@
       "image": "Screenshot 2026-12-03 225534.jpg",
       "detected": true,
       "error": null,
-      "confidence": 0.8530083014535084,
-      "gameConfidence": 0.8699049189501221,
+      "confidence": 0.8883751829294266,
+      "gameConfidence": 0.9121058067847655,
       "tableauCounts": [
         6,
         10,
@@ -285,49 +685,113 @@
       "comparedCards": null,
       "cardAccuracy": null,
       "unknownCards": [],
-      "runtimeMs": 7534.735999999997,
+      "runtimeMs": 13445.805500000017,
       "warnings": [],
       "mismatches": []
     },
     {
-      "image": "image007.jpg",
+      "image": "Screenshot 2026-12-05 015408.jpg",
       "detected": true,
       "error": null,
-      "confidence": 0.8817956629560988,
-      "gameConfidence": 0.8612442473871206,
+      "confidence": 0.8497687973186331,
+      "gameConfidence": 0.8697948790336857,
       "tableauCounts": [
-        7,
-        7,
-        7,
-        7,
+        2,
         6,
-        6,
-        6,
+        7,
+        9,
+        3,
+        0,
+        4,
+        9
+      ],
+      "expectedTableauCounts": null,
+      "tableauCountsExact": null,
+      "correctlyPlacedCards": null,
+      "comparedCards": null,
+      "cardAccuracy": null,
+      "unknownCards": [],
+      "runtimeMs": 12323.202100000024,
+      "warnings": [],
+      "mismatches": []
+    },
+    {
+      "image": "Screenshot 2026-12-05 015729.jpg",
+      "detected": true,
+      "error": null,
+      "confidence": 0.8265957591494068,
+      "gameConfidence": 0.8787236302598012,
+      "tableauCounts": [
+        3,
+        5,
+        8,
+        7,
+        5,
+        0,
+        11,
         6
       ],
-      "expectedTableauCounts": [
-        7,
-        7,
-        7,
+      "expectedTableauCounts": null,
+      "tableauCountsExact": null,
+      "correctlyPlacedCards": null,
+      "comparedCards": null,
+      "cardAccuracy": null,
+      "unknownCards": [],
+      "runtimeMs": 13827.592899999989,
+      "warnings": [],
+      "mismatches": []
+    },
+    {
+      "image": "Screenshot 2026-12-05 020127.jpg",
+      "detected": true,
+      "error": null,
+      "confidence": 0.880909823414722,
+      "gameConfidence": 0.9079632684709132,
+      "tableauCounts": [
+        6,
+        9,
         7,
         6,
-        6,
-        6,
-        6
+        4,
+        8,
+        2,
+        1
       ],
-      "tableauCountsExact": true,
-      "correctlyPlacedCards": 52,
-      "comparedCards": 52,
-      "cardAccuracy": 1,
-      "unknownCards": [
-        "AC",
-        "6C",
-        "7C",
-        "8C"
+      "expectedTableauCounts": null,
+      "tableauCountsExact": null,
+      "correctlyPlacedCards": null,
+      "comparedCards": null,
+      "cardAccuracy": null,
+      "unknownCards": [],
+      "runtimeMs": 12598.168599999975,
+      "warnings": [],
+      "mismatches": []
+    },
+    {
+      "image": "Screenshot 2026-12-05 021147.jpg",
+      "detected": true,
+      "error": null,
+      "confidence": 0.8022904598336227,
+      "gameConfidence": 0.812114762627427,
+      "tableauCounts": [
+        6,
+        8,
+        6,
+        4,
+        7,
+        7,
+        0,
+        5
       ],
-      "runtimeMs": 8204.422700000003,
+      "expectedTableauCounts": null,
+      "tableauCountsExact": null,
+      "correctlyPlacedCards": null,
+      "comparedCards": null,
+      "cardAccuracy": null,
+      "unknownCards": [],
+      "runtimeMs": 12787.66379999998,
       "warnings": [
-        "Ambiguous cards: AC, 6C, 7C, 8C."
+        "Tableau card counts were reconciled against the remaining deck."
       ],
       "mismatches": []
     }

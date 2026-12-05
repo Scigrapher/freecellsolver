@@ -23,6 +23,21 @@ export interface CardMatch {
   margin: number;
 }
 
+export interface CardProfileSelectionSample {
+  rect: { x: number; y: number; width: number; height: number };
+}
+
+export interface CardProfileSelectionScore {
+  profile: CardFaceProfile;
+  score: number;
+}
+
+export interface CardProfileSelection {
+  profile: CardFaceProfile;
+  score: number;
+  scores: CardProfileSelectionScore[];
+}
+
 function sampleBilinear(
   image: RgbaImage,
   x: number,
@@ -73,7 +88,7 @@ function colorProfile(
         y + relativeY * height,
       );
       samples += 1;
-      if (red > 80 && red > green * 1.35 && red > blue * 1.35) {
+      if (red > 90 && red > green * 1.6 && red > blue * 1.6) {
         redPixels += 1;
       }
       if (red < 70 && green < 70 && blue < 70) {
@@ -93,6 +108,156 @@ function correlation(left: Float32Array, right: Float32Array): number {
     total += left[index] * right[index];
   }
   return total / Math.max(1, left.length);
+}
+
+function layoutCacheKey(profile: CardFaceProfile): string {
+  const { layout } = profile;
+  return [
+    layout.stripWidth,
+    layout.stripHeight,
+    layout.strip.left,
+    layout.strip.right,
+    layout.strip.top,
+    layout.strip.bottom,
+  ].join(":");
+}
+
+function downsampleDescriptor(values: Float32Array): Float32Array {
+  const stride = Math.max(1, Math.floor(values.length / 280));
+  const output = new Float32Array(Math.ceil(values.length / stride));
+  let offset = 0;
+  for (let index = 0; index < values.length; index += stride) {
+    output[offset++] = values[index];
+  }
+  return output;
+}
+
+const coarseStripTemplateCache = new WeakMap<
+  CardFaceProfile,
+  Float32Array[]
+>();
+
+function coarseStripTemplates(profile: CardFaceProfile): Float32Array[] {
+  const cached = coarseStripTemplateCache.get(profile);
+  if (cached) {
+    return cached;
+  }
+  const templates = profile.stripTemplates.map(downsampleDescriptor);
+  coarseStripTemplateCache.set(profile, templates);
+  return templates;
+}
+
+function profileSelectionDescriptors(
+  image: RgbaImage,
+  samples: readonly CardProfileSelectionSample[],
+  profile: CardFaceProfile,
+): Float32Array[][] {
+  const descriptors: Float32Array[][] = [];
+  for (const sample of samples) {
+    const variants: Float32Array[] = [];
+    for (const xShift of [-0.025, 0, 0.025]) {
+      for (const yShift of [-0.025, 0, 0.025]) {
+        variants.push(
+          extractCardStripDescriptor(
+            image,
+            sample.rect.x + sample.rect.width * xShift,
+            sample.rect.y + sample.rect.height * yShift,
+            sample.rect.width * 1.04,
+            sample.rect.height * 1.04,
+            profile.layout,
+          ),
+        );
+      }
+    }
+    descriptors.push(variants);
+  }
+  return descriptors;
+}
+
+function scoreProfileFromDescriptors(
+  descriptorGroups: readonly (readonly Float32Array[])[],
+  templates: readonly Float32Array[],
+): number {
+  if (descriptorGroups.length === 0) {
+    return Number.NEGATIVE_INFINITY;
+  }
+  let total = 0;
+  for (const variants of descriptorGroups) {
+    let best = Number.NEGATIVE_INFINITY;
+    for (const descriptor of variants) {
+      for (const template of templates) {
+        best = Math.max(best, correlation(descriptor, template));
+      }
+    }
+    total += best;
+  }
+  return total / descriptorGroups.length;
+}
+
+/**
+ * Scores each bundled card theme against a small, representative set of card
+ * crops. Only the wide top-strip descriptor is used because it contains both
+ * rank and suit artwork and is always visible in an overlapped tableau pile.
+ */
+export function selectCardFaceProfile(
+  image: RgbaImage,
+  samples: readonly CardProfileSelectionSample[],
+  profiles: readonly CardFaceProfile[],
+): CardProfileSelection {
+  if (profiles.length === 0) {
+    throw new Error("At least one card-face profile is required.");
+  }
+  if (profiles.length === 1 || samples.length === 0) {
+    return {
+      profile: profiles[0],
+      score: Number.NEGATIVE_INFINITY,
+      scores: profiles.map((profile) => ({
+        profile,
+        score: Number.NEGATIVE_INFINITY,
+      })),
+    };
+  }
+
+  const descriptorCache = new Map<string, Float32Array[][]>();
+  const coarseDescriptorCache = new Map<string, Float32Array[][]>();
+  const coarseScores = profiles.map((profile) => {
+    const key = layoutCacheKey(profile);
+    let descriptorGroups = descriptorCache.get(key);
+    if (!descriptorGroups) {
+      descriptorGroups = profileSelectionDescriptors(image, samples, profile);
+      descriptorCache.set(key, descriptorGroups);
+    }
+    let coarseGroups = coarseDescriptorCache.get(key);
+    if (!coarseGroups) {
+      coarseGroups = descriptorGroups.map((variants) =>
+        variants.map(downsampleDescriptor),
+      );
+      coarseDescriptorCache.set(key, coarseGroups);
+    }
+    return {
+      profile,
+      score: scoreProfileFromDescriptors(
+        coarseGroups,
+        coarseStripTemplates(profile),
+      ),
+    };
+  });
+  const shortlist = [...coarseScores]
+    .sort((left, right) => right.score - left.score)
+    .slice(0, Math.min(6, profiles.length))
+    .map(({ profile }) => ({
+      profile,
+      score: scoreProfileFromDescriptors(
+        descriptorCache.get(layoutCacheKey(profile)) ?? [],
+        profile.stripTemplates,
+      ),
+    }));
+  const ordered = shortlist.sort((left, right) => right.score - left.score);
+  return {
+    profile: ordered[0].profile,
+    score: ordered[0].score,
+    scores: ordered,
+  };
 }
 
 export function matchVisibleCardStrip(
@@ -124,8 +289,7 @@ export function matchVisibleCardStrip(
     rect.width,
     rect.height,
   );
-  const isRed =
-    rawColor.red > 0.002 && rawColor.red >= rawColor.dark * 0.45;
+  const isRed = rawColor.red >= 0.025;
   const colorConfidence = Math.min(
     1,
     Math.abs(rawColor.red - rawColor.dark) /
@@ -183,10 +347,12 @@ export function matchVisibleCardStrip(
           suitIndex < profile.suitTemplates.length;
           suitIndex += 1
         ) {
-          bestSuitScores[suitIndex] = Math.max(
-            bestSuitScores[suitIndex],
-            correlation(suit, profile.suitTemplates[suitIndex]),
-          );
+          for (const template of profile.suitTemplates[suitIndex]) {
+            bestSuitScores[suitIndex] = Math.max(
+              bestSuitScores[suitIndex],
+              correlation(suit, template),
+            );
+          }
         }
         for (
           let card = 0;

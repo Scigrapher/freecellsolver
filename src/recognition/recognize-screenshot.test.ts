@@ -76,7 +76,7 @@ describe("screenshot recognition failure guidance", () => {
     mocks.matchVisibleCardStrip.mockReset();
   });
 
-  it("asks for the classic card faces when the board matches but card art does not", () => {
+  it("asks for a supported card theme when the board matches but card art does not", () => {
     mocks.detectBoardGeometry.mockReturnValue(detectedGeometry());
     mocks.matchVisibleCardStrip.mockReturnValue({
       candidates: [
@@ -97,7 +97,7 @@ describe("screenshot recognition failure guidance", () => {
     expect(() => recognizeScreenshot(image, profile)).toThrow(
       CARD_FACE_NOT_RECOGNIZED_MESSAGE,
     );
-    expect(CARD_FACE_NOT_RECOGNIZED_MESSAGE).toContain("classic card faces");
+    expect(CARD_FACE_NOT_RECOGNIZED_MESSAGE).toContain("included card themes");
     expect(CARD_FACE_NOT_RECOGNIZED_MESSAGE).toContain("try again");
   });
 
@@ -115,6 +115,6 @@ describe("screenshot recognition failure guidance", () => {
     expect((error as Error).message).toBe(
       "The screenshot does not contain a recognizable FreeCell board.",
     );
-    expect((error as Error).message).not.toContain("classic card faces");
+    expect((error as Error).message).not.toContain("included card themes");
   });
 });

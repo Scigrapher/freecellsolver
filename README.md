@@ -233,9 +233,11 @@ and never uploaded. The recognizer is a deterministic, local image-processing
 pipeline. It does not use OCR, neural networks, machine learning, ONNX,
 WebGPU inference, or any recognition service:
 
-1. A lightweight card-face mask finds bright, low-saturation card surfaces at
-   reduced resolution. Connected components identify complete top-row cards
-   and overlapping tableau columns even when the window is resized.
+1. A lightweight card-surface mask rejects the green table and finds white,
+   black, parchment, and illustrated card faces at reduced resolution.
+   Connected components identify complete top-row cards and overlapping tableau
+   columns even when the window is resized. A column scan recovers tableau
+   stacks that UI overlays merge into oversized components.
 2. The eight tableau columns are fitted to a centered lattice. Column pitch,
    card size, tableau top, and stack step are estimated from the observed card
    components, so empty columns and tightly overlapped piles do not need
@@ -243,15 +245,15 @@ WebGPU inference, or any recognition service:
 3. Free-cell and foundation positions are reconstructed as two centered
    four-slot groups. Occupied top-row cards are assigned to their exact slot.
 4. Rank and suit are classified by normalized correlation against precomputed
-   descriptor profiles in
-   `src/recognition/profiles/ms-classic.profile.json`. The runtime never fetches
-   or decodes card images. The profile quantizes rank, small-suit, and wider
-   theme-tolerant strip descriptors to int8 values and stores them as compact
-   base64 data. The broad strip descriptor samples only the guaranteed-visible
-   top 21.5% of each card; the rank and suit glyph windows stay within the top
-   27% and adapt when a card is more tightly stacked. Matching tests several
-   subpixel translations and scale factors. Red/black color is measured
-   separately to constrain suit candidates.
+   descriptor profiles for every current Microsoft Solitaire theme in
+   `src/recognition/profiles/ms-themes.profile.json`. The runtime never fetches
+   or decodes card images. A coarse pass over representative card tops selects
+   the theme, then the full matcher uses that theme's rank, suit, and per-card
+   top-strip descriptors. The broad strip samples the full visible top 21.5% of
+   each card, so themes that place the suit symbol in the top-right corner work
+   as well as the classic top-left layout. Matching tests several subpixel
+   translations and scale factors. Red/black color is measured separately to
+   constrain suit candidates.
 5. Visible tableau and free-cell cards are assigned to the 52-card deck with a
    maximum-weight Hungarian assignment. Foundation top cards imply contiguous
    ace-up prefixes, and their lower cards are reserved before tableau/free-cell
@@ -259,9 +261,9 @@ WebGPU inference, or any recognition service:
 6. Cards with weak scores or margins are marked unknown in the position editor.
    If the board is incomplete, unresolved cards are staged in the foundations
    for review. If the FreeCell board is detected but its card art does not
-   match, the import asks you to switch Microsoft Solitaire to the classic card
-   faces and try again. Unsupported screenshots are rejected with guidance to
-   import just the game window.
+   match, the import asks you to switch Microsoft Solitaire to one of its
+   included card themes and try again. Unsupported screenshots are rejected with
+   guidance to import just the game window.
 
 All image processing runs in a Web Worker. The screenshot stays on the device.
 Generated descriptor data is compiled into the local application bundle; no
@@ -273,10 +275,14 @@ Profiles are generated offline from a directory of card faces:
 npm run generate:card-faces
 ```
 
-`scripts/card-face-profiles.config.json` maps profile ids and labels to source
-directories. Additional decks can be generated into the same data file and
-selected by profile id through the recognition worker API. The source card
-images are generator inputs only and are not part of the web build.
+`scripts/card-face-profiles.config.json` maps profile ids and labels to the
+current theme directories in the Microsoft Solitaire package's `uwp_large`
+archive. The generated profiles cover aquarium, autumn, beach, classic, daily
+challenge, dark, fable, forza, halo, high contrast, jumbo, jumbo dark,
+minecraft, retro, Sea of Thieves, Solitaire Celebrates, western, Windows 50,
+and Xbox 20th anniversary. A profile can still be selected explicitly by id
+through the recognition worker API. The source card images are generator inputs
+only and are not part of the web build.
 
 ### Recognition benchmark
 
@@ -287,12 +293,11 @@ test corpus:
 npm run benchmark:recognition
 ```
 
-It evaluates every top-level Microsoft screenshot in
-`test-content/Microsoft Solitaire and Casual Games`. Images with `.json`
-sidecars are scored for exact tableau counts and all 52 card placements.
-Screenshots in `test-content/misc` are treated as non-Microsoft negatives and
-must be rejected. The `non-basic` subdirectory is intentionally excluded
-because it uses different card fronts.
+It evaluates every Microsoft screenshot in
+`test-content/Microsoft Solitaire and Casual Games`, including the themed and
+legacy-layout images under `non-basic`. Images with `.json` sidecars are scored
+for exact tableau counts and all 52 card placements. Screenshots in
+`test-content/misc` are treated as non-Microsoft negatives and must be rejected.
 
 The runner prints per-image results and writes
 `coverage/recognition-v2.json`. The current supplied corpus reports:
@@ -302,8 +307,9 @@ The runner prints per-image results and writes
 - Labeled card placement accuracy: 100%
 - Non-Microsoft false-positive rate: 0%
 
-The sidecars are independent ground truth. One Microsoft portrait sidecar
-contained two visibly swapped jack-suit labels; those two entries were corrected
+The sidecars are independent ground truth. The `non-basic` images include white,
+dark, parchment, jumbo, and stretched-window card layouts. One Microsoft portrait
+sidecar contained two visibly swapped jack-suit labels; those two entries were corrected
 against the screenshot and bundled card faces before using it as a benchmark.
 The Node runner only decodes files and computes metrics; the browser recognition
 path remains the same pure TypeScript engine.

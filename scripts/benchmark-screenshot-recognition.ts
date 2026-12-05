@@ -145,13 +145,40 @@ function percent(value: number): string {
 
 const imageDirectory =
   "test-content/Microsoft Solitaire and Casual Games";
-const images = readdirSync(imageDirectory)
-  .filter((name) => /\.(jpe?g|png)$/i.test(name))
-  .sort();
+
+interface BenchmarkImage {
+  label: string;
+  path: string;
+}
+
+function findBenchmarkImages(
+  directory: string,
+  relativeDirectory = "",
+): BenchmarkImage[] {
+  const images: BenchmarkImage[] = [];
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    const relativeName = relativeDirectory
+      ? join(relativeDirectory, entry.name)
+      : entry.name;
+    const entryPath = join(directory, entry.name);
+    if (entry.isDirectory()) {
+      images.push(...findBenchmarkImages(entryPath, relativeName));
+    } else if (/\.(jpe?g|png)$/i.test(entry.name)) {
+      images.push({
+        label: relativeName.replaceAll("\\", "/"),
+        path: entryPath,
+      });
+    }
+  }
+  return images;
+}
+
+const images = findBenchmarkImages(imageDirectory).sort((left, right) =>
+  left.label.localeCompare(right.label),
+);
 const entries: EntryResult[] = [];
 
-for (const imageName of images) {
-  const imagePath = join(imageDirectory, imageName);
+for (const { label: imageName, path: imagePath } of images) {
   const sidecarPath = `${imagePath}.json`;
   let sidecar: Sidecar | null = null;
   try {

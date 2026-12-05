@@ -42,7 +42,6 @@ const FOUNDATION_DISPLAY_SUITS = [2, 0, 1, 3] as const;
 const FREE_CELL_COUNT = 4;
 const TABLEAU_COUNT = 8;
 const UNCERTAIN_SCORE = 0.34;
-const UNCERTAIN_MARGIN = 0.006;
 
 function clamp(value: number, minimum: number, maximum: number): number {
   return Math.max(minimum, Math.min(maximum, value));
@@ -265,7 +264,9 @@ export function decodeBoard(
   const assignments: DecodedBoard["assignments"] = [];
   const unknownCards: Card[] = [];
   let assignmentConfidence = 0.4;
-  if (nodes.length === remainingDeck.length && nodes.length > 0) {
+  const completeDeckAssignment =
+    nodes.length === remainingDeck.length && nodes.length > 0;
+  if (completeDeckAssignment) {
     const weights = nodes.map((node) =>
       remainingDeck.map((card) => cardScore(node.match, card)),
     );
@@ -294,21 +295,6 @@ export function decodeBoard(
         columns[node.column].push(card);
       } else if (node.kind === "freecell" && node.slot !== undefined) {
         freeCells[node.slot] = card;
-      }
-      const candidate = node.match.candidates.find(
-        (entry) => entry.card === card,
-      );
-      const margin = candidate
-        ? candidate.score -
-          (node.match.candidates.find((entry) => entry.card !== card)?.score ??
-            candidate.score)
-        : 0;
-      if (
-        !candidate ||
-        candidate.score < UNCERTAIN_SCORE ||
-        (margin < UNCERTAIN_MARGIN && node.match.colorConfidence < 0.2)
-      ) {
-        unknownCards.push(card);
       }
     });
     assignmentConfidence =

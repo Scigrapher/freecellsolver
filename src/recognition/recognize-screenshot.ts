@@ -17,8 +17,12 @@ import {
   type Rect,
   type RgbaImage,
 } from "./board-geometry";
-import { matchVisibleCardStrip } from "./card-matcher";
-import { getCardFaceProfile } from "./card-face-profiles";
+import {
+  matchVisibleCardStrip,
+  selectCardFaceProfile,
+  type CardProfileSelectionSample,
+} from "./card-matcher";
+import { getAllCardFaceProfiles } from "./card-face-profiles";
 import type { CardFaceProfile } from "./card-face-profile";
 import {
   analyzeFoundationCards,
@@ -63,7 +67,7 @@ const MIN_GAME_CONFIDENCE = 0.46;
 const MIN_NODE_SCORE = 0.3;
 const MIN_MEAN_STRIP_SCORE = 0.62;
 export const CARD_FACE_NOT_RECOGNIZED_MESSAGE =
-  "The screenshot matches a FreeCell board, but its card faces were not recognized. Switch Microsoft Solitaire to the classic card faces and try again.";
+  "The screenshot matches a FreeCell board, but its card faces were not recognized. Switch Microsoft Solitaire to one of its included card themes and try again.";
 
 function clamp(value: number, minimum: number, maximum: number): number {
   return Math.max(minimum, Math.min(maximum, value));
@@ -253,11 +257,56 @@ function matchTableauNodes(
   return nodes;
 }
 
+function collectProfileSelectionSamples(
+  geometry: BoardGeometry,
+): CardProfileSelectionSample[] {
+  const samples: CardProfileSelectionSample[] = [];
+  for (let column = 0; column < geometry.columns.length; column += 1) {
+    if (geometry.tableauCounts[column] === 0 || samples.length >= 8) {
+      continue;
+    }
+    samples.push({
+      rect: nodeRect(
+        geometry.columns[column].x,
+        geometry.tableauTop,
+        geometry.cardWidth,
+        geometry.cardHeight,
+      ),
+    });
+  }
+  const seenSlots = new Set<number>();
+  for (const card of [...geometry.topCards].sort(
+    (left, right) => right.pixels - left.pixels,
+  )) {
+    if (seenSlots.has(card.slot) || samples.length >= 16) {
+      continue;
+    }
+    seenSlots.add(card.slot);
+    samples.push({
+      rect: nodeRect(
+        card.x,
+        card.y,
+        geometry.cardWidth,
+        geometry.cardHeight,
+      ),
+    });
+  }
+  return samples;
+}
+
 export function recognizeScreenshot(
   image: RgbaImage,
-  profile: CardFaceProfile = getCardFaceProfile(),
+  profileOrProfiles:
+    | CardFaceProfile
+    | readonly CardFaceProfile[] = getAllCardFaceProfiles(),
   progress: ScreenshotProgress = () => {},
 ): ScreenshotRecognition {
+  const profiles = Array.isArray(profileOrProfiles)
+    ? profileOrProfiles
+    : [profileOrProfiles];
+  if (profiles.length === 0) {
+    throw new Error("No card-face profiles are available.");
+  }
   progress({ label: "Locating card positions", progress: 0.08 });
   const detectedGeometry = detectBoardGeometry(image);
   if (!detectedGeometry) {
@@ -265,9 +314,17 @@ export function recognizeScreenshot(
       "The screenshot does not contain a recognizable FreeCell board.",
     );
   }
-  progress({ label: "Loading card-face descriptor profile", progress: 0.2 });
+  progress({ label: "Identifying the card theme", progress: 0.16 });
+  const selectedProfile =
+    profiles.length === 1
+      ? profiles[0]
+      : selectCardFaceProfile(
+          image,
+          collectProfileSelectionSamples(detectedGeometry),
+          profiles,
+        ).profile;
   progress({ label: "Matching top-row cards", progress: 0.3 });
-  const topNodes = matchTopNodes(image, detectedGeometry, profile);
+  const topNodes = matchTopNodes(image, detectedGeometry, selectedProfile);
   const foundation = analyzeFoundationCards(topNodes);
   const freeCellCount = topNodes.filter(
     (node) => node.kind === "freecell",
@@ -281,7 +338,7 @@ export function recognizeScreenshot(
     expectedTableauCards,
   );
   progress({ label: "Matching tableau cards", progress: 0.4 });
-  const tableauNodes = matchTableauNodes(image, geometry, profile);
+  const tableauNodes = matchTableauNodes(image, geometry, selectedProfile);
   const nodes = [...tableauNodes, ...topNodes];
   if (nodes.length < 6) {
     throw new Error(
@@ -328,13 +385,15 @@ export function recognizeScreenshot(
   progress({ label: "Resolving the complete deck", progress: 0.82 });
   const decoded = decodeBoard(geometry, tableauNodes, topNodes);
   const unknownCards = new Set(decoded.unknownCards);
-  for (const { node, card } of decoded.assignments) {
-    const top = node.match.candidates[0];
-    if (
-      top?.card === card &&
-      (node.match.confidence < 0.5 || node.match.margin < 0.004)
-    ) {
-      unknownCards.add(card);
+  if (decoded.snapshot === null) {
+    for (const { node, card } of decoded.assignments) {
+      const top = node.match.candidates[0];
+      if (
+        top?.card === card &&
+        (node.match.confidence < 0.5 || node.match.margin < 0.004)
+      ) {
+        unknownCards.add(card);
+      }
     }
   }
   const finalUnknown = [...unknownCards].sort((left, right) => left - right);
@@ -368,8 +427,8 @@ export function recognizeScreenshot(
     unknownCards: finalUnknown,
     warnings,
     cardFaceProfile: {
-      id: profile.id,
-      label: profile.label,
+      id: selectedProfile.id,
+      label: selectedProfile.label,
     },
     geometry,
     metrics: {
@@ -383,7 +442,7 @@ export function recognizeScreenshot(
       geometry,
       nodes,
       gameConfidence,
-      profile,
+      selectedProfile,
     ),
   };
 }

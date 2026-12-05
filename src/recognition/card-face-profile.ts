@@ -1,6 +1,6 @@
 import { CARD_COUNT, RANK_LABELS, SUITS } from "../solver/cards";
 
-export const CARD_FACE_PROFILE_ENCODING = "int8-base64/v1";
+export const CARD_FACE_PROFILE_ENCODING = "int8-base64/v2";
 export const CARD_FACE_PROFILE_QUANTIZATION_SCALE = 16;
 
 export interface CardFaceProfileLayout {
@@ -40,12 +40,12 @@ export interface EncodedCardFaceProfile {
   layout: CardFaceProfileLayout;
   suitIsRed: boolean[];
   rankTemplates: string[][];
-  suitTemplates: string[];
+  suitTemplates: string[][];
   stripTemplates: string[];
 }
 
 export interface CardFaceProfileData {
-  schemaVersion: 1;
+  schemaVersion: 2;
   encoding: typeof CARD_FACE_PROFILE_ENCODING;
   quantizationScale: number;
   defaultProfileId: string;
@@ -59,7 +59,7 @@ export interface CardFaceProfile {
   layout: CardFaceProfileLayout;
   suitIsRed: readonly boolean[];
   rankTemplates: readonly (readonly Float32Array[])[];
-  suitTemplates: readonly Float32Array[];
+  suitTemplates: readonly (readonly Float32Array[])[];
   stripTemplates: readonly Float32Array[];
 }
 
@@ -158,7 +158,7 @@ export function decodeQuantizedDescriptor(
 export function validateCardFaceProfileData(
   data: CardFaceProfileData,
 ): void {
-  if (data.schemaVersion !== 1) {
+  if (data.schemaVersion !== 2) {
     throw new Error(`Unsupported card-face profile schema ${data.schemaVersion}.`);
   }
   if (data.encoding !== CARD_FACE_PROFILE_ENCODING) {
