@@ -62,6 +62,8 @@ const GAME_NAME = "Microsoft Solitaire FreeCell";
 const MIN_GAME_CONFIDENCE = 0.46;
 const MIN_NODE_SCORE = 0.3;
 const MIN_MEAN_STRIP_SCORE = 0.62;
+export const CARD_FACE_NOT_RECOGNIZED_MESSAGE =
+  "The screenshot matches a FreeCell board, but its card faces were not recognized. Switch Microsoft Solitaire to the classic card faces and try again.";
 
 function clamp(value: number, minimum: number, maximum: number): number {
   return Math.max(minimum, Math.min(maximum, value));
@@ -320,9 +322,7 @@ export function recognizeScreenshot(
     meanStripScore < MIN_MEAN_STRIP_SCORE ||
     gameConfidence < MIN_GAME_CONFIDENCE
   ) {
-    throw new Error(
-      "The screenshot matches a FreeCell-like grid, but not the supported Microsoft card faces.",
-    );
+    throw new Error(CARD_FACE_NOT_RECOGNIZED_MESSAGE);
   }
 
   progress({ label: "Resolving the complete deck", progress: 0.82 });

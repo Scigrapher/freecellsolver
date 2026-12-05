@@ -258,8 +258,10 @@ WebGPU inference, or any recognition service:
    assignment. This resolves ambiguity without guessing duplicate cards.
 6. Cards with weak scores or margins are marked unknown in the position editor.
    If the board is incomplete, unresolved cards are staged in the foundations
-   for review. If the grid or card art does not match, the import is rejected
-   with guidance to import just the game window.
+   for review. If the FreeCell board is detected but its card art does not
+   match, the import asks you to switch Microsoft Solitaire to the classic card
+   faces and try again. Unsupported screenshots are rejected with guidance to
+   import just the game window.
 
 All image processing runs in a Web Worker. The screenshot stays on the device.
 Generated descriptor data is compiled into the local application bundle; no
