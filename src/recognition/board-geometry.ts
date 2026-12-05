@@ -27,6 +27,7 @@ export interface BoardGeometry {
   topRowTop: number;
   tableauPitch: number;
   stackStep: number;
+  columnSteps: number[];
   columns: Rect[];
   topSlots: Rect[];
   topCards: TopCardBlob[];
@@ -320,6 +321,99 @@ function clusterY(
   return clusters.map((cluster) => Math.round(cluster.mean));
 }
 
+function detectColumnStack(
+  image: RgbaImage,
+  blob: CardBlob,
+  cardWidth: number,
+  cardHeight: number,
+): { count: number; step: number } | null {
+  const left = Math.max(0, Math.floor(blob.x + blob.width * 0.08));
+  const right = Math.min(
+    image.width,
+    Math.ceil(blob.x + blob.width * 0.92),
+  );
+  const top = Math.max(0, Math.floor(blob.y));
+  const bottom = Math.min(image.height, Math.ceil(blob.y + blob.height));
+  if (right - left < 8 || bottom - top < 8) {
+    return null;
+  }
+  const peaks: Array<{ y: number; fraction: number }> = [];
+  for (let y = top + 1; y < bottom; y += 1) {
+    let strong = 0;
+    let samples = 0;
+    for (let x = left; x < right; x += 2) {
+      const offset = (y * image.width + x) * 4;
+      const previous = offset - image.width * 4;
+      const luma =
+        image.data[offset] * 0.2126 +
+        image.data[offset + 1] * 0.7152 +
+        image.data[offset + 2] * 0.0722;
+      const previousLuma =
+        image.data[previous] * 0.2126 +
+        image.data[previous + 1] * 0.7152 +
+        image.data[previous + 2] * 0.0722;
+      strong += Math.abs(luma - previousLuma) > 12 ? 1 : 0;
+      samples += 1;
+    }
+    const fraction = strong / Math.max(1, samples);
+    if (fraction >= 0.8) {
+      peaks.push({ y, fraction });
+    }
+  }
+  if (peaks.length === 0) {
+    return null;
+  }
+
+  const clustered: Array<{ y: number; fraction: number }> = [];
+  const clusterTolerance = Math.max(4, cardWidth * 0.03);
+  for (const peak of peaks) {
+    const current = clustered.at(-1);
+    if (!current || peak.y - current.y > clusterTolerance) {
+      clustered.push({ ...peak });
+      continue;
+    }
+    current.y = (current.y + peak.y) / 2;
+    current.fraction = Math.max(current.fraction, peak.fraction);
+  }
+
+  const minimumGap = cardWidth * 0.18;
+  const maximumGap = cardHeight * 0.68;
+  const gaps = clustered.flatMap((peak, index) => {
+    const next = clustered[index + 1];
+    if (!next) {
+      return [];
+    }
+    const gap = next.y - peak.y;
+    return gap >= minimumGap && gap <= maximumGap ? [gap] : [];
+  });
+  if (gaps.length === 0) {
+    return { count: 1, step: 0 };
+  }
+  const step = median(gaps);
+  let current = clustered[0].y;
+  let expected = current + step;
+  let count = 1;
+  for (let index = 1; index < clustered.length; index += 1) {
+    const peak = clustered[index];
+    if (peak.y <= current + step * 0.45) {
+      continue;
+    }
+    if (Math.abs(peak.y - expected) > step * 0.35) {
+      if (peak.y > expected + step * 0.35) {
+        break;
+      }
+      continue;
+    }
+    current = peak.y;
+    count += 1;
+    expected = current + step;
+  }
+  return {
+    count,
+    step: count <= 1 ? 0 : Math.max(0, (current - clustered[0].y) / (count - 1)),
+  };
+}
+
 function fitTableauLattice(
   observedX: readonly number[],
   imageWidth: number,
@@ -412,10 +506,16 @@ function inferCounts(
   columnBlobs: ReadonlyArray<CardBlob | null>,
   cardWidth: number,
   cardHeight: number,
-): { counts: number[]; step: number; residual: number } {
+): {
+  counts: number[];
+  step: number;
+  columnSteps: number[];
+  residual: number;
+} {
   let best = {
     counts: columnBlobs.map(() => 0),
     step: cardWidth * STACK_STEP_RATIO,
+    columnSteps: columnBlobs.map(() => cardWidth * STACK_STEP_RATIO),
     residual: Number.POSITIVE_INFINITY,
   };
   for (
@@ -439,10 +539,157 @@ function inferCounts(
     residual /= Math.max(1, columnBlobs.filter(Boolean).length);
     residual += Math.abs(step - cardWidth * STACK_STEP_RATIO) * 0.45;
     if (residual < best.residual) {
-      best = { counts, step, residual };
+      best = {
+        counts,
+        step,
+        columnSteps: counts.map((count, index) =>
+          columnStep(columnBlobs[index], count, cardHeight, step),
+        ),
+        residual,
+      };
     }
   }
   return best;
+}
+
+function columnStep(
+  blob: CardBlob | null,
+  count: number,
+  cardHeight: number,
+  fallback: number,
+): number {
+  if (!blob || count <= 1) {
+    return fallback;
+  }
+  return Math.max(0, (blob.height - cardHeight) / (count - 1));
+}
+
+function clampCountStep(
+  step: number,
+  cardWidth: number,
+): number {
+  return clamp(step, cardWidth * 0.18, cardWidth * 0.56);
+}
+
+/**
+ * Foundation cards are represented by a single visible top card. Once those
+ * cards and free cells are known, the remaining deck fixes the exact number of
+ * tableau cards. Tall columns can use a smaller stack step than short columns,
+ * so distribute any missing cards where they require the least change from the
+ * fitted step rather than relying on one image-wide step.
+ */
+export function adjustTableauCountsForDeck(
+  geometry: BoardGeometry,
+  expectedTableauCards: number,
+): BoardGeometry {
+  const observed = geometry.observedColumns;
+  if (
+    observed.length === 0 ||
+    expectedTableauCards < 0 ||
+    expectedTableauCards > 52
+  ) {
+    return geometry;
+  }
+  const counts = [...geometry.tableauCounts];
+  let total = counts.reduce((sum, count) => sum + count, 0);
+  const observedSteps = geometry.columnSteps
+    .filter((step, index) => counts[index] > 1 && step > 0)
+    .sort((left, right) => left - right);
+  const referenceStep =
+    observedSteps.length === 0
+      ? geometry.stackStep
+      : observedSteps[Math.floor(observedSteps.length / 2)];
+  const maximumObservedHeight = Math.max(
+    1,
+    ...observed.map(({ blob }) => blob.height),
+  );
+
+  const nextCountScore = (
+    column: number,
+    count: number,
+    direction: "add" | "remove",
+  ): number | null => {
+    const blob = observed.find((entry) => entry.column === column)?.blob;
+    if (!blob || count < 1 || count > 20) {
+      return null;
+    }
+    const step = clampCountStep(
+      columnStep(blob, count, geometry.cardHeight, referenceStep),
+      geometry.cardWidth,
+    );
+    const stepPenalty = Math.abs(step - referenceStep) / referenceStep;
+    const heightWeight = blob.height / maximumObservedHeight;
+    return direction === "add"
+      ? stepPenalty - heightWeight * 0.35
+      : stepPenalty + heightWeight * 0.35;
+  };
+
+  while (total < expectedTableauCards) {
+    let selected = -1;
+    let selectedCount = 1;
+    let selectedScore = Number.POSITIVE_INFINITY;
+    for (const { column } of observed) {
+      const count = counts[column] + 1;
+      const score = nextCountScore(column, count, "add");
+      if (score !== null && score < selectedScore) {
+        selected = column;
+        selectedCount = count;
+        selectedScore = score;
+      }
+    }
+    if (selected < 0) {
+      break;
+    }
+    counts[selected] = selectedCount;
+    total += 1;
+  }
+
+  while (total > expectedTableauCards) {
+    let selected = -1;
+    let selectedCount = 1;
+    let selectedScore = Number.POSITIVE_INFINITY;
+    for (const { column } of observed) {
+      const count = counts[column] - 1;
+      const score = nextCountScore(column, count, "remove");
+      if (score !== null && score < selectedScore) {
+        selected = column;
+        selectedCount = count;
+        selectedScore = score;
+      }
+    }
+    if (selected < 0) {
+      break;
+    }
+    counts[selected] = selectedCount;
+    total -= 1;
+  }
+
+  if (total === geometry.tableauCounts.reduce((sum, count) => sum + count, 0)) {
+    return geometry;
+  }
+  const columnSteps = counts.map((count, column) => {
+    const blob = observed.find((entry) => entry.column === column)?.blob;
+    return clampCountStep(
+      columnStep(blob ?? null, count, geometry.cardHeight, referenceStep),
+      geometry.cardWidth,
+    );
+  });
+  const stackSteps = columnSteps
+    .filter((_, column) => counts[column] > 1)
+    .sort((left, right) => left - right);
+  return {
+    ...geometry,
+    tableauCounts: counts,
+    columnSteps,
+    stackStep:
+      stackSteps.length === 0
+        ? geometry.stackStep
+        : stackSteps[Math.floor(stackSteps.length / 2)],
+    warnings: [
+      ...geometry.warnings,
+      "Tableau card counts were reconciled against the remaining deck.",
+    ],
+  };
 }
 
 function topSlotLayout(
@@ -519,6 +766,23 @@ export function detectBoardGeometry(image: RgbaImage): BoardGeometry | null {
     }
   });
   const countFit = inferCounts(columnBlobs, cardWidth, cardHeight);
+  const edgeFits = columnBlobs.map((blob) =>
+    blob ? detectColumnStack(image, blob, cardWidth, cardHeight) : null,
+  );
+  const tableauCounts = countFit.counts.map((fallbackCount, column) =>
+    edgeFits[column]?.count ?? fallbackCount,
+  );
+  const columnSteps = countFit.columnSteps.map((fallbackStep, column) => {
+    const detected = edgeFits[column];
+    return detected && detected.step > 0 ? detected.step : fallbackStep;
+  });
+  const observedStackSteps = columnSteps
+    .filter((_, column) => tableauCounts[column] > 1)
+    .sort((left, right) => left - right);
+  const stackStep =
+    observedStackSteps.length === 0
+      ? countFit.step
+      : observedStackSteps[Math.floor(observedStackSteps.length / 2)];
   const topRowTop =
     topRowObserved ??
     Math.max(
@@ -581,11 +845,14 @@ export function detectBoardGeometry(image: RgbaImage): BoardGeometry | null {
     tableauTop,
     topRowTop,
     tableauPitch: Math.round(lattice.pitch * 100) / 100,
-    stackStep: Math.round(countFit.step * 100) / 100,
+    stackStep: Math.round(stackStep * 100) / 100,
+    columnSteps: columnSteps.map(
+      (step) => Math.round(step * 100) / 100,
+    ),
     columns,
     topSlots: slots,
     topCards,
-    tableauCounts: countFit.counts,
+    tableauCounts,
     observedColumns,
     confidence: structureConfidence,
     warnings,

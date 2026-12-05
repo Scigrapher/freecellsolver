@@ -126,7 +126,7 @@ export function maximumWeightAssignment(
   return [...assignment];
 }
 
-function foundationCards(
+export function analyzeFoundationCards(
   topNodes: readonly RecognitionNode[],
 ): {
   counts: number[];
@@ -238,7 +238,7 @@ export function decodeBoard(
   topNodes: readonly RecognitionNode[],
 ): DecodedBoard {
   const warnings = [...geometry.warnings];
-  const foundation = foundationCards(topNodes);
+  const foundation = analyzeFoundationCards(topNodes);
   warnings.push(...foundation.warnings);
   const remainingDeck = sortedDeck().filter(
     (card) => !foundation.reserved.has(card),
@@ -320,7 +320,10 @@ export function decodeBoard(
       `Detected ${nodes.length} visible tableau/free-cell cards, but the unassigned deck contains ${remainingDeck.length}. Unresolved cards were staged for review.`,
     );
     for (const node of nodes) {
-      const best = node.match.candidates[0];
+      const best =
+        node.match.candidates.find((candidate) =>
+          remainingDeck.includes(candidate.card),
+        ) ?? node.match.candidates[0];
       if (!best) {
         continue;
       }
@@ -330,7 +333,13 @@ export function decodeBoard(
       } else if (node.kind === "freecell" && node.slot !== undefined) {
         freeCells[node.slot] = best.card;
       }
-      unknownCards.push(best.card);
+      if (
+        best.score < UNCERTAIN_SCORE ||
+        node.match.confidence < 0.38 ||
+        node.match.color === "unknown"
+      ) {
+        unknownCards.push(best.card);
+      }
     }
   }
 

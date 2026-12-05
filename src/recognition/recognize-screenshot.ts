@@ -11,6 +11,7 @@ import type {
   RecognitionDiagnosticsSnapshot,
 } from "../ui/recognition-diagnostics";
 import {
+  adjustTableauCountsForDeck,
   detectBoardGeometry,
   type BoardGeometry,
   type Rect,
@@ -23,6 +24,7 @@ import {
   type ReferenceTemplateSet,
 } from "./card-matcher";
 import {
+  analyzeFoundationCards,
   decodeBoard,
   type RecognitionNode,
 } from "./decode-board";
@@ -181,35 +183,12 @@ function nodeRect(
   };
 }
 
-function matchNodes(
+function matchTopNodes(
   image: RgbaImage,
   geometry: BoardGeometry,
   templates: ReferenceTemplateSet,
 ): RecognitionNode[] {
   const nodes: RecognitionNode[] = [];
-  for (let column = 0; column < geometry.columns.length; column += 1) {
-    const count = geometry.tableauCounts[column];
-    for (let row = 0; row < count; row += 1) {
-      const rect = nodeRect(
-        geometry.columns[column].x,
-        geometry.tableauTop + row * geometry.stackStep,
-        geometry.cardWidth,
-        geometry.cardHeight,
-      );
-      nodes.push({
-        kind: "tableau",
-        column,
-        row,
-        rect,
-        match: matchCardFace(
-          image,
-          rect,
-          templates,
-          geometry.stackStep,
-        ),
-      });
-    }
-  }
   const seenSlots = new Set<number>();
   for (const card of [...geometry.topCards].sort(
     (left, right) => right.pixels - left.pixels,
@@ -239,22 +218,68 @@ function matchNodes(
   return nodes;
 }
 
+function matchTableauNodes(
+  image: RgbaImage,
+  geometry: BoardGeometry,
+  templates: ReferenceTemplateSet,
+): RecognitionNode[] {
+  const nodes: RecognitionNode[] = [];
+  for (let column = 0; column < geometry.columns.length; column += 1) {
+    const count = geometry.tableauCounts[column];
+    const step =
+      geometry.columnSteps[column] > 0
+        ? geometry.columnSteps[column]
+        : geometry.stackStep;
+    for (let row = 0; row < count; row += 1) {
+      const rect = nodeRect(
+        geometry.columns[column].x,
+        geometry.tableauTop + row * step,
+        geometry.cardWidth,
+        geometry.cardHeight,
+      );
+      nodes.push({
+        kind: "tableau",
+        column,
+        row,
+        rect,
+        match: matchCardFace(image, rect, templates, step),
+      });
+    }
+  }
+  return nodes;
+}
+
 export function recognizeScreenshot(
   image: RgbaImage,
   references: readonly ReferenceCard[],
   progress: ScreenshotProgress = () => {},
 ): ScreenshotRecognition {
   progress({ label: "Locating card positions", progress: 0.08 });
-  const geometry = detectBoardGeometry(image);
-  if (!geometry) {
+  const detectedGeometry = detectBoardGeometry(image);
+  if (!detectedGeometry) {
     throw new Error(
       "The screenshot does not contain a recognizable FreeCell board.",
     );
   }
   progress({ label: "Loading card-face references", progress: 0.2 });
   const templates = buildReferenceTemplates(references);
-  progress({ label: "Matching card faces", progress: 0.32 });
-  const nodes = matchNodes(image, geometry, templates);
+  progress({ label: "Matching top-row cards", progress: 0.3 });
+  const topNodes = matchTopNodes(image, detectedGeometry, templates);
+  const foundation = analyzeFoundationCards(topNodes);
+  const freeCellCount = topNodes.filter(
+    (node) => node.kind === "freecell",
+  ).length;
+  const expectedTableauCards =
+    52 -
+    foundation.counts.reduce((total, count) => total + count, 0) -
+    freeCellCount;
+  const geometry = adjustTableauCountsForDeck(
+    detectedGeometry,
+    expectedTableauCards,
+  );
+  progress({ label: "Matching tableau cards", progress: 0.4 });
+  const tableauNodes = matchTableauNodes(image, geometry, templates);
+  const nodes = [...tableauNodes, ...topNodes];
   if (nodes.length < 6) {
     throw new Error(
       "Not enough visible cards were found to identify a FreeCell game.",
@@ -300,8 +325,6 @@ export function recognizeScreenshot(
   }
 
   progress({ label: "Resolving the complete deck", progress: 0.82 });
-  const tableauNodes = nodes.filter((node) => node.kind === "tableau");
-  const topNodes = nodes.filter((node) => node.kind !== "tableau");
   const decoded = decodeBoard(geometry, tableauNodes, topNodes);
   const unknownCards = new Set(decoded.unknownCards);
   for (const { node, card } of decoded.assignments) {
