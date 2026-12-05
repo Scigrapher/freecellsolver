@@ -1,16 +1,10 @@
 /// <reference lib="webworker" />
 
-import {
-  cardCode,
-  parseCard,
-  sortedDeck,
-} from "../solver/cards";
 import type { ScreenshotRecognizerRequest } from "./screenshot-recognizer-protocol";
-import type { ReferenceCard } from "./card-matcher";
+import { getCardFaceProfile } from "./card-face-profiles";
 import { recognizeScreenshot } from "./recognize-screenshot";
 
 const worker = self as unknown as DedicatedWorkerGlobalScope;
-let referencesPromise: Promise<ReferenceCard[]> | null = null;
 
 async function decodeBitmap(bitmap: ImageBitmap): Promise<ImageData> {
   const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
@@ -25,40 +19,6 @@ async function decodeBitmap(bitmap: ImageBitmap): Promise<ImageData> {
   return context.getImageData(0, 0, bitmap.width, bitmap.height);
 }
 
-async function loadReferences(cardBaseUrl: string): Promise<ReferenceCard[]> {
-  if (referencesPromise) {
-    return referencesPromise;
-  }
-  referencesPromise = (async () => {
-    const cards: ReferenceCard[] = [];
-    for (const card of sortedDeck()) {
-      const token = cardCode(card);
-      const response = await fetch(`${cardBaseUrl}/${token}.png`, {
-        cache: "force-cache",
-      });
-      if (!response.ok) {
-        throw new Error(
-          `Could not load card reference ${token} (${response.status}).`,
-        );
-      }
-      const bitmap = await createImageBitmap(await response.blob());
-      try {
-        const image = await decodeBitmap(bitmap);
-        cards.push({
-          card: parseCard(token),
-          data: image.data,
-          width: image.width,
-          height: image.height,
-        });
-      } finally {
-        bitmap.close();
-      }
-    }
-    return cards;
-  })();
-  return referencesPromise;
-}
-
 worker.addEventListener(
   "message",
   async (event: MessageEvent<ScreenshotRecognizerRequest>) => {
@@ -67,10 +27,8 @@ worker.addEventListener(
       return;
     }
     try {
-      const [references, screenshotBitmap] = await Promise.all([
-        loadReferences(request.cardBaseUrl),
-        createImageBitmap(request.file),
-      ]);
+      const profile = getCardFaceProfile(request.cardFaceProfileId);
+      const screenshotBitmap = await createImageBitmap(request.file);
       try {
         const screenshot = await decodeBitmap(screenshotBitmap);
         const result = recognizeScreenshot(
@@ -79,7 +37,7 @@ worker.addEventListener(
             width: screenshot.width,
             height: screenshot.height,
           },
-          references,
+          profile,
           (update) => {
             worker.postMessage({
               type: "progress",

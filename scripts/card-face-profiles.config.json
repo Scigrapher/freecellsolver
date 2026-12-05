@@ -1,0 +1,10 @@
+{
+  "defaultProfileId": "ms-classic",
+  "profiles": [
+    {
+      "id": "ms-classic",
+      "label": "Microsoft Solitaire Classic",
+      "directory": "test-content/MS Solitaire classic cards"
+    }
+  ]
+}

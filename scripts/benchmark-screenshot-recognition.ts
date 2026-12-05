@@ -6,14 +6,12 @@ import {
   CARD_COUNT,
   cardCode,
   parseCard,
-  sortedDeck,
   type Card,
 } from "../src/solver/cards";
 import {
   recognizeScreenshot,
   type ScreenshotRecognition,
 } from "../src/recognition/recognize-screenshot";
-import type { ReferenceCard } from "../src/recognition/card-matcher";
 import type { RgbaImage } from "../src/recognition/board-geometry";
 
 interface Sidecar {
@@ -73,19 +71,6 @@ function decodeImage(path: string): RgbaImage {
     width: image.width,
     height: image.height,
   };
-}
-
-function loadReferences(directory: string): ReferenceCard[] {
-  return sortedDeck().map((card) => {
-    const token = cardCode(card);
-    const image = decodeImage(join(directory, `${token}.png`));
-    return {
-      card,
-      data: image.data,
-      width: image.width,
-      height: image.height,
-    };
-  });
 }
 
 function expectedPosition(sidecar: Sidecar): {
@@ -160,8 +145,6 @@ function percent(value: number): string {
 
 const imageDirectory =
   "test-content/Microsoft Solitaire and Casual Games";
-const cardDirectory = "test-content/MS Solitaire classic cards";
-const references = loadReferences(cardDirectory);
 const images = readdirSync(imageDirectory)
   .filter((name) => /\.(jpe?g|png)$/i.test(name))
   .sort();
@@ -179,7 +162,7 @@ for (const imageName of images) {
   const image = decodeImage(imagePath);
   const started = performance.now();
   try {
-    const result = recognizeScreenshot(image, references);
+    const result = recognizeScreenshot(image);
     const grading = sidecar ? scoreRecognition(result, sidecar) : null;
     entries.push({
       image: imageName,
@@ -258,7 +241,7 @@ const negativeEntries = readdirSync(negativeDirectory)
     const image = decodeImage(join(negativeDirectory, imageName));
     const started = performance.now();
     try {
-      const result = recognizeScreenshot(image, references);
+      const result = recognizeScreenshot(image);
       process.stdout.write(
         `${imageName}: false positive (game ${percent(
           result.gameConfidence,

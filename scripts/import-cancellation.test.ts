@@ -39,7 +39,7 @@ describe("image import cancellation", () => {
   it("passes an abort signal through the local recognition worker", () => {
     expect(appSource).toContain("{ signal: controller.signal }");
     expect(imageImportSource).toContain(
-      "runRecognitionWorker(file, progress, options.signal)",
+      "runRecognitionWorker(file, progress, options)",
     );
     expect(imageImportSource).toContain(
       'signal?.addEventListener("abort", onAbort, { once: true });',

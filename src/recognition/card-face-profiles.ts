@@ -1,0 +1,94 @@
+import { CARD_COUNT, RANK_LABELS, SUITS } from "../solver/cards";
+import profileData from "./profiles/ms-classic.profile.json";
+import {
+  CARD_FACE_PROFILE_ENCODING,
+  CARD_FACE_PROFILE_QUANTIZATION_SCALE,
+  decodeQuantizedDescriptor,
+  validateCardFaceProfileData,
+  type CardFaceProfile,
+  type CardFaceProfileData,
+  type EncodedCardFaceProfile,
+} from "./card-face-profile";
+
+const data = profileData as unknown as CardFaceProfileData;
+validateCardFaceProfileData(data);
+
+if (data.encoding !== CARD_FACE_PROFILE_ENCODING) {
+  throw new Error("The generated card-face profile encoding is unsupported.");
+}
+
+export const DEFAULT_CARD_FACE_PROFILE_ID = data.defaultProfileId;
+
+export interface CardFaceProfileSummary {
+  id: string;
+  label: string;
+  cardCount: number;
+}
+
+export const CARD_FACE_PROFILE_SUMMARIES: readonly CardFaceProfileSummary[] =
+  data.profiles.map((profile) => ({
+    id: profile.id,
+    label: profile.label,
+    cardCount: profile.stripTemplates.length,
+  }));
+
+const profileCache = new Map<string, CardFaceProfile>();
+
+export function getCardFaceProfile(
+  id = DEFAULT_CARD_FACE_PROFILE_ID,
+): CardFaceProfile {
+  const cached = profileCache.get(id);
+  if (cached) {
+    return cached;
+  }
+  const encoded = data.profiles.find((profile) => profile.id === id);
+  if (!encoded) {
+    throw new Error(`Unknown card-face profile "${id}".`);
+  }
+  const decoded = decodeProfile(encoded, data.quantizationScale);
+  profileCache.set(id, decoded);
+  return decoded;
+}
+
+function decodeProfile(
+  profile: EncodedCardFaceProfile,
+  scale: number,
+): CardFaceProfile {
+  const rankLength = profile.layout.rankSize * profile.layout.rankSize * 2;
+  const suitLength = profile.layout.suitSize * profile.layout.suitSize;
+  const stripLength =
+    profile.layout.stripWidth * profile.layout.stripHeight * 2;
+  return {
+    id: profile.id,
+    label: profile.label,
+    cardAspectRatio: profile.cardAspectRatio,
+    layout: profile.layout,
+    suitIsRed: [...profile.suitIsRed],
+    rankTemplates: profile.rankTemplates.map((templates) =>
+      templates.map((template) =>
+        decodeQuantizedDescriptor(template, rankLength, scale),
+      ),
+    ),
+    suitTemplates: profile.suitTemplates.map((template) =>
+      decodeQuantizedDescriptor(template, suitLength, scale),
+    ),
+    stripTemplates: profile.stripTemplates.map((template) =>
+      decodeQuantizedDescriptor(template, stripLength, scale),
+    ),
+  };
+}
+
+export function assertGeneratedProfileCoverage(): void {
+  const profile = getCardFaceProfile();
+  if (profile.stripTemplates.length !== CARD_COUNT) {
+    throw new Error("The default profile does not cover all cards.");
+  }
+  if (profile.rankTemplates.length !== RANK_LABELS.length) {
+    throw new Error("The default profile does not cover all ranks.");
+  }
+  if (profile.suitTemplates.length !== SUITS.length) {
+    throw new Error("The default profile does not cover all suits.");
+  }
+}
+
+export { CARD_FACE_PROFILE_QUANTIZATION_SCALE };

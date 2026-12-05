@@ -215,7 +215,7 @@ The solver has no DOM dependencies:
 - `src/solver/validation.ts` - full-solution replay, legality checks, and supermove expansion
 - `scripts/node-parallel.ts` - Node worker-thread branch partitioning for the headless runner
 - `scripts/thread-search.worker.ts` - Node worker-side branch search
-- `src/recognition/` - local board geometry, card-face correlation, deck assignment, and recognition worker
+- `src/recognition/` - local board geometry, compact card-face descriptor profiles, deck assignment, and recognition worker
 - `src/ui/` - position editor, screenshot import workflow, board renderer, timeline, and animation
 - `vite.config.ts` - production build and generated offline service worker
 
@@ -242,11 +242,16 @@ WebGPU inference, or any recognition service:
    screenshot-specific coordinates.
 3. Free-cell and foundation positions are reconstructed as two centered
    four-slot groups. Occupied top-row cards are assigned to their exact slot.
-4. Rank and suit are classified by normalized correlation against the 52
-   bundled Microsoft card images in `public/recognition/cards/`. The matcher
-   compares the rank glyph, the small suit glyph, and a wider theme-tolerant
-   card strip at several subpixel translations and scale factors. Red/black
-   color is measured separately to constrain suit candidates.
+4. Rank and suit are classified by normalized correlation against precomputed
+   descriptor profiles in
+   `src/recognition/profiles/ms-classic.profile.json`. The runtime never fetches
+   or decodes card images. The profile quantizes rank, small-suit, and wider
+   theme-tolerant strip descriptors to int8 values and stores them as compact
+   base64 data. The broad strip descriptor samples only the guaranteed-visible
+   top 21.5% of each card; the rank and suit glyph windows stay within the top
+   27% and adapt when a card is more tightly stacked. Matching tests several
+   subpixel translations and scale factors. Red/black color is measured
+   separately to constrain suit candidates.
 5. Visible tableau and free-cell cards are assigned to the 52-card deck with a
    maximum-weight Hungarian assignment. Foundation top cards imply contiguous
    ace-up prefixes, and their lower cards are reserved before tableau/free-cell
@@ -256,9 +261,20 @@ WebGPU inference, or any recognition service:
    for review. If the grid or card art does not match, the import is rejected
    with guidance to import just the game window.
 
-All bootstrapping runs in a Web Worker. The screenshot and 52 card-reference
-PNGs stay on the device, and the service worker precaches the references for
-offline use after the app is loaded.
+All image processing runs in a Web Worker. The screenshot stays on the device.
+Generated descriptor data is compiled into the local application bundle; no
+card-face images are packaged or requested at runtime.
+
+Profiles are generated offline from a directory of card faces:
+
+```powershell
+npm run generate:card-faces
+```
+
+`scripts/card-face-profiles.config.json` maps profile ids and labels to source
+directories. Additional decks can be generated into the same data file and
+selected by profile id through the recognition worker API. The source card
+images are generator inputs only and are not part of the web build.
 
 ### Recognition benchmark
 
@@ -298,8 +314,8 @@ solver waits for the shell worker to control the page before starting worker
 threads. On the first online visit, `service-worker.js` precaches:
 
 - the HTML, CSS, JavaScript, and local font files
-- the solver and screenshot-recognition Web Workers
-- the 52 Microsoft Solitaire card-reference PNGs
+- the solver and screenshot-recognition Web Workers, including their compact
+  descriptor data
 - the manifest and icon
 
 After that install completes, the app and solver can be reloaded and used with
@@ -307,7 +323,7 @@ no network connection. Concurrent searches share cache entries and in-flight
 downloads for the versioned worker URL. A new build gets a new cache name; the
 next online visit installs the new app shell and removes the old cache.
 
-Because the card-reference PNGs, worker code, and service-worker shell are
+Because the worker code, descriptor data, and service-worker shell are
 precached together, screenshot recognition works offline immediately after the
 production app has been loaded and installed.
 

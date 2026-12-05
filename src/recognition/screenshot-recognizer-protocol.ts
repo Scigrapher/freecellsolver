@@ -3,7 +3,7 @@ import type { ScreenshotRecognition } from "./recognize-screenshot";
 export interface ScreenshotRecognizerRequest {
   type: "recognize";
   file: File;
-  cardBaseUrl: string;
+  cardFaceProfileId?: string;
 }
 
 export type ScreenshotRecognizerResponse =

@@ -9,91 +9,91 @@
       "image": "91R0APf9x8L.jpg",
       "detected": false,
       "confidence": 0,
-      "runtimeMs": 8815.958799999993
+      "runtimeMs": 8390.1956
     },
     {
       "image": "apps.2999.9007199266467036.15a415a1-dbd4-4eb9-afcd-2520d5646edc.jpg",
       "detected": false,
       "confidence": 0,
-      "runtimeMs": 8967.622199999998
+      "runtimeMs": 8613.909299999992
     },
     {
       "image": "freecell_en.jpg",
       "detected": false,
       "confidence": 0,
-      "runtimeMs": 9873.983300000007
+      "runtimeMs": 7751.7016999999905
     },
     {
       "image": "how-to-play-freecell_1@2x.jpg",
       "detected": false,
       "confidence": 0,
-      "runtimeMs": 3619.5449999999983
+      "runtimeMs": 3194.522100000002
     },
     {
       "image": "image001.jpg",
       "detected": false,
       "confidence": 0,
-      "runtimeMs": 3430.6301999999996
+      "runtimeMs": 3071.1417999999976
     },
     {
       "image": "image002.jpg",
       "detected": false,
       "confidence": 0,
-      "runtimeMs": 7661.209000000003
+      "runtimeMs": 6940.366299999994
     },
     {
       "image": "image003.jpg",
       "detected": false,
       "confidence": 0,
-      "runtimeMs": 9792.213500000013
+      "runtimeMs": 8628.093300000008
     },
     {
       "image": "image004.jpg",
       "detected": false,
       "confidence": 0,
-      "runtimeMs": 4315.162799999991
+      "runtimeMs": 3738.1577999999863
     },
     {
       "image": "image005.jpg",
       "detected": false,
       "confidence": 0,
-      "runtimeMs": 11818.886899999998
+      "runtimeMs": 7810.948799999998
     },
     {
       "image": "image006.jpg",
       "detected": false,
       "confidence": 0,
-      "runtimeMs": 84.06070000000182
+      "runtimeMs": 72.5515000000014
     },
     {
       "image": "image007.jpg",
       "detected": false,
       "confidence": 0,
-      "runtimeMs": 21.447299999999814
+      "runtimeMs": 13.020699999993667
     },
     {
       "image": "image008.jpg",
       "detected": false,
       "confidence": 0,
-      "runtimeMs": 10960.926299999992
+      "runtimeMs": 7512.762000000002
     },
     {
       "image": "screen-5.jpg",
       "detected": false,
       "confidence": 0,
-      "runtimeMs": 11825.073699999979
+      "runtimeMs": 8180.480800000005
     },
     {
       "image": "ss_6c3b3840e519b8bdf04235f50147702eb0a214da.1920x1080.jpg",
       "detected": false,
       "confidence": 0,
-      "runtimeMs": 5400.574899999978
+      "runtimeMs": 3398.2720999999874
     },
     {
       "image": "ss_c57b1eefa7fd8a4280b0ffb3e07fec0e79783429.1920x1080.jpg",
       "detected": false,
       "confidence": 0,
-      "runtimeMs": 2685.5967999999993
+      "runtimeMs": 6396.016199999998
     }
   ],
   "entries": [
@@ -101,8 +101,8 @@
       "image": "Screenshot 2026-12-03 211240.jpg",
       "detected": true,
       "error": null,
-      "confidence": 0.8531556551403325,
-      "gameConfidence": 0.8675751401282231,
+      "confidence": 0.853579265891878,
+      "gameConfidence": 0.8686207352322562,
       "tableauCounts": [
         9,
         6,
@@ -127,21 +127,17 @@
       "correctlyPlacedCards": 52,
       "comparedCards": 52,
       "cardAccuracy": 1,
-      "unknownCards": [
-        "8C"
-      ],
-      "runtimeMs": 8153.583200000001,
-      "warnings": [
-        "Ambiguous cards: 8C."
-      ],
+      "unknownCards": [],
+      "runtimeMs": 7828.210599999999,
+      "warnings": [],
       "mismatches": []
     },
     {
       "image": "Screenshot 2026-12-03 221520.jpg",
       "detected": true,
       "error": null,
-      "confidence": 0.8513284365737774,
-      "gameConfidence": 0.8720170480126518,
+      "confidence": 0.8520315615940686,
+      "gameConfidence": 0.8729331714064973,
       "tableauCounts": [
         8,
         8,
@@ -158,12 +154,11 @@
       "comparedCards": null,
       "cardAccuracy": null,
       "unknownCards": [
-        "9S",
-        "10S"
+        "9S"
       ],
-      "runtimeMs": 6730.2371,
+      "runtimeMs": 6409.2057,
       "warnings": [
-        "Ambiguous cards: 9S, 10S."
+        "Ambiguous cards: 9S."
       ],
       "mismatches": []
     },
@@ -171,8 +166,8 @@
       "image": "Screenshot 2026-12-03 223823.jpg",
       "detected": true,
       "error": null,
-      "confidence": 0.8593670737246266,
-      "gameConfidence": 0.8436487653881496,
+      "confidence": 0.860366737766252,
+      "gameConfidence": 0.8454218300209418,
       "tableauCounts": [
         12,
         3,
@@ -189,11 +184,16 @@
       "comparedCards": null,
       "cardAccuracy": null,
       "unknownCards": [
-        "4C"
+        "AC",
+        "3C",
+        "5C",
+        "6C",
+        "7C",
+        "10C"
       ],
-      "runtimeMs": 7893.1183,
+      "runtimeMs": 7865.423900000002,
       "warnings": [
-        "Ambiguous cards: 4C."
+        "Ambiguous cards: AC, 3C, 5C, 6C, 7C, 10C."
       ],
       "mismatches": []
     },
@@ -201,8 +201,8 @@
       "image": "Screenshot 2026-12-03 224928.jpg",
       "detected": true,
       "error": null,
-      "confidence": 0.8635816835520636,
-      "gameConfidence": 0.8980757352214338,
+      "confidence": 0.8634744194831708,
+      "gameConfidence": 0.8978259647272885,
       "tableauCounts": [
         4,
         1,
@@ -218,17 +218,22 @@
       "correctlyPlacedCards": null,
       "comparedCards": null,
       "cardAccuracy": null,
-      "unknownCards": [],
-      "runtimeMs": 3790.293600000001,
-      "warnings": [],
+      "unknownCards": [
+        "8C",
+        "9C"
+      ],
+      "runtimeMs": 3633.3708000000006,
+      "warnings": [
+        "Ambiguous cards: 8C, 9C."
+      ],
       "mismatches": []
     },
     {
       "image": "Screenshot 2026-12-03 225321.jpg",
       "detected": true,
       "error": null,
-      "confidence": 0.8685064201857596,
-      "gameConfidence": 0.8930804675705724,
+      "confidence": 0.8683539307887469,
+      "gameConfidence": 0.8929312241669589,
       "tableauCounts": [
         4,
         3,
@@ -254,7 +259,7 @@
       "comparedCards": 52,
       "cardAccuracy": 1,
       "unknownCards": [],
-      "runtimeMs": 8682.901999999998,
+      "runtimeMs": 6730.516899999995,
       "warnings": [],
       "mismatches": []
     },
@@ -262,8 +267,8 @@
       "image": "Screenshot 2026-12-03 225534.jpg",
       "detected": true,
       "error": null,
-      "confidence": 0.8524381792794424,
-      "gameConfidence": 0.8691482239663134,
+      "confidence": 0.8530083014535084,
+      "gameConfidence": 0.8699049189501221,
       "tableauCounts": [
         6,
         10,
@@ -280,7 +285,7 @@
       "comparedCards": null,
       "cardAccuracy": null,
       "unknownCards": [],
-      "runtimeMs": 9673.493899999994,
+      "runtimeMs": 7534.735999999997,
       "warnings": [],
       "mismatches": []
     },
@@ -288,8 +293,8 @@
       "image": "image007.jpg",
       "detected": true,
       "error": null,
-      "confidence": 0.8814629102260099,
-      "gameConfidence": 0.8606402798693856,
+      "confidence": 0.8817956629560988,
+      "gameConfidence": 0.8612442473871206,
       "tableauCounts": [
         7,
         7,
@@ -315,11 +320,14 @@
       "comparedCards": 52,
       "cardAccuracy": 1,
       "unknownCards": [
-        "9C"
+        "AC",
+        "6C",
+        "7C",
+        "8C"
       ],
-      "runtimeMs": 8787.381199999996,
+      "runtimeMs": 8204.422700000003,
       "warnings": [
-        "Ambiguous cards: 9C."
+        "Ambiguous cards: AC, 6C, 7C, 8C."
       ],
       "mismatches": []
     }

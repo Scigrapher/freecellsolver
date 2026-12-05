@@ -132,7 +132,7 @@ describe("offline service worker generation", () => {
       ],
       [
         { fileName: "manifest.webmanifest", content: "{}" },
-        { fileName: "recognition/cards/AS.png", content: "card image" },
+        { fileName: "favicon.svg", content: "<svg></svg>" },
       ],
     );
 
@@ -141,7 +141,8 @@ describe("offline service worker generation", () => {
     expect(source).toContain(
       '"./assets/screenshot-recognizer-worker-abc123.js"',
     );
-    expect(source).toContain('"./recognition/cards/AS.png"');
+    expect(source).toContain('"./favicon.svg"');
+    expect(source).not.toContain('"./recognition/cards/');
     expect(source).toContain('"./manifest.webmanifest"');
     expect(source).not.toContain("index-app.js.map");
     expect(source).toContain("cache.match(requestUrl, { ignoreVary: true })");

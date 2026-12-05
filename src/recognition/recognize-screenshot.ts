@@ -17,12 +17,9 @@ import {
   type Rect,
   type RgbaImage,
 } from "./board-geometry";
-import {
-  buildReferenceTemplates,
-  matchCardFace,
-  type ReferenceCard,
-  type ReferenceTemplateSet,
-} from "./card-matcher";
+import { matchVisibleCardStrip } from "./card-matcher";
+import { getCardFaceProfile } from "./card-face-profiles";
+import type { CardFaceProfile } from "./card-face-profile";
 import {
   analyzeFoundationCards,
   decodeBoard,
@@ -42,6 +39,10 @@ export interface ScreenshotRecognition {
   recognizedCards: number;
   unknownCards: Card[];
   warnings: string[];
+  cardFaceProfile: {
+    id: string;
+    label: string;
+  };
   geometry: BoardGeometry;
   metrics: {
     visibleCards: number;
@@ -124,6 +125,7 @@ function makeDiagnostics(
   geometry: BoardGeometry,
   nodes: readonly RecognitionNode[],
   gameConfidence: number,
+  cardFaceProfile: CardFaceProfile,
 ): RecognitionDiagnosticsSnapshot {
   return {
     schemaVersion: "freecell-recognition-diagnostics/v2",
@@ -136,9 +138,9 @@ function makeDiagnostics(
     sourceProfile: {
       id: "microsoft-solitaire-freecell",
       confidence: gameConfidence,
-      method: "card-face-and-grid",
+      method: "card-face-descriptor-and-grid",
       reason:
-        "Matched the Microsoft card faces, eight-column tableau, free-cell row, and foundation row.",
+        `Matched the ${cardFaceProfile.label} top-strip descriptors, eight-column tableau, free-cell row, and foundation row.`,
     },
     geometry: [
       {
@@ -186,7 +188,7 @@ function nodeRect(
 function matchTopNodes(
   image: RgbaImage,
   geometry: BoardGeometry,
-  templates: ReferenceTemplateSet,
+  profile: CardFaceProfile,
 ): RecognitionNode[] {
   const nodes: RecognitionNode[] = [];
   const seenSlots = new Set<number>();
@@ -207,10 +209,10 @@ function matchTopNodes(
       kind: card.slot >= 4 ? "foundation" : "freecell",
       slot: card.slot,
       rect,
-      match: matchCardFace(
+      match: matchVisibleCardStrip(
         image,
         rect,
-        templates,
+        profile,
         geometry.cardHeight,
       ),
     });
@@ -221,7 +223,7 @@ function matchTopNodes(
 function matchTableauNodes(
   image: RgbaImage,
   geometry: BoardGeometry,
-  templates: ReferenceTemplateSet,
+  profile: CardFaceProfile,
 ): RecognitionNode[] {
   const nodes: RecognitionNode[] = [];
   for (let column = 0; column < geometry.columns.length; column += 1) {
@@ -242,7 +244,7 @@ function matchTableauNodes(
         column,
         row,
         rect,
-        match: matchCardFace(image, rect, templates, step),
+        match: matchVisibleCardStrip(image, rect, profile, step),
       });
     }
   }
@@ -251,7 +253,7 @@ function matchTableauNodes(
 
 export function recognizeScreenshot(
   image: RgbaImage,
-  references: readonly ReferenceCard[],
+  profile: CardFaceProfile = getCardFaceProfile(),
   progress: ScreenshotProgress = () => {},
 ): ScreenshotRecognition {
   progress({ label: "Locating card positions", progress: 0.08 });
@@ -261,10 +263,9 @@ export function recognizeScreenshot(
       "The screenshot does not contain a recognizable FreeCell board.",
     );
   }
-  progress({ label: "Loading card-face references", progress: 0.2 });
-  const templates = buildReferenceTemplates(references);
+  progress({ label: "Loading card-face descriptor profile", progress: 0.2 });
   progress({ label: "Matching top-row cards", progress: 0.3 });
-  const topNodes = matchTopNodes(image, detectedGeometry, templates);
+  const topNodes = matchTopNodes(image, detectedGeometry, profile);
   const foundation = analyzeFoundationCards(topNodes);
   const freeCellCount = topNodes.filter(
     (node) => node.kind === "freecell",
@@ -278,7 +279,7 @@ export function recognizeScreenshot(
     expectedTableauCards,
   );
   progress({ label: "Matching tableau cards", progress: 0.4 });
-  const tableauNodes = matchTableauNodes(image, geometry, templates);
+  const tableauNodes = matchTableauNodes(image, geometry, profile);
   const nodes = [...tableauNodes, ...topNodes];
   if (nodes.length < 6) {
     throw new Error(
@@ -366,6 +367,10 @@ export function recognizeScreenshot(
     recognizedCards: decoded.recognizedCards,
     unknownCards: finalUnknown,
     warnings,
+    cardFaceProfile: {
+      id: profile.id,
+      label: profile.label,
+    },
     geometry,
     metrics: {
       visibleCards: nodes.length,
@@ -373,6 +378,12 @@ export function recognizeScreenshot(
       meanStripScore,
       strongCardFraction: strongCards / Math.max(1, nodes.length),
     },
-    diagnostics: makeDiagnostics(image, geometry, nodes, gameConfidence),
+    diagnostics: makeDiagnostics(
+      image,
+      geometry,
+      nodes,
+      gameConfidence,
+      profile,
+    ),
   };
 }

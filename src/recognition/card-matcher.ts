@@ -1,16 +1,11 @@
-import {
-  RANK_LABELS,
-  SUITS,
-  cardCode,
-  rankOf,
-  suitOf,
-  type Card,
-} from "../solver/cards";
+import { RANK_LABELS, SUITS, type Card } from "../solver/cards";
 import type { RgbaImage } from "./board-geometry";
-
-export interface ReferenceCard extends RgbaImage {
-  card: Card;
-}
+import {
+  extractCardStripDescriptor,
+  extractRankDescriptor,
+  extractSuitDescriptor,
+} from "./card-face-descriptor";
+import type { CardFaceProfile } from "./card-face-profile";
 
 export interface CardCandidate {
   card: Card;
@@ -27,19 +22,6 @@ export interface CardMatch {
   confidence: number;
   margin: number;
 }
-
-export interface ReferenceTemplateSet {
-  ranks: Float32Array[][];
-  suits: Float32Array[];
-  strips: Float32Array[];
-  suitIsRed: boolean[];
-}
-
-const RANK_SIZE = 26;
-const SUIT_SIZE = 24;
-const STRIP_WIDTH = 28;
-const STRIP_HEIGHT = 20;
-const CARD_ASPECT = 259 / 195;
 
 function sampleBilinear(
   image: RgbaImage,
@@ -65,139 +47,6 @@ function sampleBilinear(
       at(x1, y1) * tx * ty;
   }
   return channels;
-}
-
-function normalizeDescriptor(values: Float32Array): Float32Array {
-  for (let channel = 0; channel < 2; channel += 1) {
-    let total = 0;
-    let count = 0;
-    for (let index = channel; index < values.length; index += 2) {
-      total += values[index];
-      count += 1;
-    }
-    const mean = total / Math.max(1, count);
-    let variance = 0;
-    for (let index = channel; index < values.length; index += 2) {
-      const deviation = values[index] - mean;
-      values[index] = deviation;
-      variance += deviation * deviation;
-    }
-    const deviation = Math.sqrt(variance / Math.max(1, count));
-    for (let index = channel; index < values.length; index += 2) {
-      values[index] /= Math.max(1, deviation);
-    }
-  }
-  return values;
-}
-
-function rankDescriptor(
-  image: RgbaImage,
-  x: number,
-  y: number,
-  width: number,
-  height: number,
-  visibleHeightRatio: number,
-): Float32Array {
-  const left = 0.035;
-  const right = 0.27;
-  const top = 0.025;
-  const bottom = Math.min(0.165, visibleHeightRatio * 0.7);
-  const values = new Float32Array(RANK_SIZE * RANK_SIZE * 2);
-  let offset = 0;
-  for (let row = 0; row < RANK_SIZE; row += 1) {
-    for (let column = 0; column < RANK_SIZE; column += 1) {
-      const relativeX = left + ((column + 0.5) / RANK_SIZE) * (right - left);
-      const relativeY = top + ((row + 0.5) / RANK_SIZE) * (bottom - top);
-      const [red, green, blue] = sampleBilinear(
-        image,
-        x + relativeX * width,
-        y + relativeY * height,
-      );
-      values[offset++] =
-        red * 0.2126 + green * 0.7152 + blue * 0.0722;
-      values[offset++] = Math.max(0, red - (green + blue) / 2) * 0.9;
-    }
-  }
-  return normalizeDescriptor(values);
-}
-
-function suitShapeDescriptor(
-  image: RgbaImage,
-  x: number,
-  y: number,
-  width: number,
-  height: number,
-  visibleHeightRatio: number,
-  redSuit: boolean,
-): Float32Array {
-  const left = 0.06;
-  const right = 0.19;
-  const top = 0.17;
-  const bottom = Math.min(0.27, visibleHeightRatio * 0.9);
-  const values = new Float32Array(SUIT_SIZE * SUIT_SIZE);
-  let offset = 0;
-  for (let row = 0; row < SUIT_SIZE; row += 1) {
-    for (let column = 0; column < SUIT_SIZE; column += 1) {
-      const relativeX = left + ((column + 0.5) / SUIT_SIZE) * (right - left);
-      const relativeY = top + ((row + 0.5) / SUIT_SIZE) * (bottom - top);
-      const [red, green, blue] = sampleBilinear(
-        image,
-        x + relativeX * width,
-        y + relativeY * height,
-      );
-      const luma = red * 0.2126 + green * 0.7152 + blue * 0.0722;
-      const redness = Math.max(0, red - (green + blue) / 2);
-      values[offset++] = redSuit
-        ? Math.min(1, redness / 110)
-        : Math.min(1, Math.max(0, (135 - luma) / 110));
-    }
-  }
-  let total = 0;
-  for (const value of values) {
-    total += value;
-  }
-  const mean = total / Math.max(1, values.length);
-  let variance = 0;
-  for (let index = 0; index < values.length; index += 1) {
-    const deviation = values[index] - mean;
-    values[index] = deviation;
-    variance += deviation * deviation;
-  }
-  const deviation = Math.sqrt(variance / Math.max(1, values.length));
-  for (let index = 0; index < values.length; index += 1) {
-    values[index] /= Math.max(0.001, deviation);
-  }
-  return values;
-}
-
-function cardStripDescriptor(
-  image: RgbaImage,
-  x: number,
-  y: number,
-  width: number,
-  height: number,
-): Float32Array {
-  const left = 0.035;
-  const right = 0.55;
-  const top = 0.025;
-  const bottom = 0.275;
-  const values = new Float32Array(STRIP_WIDTH * STRIP_HEIGHT * 2);
-  let offset = 0;
-  for (let row = 0; row < STRIP_HEIGHT; row += 1) {
-    for (let column = 0; column < STRIP_WIDTH; column += 1) {
-      const relativeX = left + ((column + 0.5) / STRIP_WIDTH) * (right - left);
-      const relativeY = top + ((row + 0.5) / STRIP_HEIGHT) * (bottom - top);
-      const [red, green, blue] = sampleBilinear(
-        image,
-        x + relativeX * width,
-        y + relativeY * height,
-      );
-      values[offset++] =
-        red * 0.2126 + green * 0.7152 + blue * 0.0722;
-      values[offset++] = Math.max(0, red - (green + blue) / 2) * 0.9;
-    }
-  }
-  return normalizeDescriptor(values);
 }
 
 function colorProfile(
@@ -246,68 +95,19 @@ function correlation(left: Float32Array, right: Float32Array): number {
   return total / Math.max(1, left.length);
 }
 
-export function buildReferenceTemplates(
-  references: readonly ReferenceCard[],
-): ReferenceTemplateSet {
-  const ranks = Array.from({ length: RANK_LABELS.length }, () => [] as Float32Array[]);
-  const suits: Float32Array[] = Array.from(
-    { length: SUITS.length },
-    () => new Float32Array(0),
-  );
-  const strips: Float32Array[] = Array.from(
-    { length: references.length },
-    () => new Float32Array(0),
-  );
-  const suitIsRed = SUITS.map((_, suit) => suit === 1 || suit === 2);
-  for (const reference of references) {
-    const rank = rankOf(reference.card);
-    const suit = suitOf(reference.card);
-    strips[reference.card] = cardStripDescriptor(
-      reference,
-      0,
-      0,
-      reference.width,
-      reference.height,
-    );
-    ranks[rank].push(
-      rankDescriptor(
-        reference,
-        0,
-        0,
-        reference.width,
-        reference.height,
-        0.37,
-      ),
-    );
-    if (suits[suit].length === 0) {
-      suits[suit] = suitShapeDescriptor(
-        reference,
-        0,
-        0,
-        reference.width,
-        reference.height,
-        0.37,
-        suitIsRed[suit],
-      ) as Float32Array;
-    }
-  }
-  return { ranks, suits, strips, suitIsRed };
-}
-
-function nearestVisibleRatio(
-  cardHeight: number,
-  visibleHeight: number,
-): number {
-  return Math.min(0.37, Math.max(0.22, visibleHeight / cardHeight));
-}
-
-export function matchCardFace(
+export function matchVisibleCardStrip(
   image: RgbaImage,
   rect: { x: number; y: number; width: number; height: number },
-  templates: ReferenceTemplateSet,
+  profile: CardFaceProfile,
   visibleHeight = rect.height,
 ): CardMatch {
-  const visibleRatio = nearestVisibleRatio(rect.height, visibleHeight);
+  const visibleRatio = Math.min(
+    profile.layout.maximumVisibleRatio,
+    Math.max(
+      profile.layout.minimumVisibleRatio,
+      visibleHeight / rect.height,
+    ),
+  );
   const bestRankScores = new Float32Array(RANK_LABELS.length).fill(
     Number.NEGATIVE_INFINITY,
   );
@@ -339,42 +139,63 @@ export function matchCardFace(
         const y = rect.y + rect.height * yShift;
         const width = rect.width * scale;
         const height = rect.height * scale;
-        const rank = rankDescriptor(
+        const rank = extractRankDescriptor(
           image,
           x,
           y,
           width,
           height,
+          profile.layout,
           visibleRatio,
         );
-        const suit = suitShapeDescriptor(
+        const suit = extractSuitDescriptor(
           image,
           x,
           y,
           width,
           height,
+          profile.layout,
           visibleRatio,
           isRed,
         );
-        const strip = cardStripDescriptor(image, x, y, width, height);
-        for (let rankIndex = 0; rankIndex < templates.ranks.length; rankIndex += 1) {
-          for (const template of templates.ranks[rankIndex]) {
+        const strip = extractCardStripDescriptor(
+          image,
+          x,
+          y,
+          width,
+          height,
+          profile.layout,
+        );
+        for (
+          let rankIndex = 0;
+          rankIndex < profile.rankTemplates.length;
+          rankIndex += 1
+        ) {
+          for (const template of profile.rankTemplates[rankIndex]) {
             bestRankScores[rankIndex] = Math.max(
               bestRankScores[rankIndex],
               correlation(rank, template),
             );
           }
         }
-        for (let suitIndex = 0; suitIndex < templates.suits.length; suitIndex += 1) {
+        for (
+          let suitIndex = 0;
+          suitIndex < profile.suitTemplates.length;
+          suitIndex += 1
+        ) {
           bestSuitScores[suitIndex] = Math.max(
             bestSuitScores[suitIndex],
-            correlation(suit, templates.suits[suitIndex]),
+            correlation(suit, profile.suitTemplates[suitIndex]),
           );
         }
-        for (let card = 0; card < templates.strips.length; card += 1) {
+        for (
+          let card = 0;
+          card < profile.stripTemplates.length;
+          card += 1
+        ) {
           bestStripScores[card] = Math.max(
             bestStripScores[card],
-            correlation(strip, templates.strips[card]),
+            correlation(strip, profile.stripTemplates[card]),
           );
         }
       }
@@ -383,7 +204,7 @@ export function matchCardFace(
 
   const candidates: CardCandidate[] = [];
   for (let suit = 0; suit < SUITS.length; suit += 1) {
-    const suitAllowed = templates.suitIsRed[suit] === isRed;
+    const suitAllowed = profile.suitIsRed[suit] === isRed;
     for (let rank = 0; rank < RANK_LABELS.length; rank += 1) {
       const card = suit * 13 + rank;
       const rankScore = bestRankScores[rank];
@@ -412,12 +233,4 @@ export function matchCardFace(
     confidence: Math.max(0, Math.min(1, (top.score + 0.2) / 1.2)),
     margin,
   };
-}
-
-export function cardLabel(card: Card): string {
-  return cardCode(card);
-}
-
-export function cardAspectRatio(): number {
-  return CARD_ASPECT;
 }

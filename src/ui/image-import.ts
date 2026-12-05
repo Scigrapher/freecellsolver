@@ -19,6 +19,11 @@ export interface ImageImportProgress {
 export interface ImageRecognitionOptions {
   signal?: AbortSignal;
   /**
+   * Selects one of the descriptor profiles bundled with the app. Profiles are
+   * precomputed data; no reference card images are fetched at runtime.
+   */
+  cardFaceProfileId?: string;
+  /**
    * Kept for benchmark compatibility. Recognition now always reports its
    * lightweight geometry and crop diagnostics from the worker.
    */
@@ -106,8 +111,9 @@ function abortError(): Error {
 function runRecognitionWorker(
   file: File,
   progress: (update: ImageImportProgress) => void,
-  signal?: AbortSignal,
+  options: ImageRecognitionOptions,
 ): Promise<ScreenshotRecognition> {
+  const { signal } = options;
   throwIfImageImportAborted(signal);
   return new Promise<ScreenshotRecognition>((resolve, reject) => {
     const worker = new Worker(
@@ -154,7 +160,7 @@ function runRecognitionWorker(
     const request: ScreenshotRecognizerRequest = {
       type: "recognize",
       file,
-      cardBaseUrl: new URL("recognition/cards/", document.baseURI).href,
+      cardFaceProfileId: options.cardFaceProfileId,
     };
     worker.postMessage(request);
   });
@@ -176,13 +182,13 @@ export async function recognizeGameImage(
       );
     }
     progress({ label: "Decoding the screenshot", progress: 0.01 });
-    const result = await runRecognitionWorker(file, progress, options.signal);
+    const result = await runRecognitionWorker(file, progress, options);
     const sourceProfile: SourceProfileMatch = {
       profile: PROFILE,
       confidence: result.gameConfidence,
-      method: "card-face-grid",
+      method: "card-face-descriptor-grid",
       reason:
-        "Matched the Microsoft card art, eight tableau columns, four free cells, and four foundation slots.",
+        `Matched the ${result.cardFaceProfile.label} top-strip descriptors, eight tableau columns, four free cells, and four foundation slots.`,
     };
     progress({ label: "Recognition complete", progress: 1 });
     return {
