@@ -9,10 +9,7 @@
     "preview": "vite preview",
     "benchmark": "tsx scripts/benchmark.ts",
     "benchmark:hash": "tsx scripts/hash-benchmark.ts",
-    "benchmark:recognition": "tsx scripts/recognition-benchmark.ts",
-    "templates:build": "tsx scripts/build-recognition-templates.ts",
-    "benchmark:templates": "tsx scripts/evaluate-template-recognition.ts",
-    "train:recognition": "tsx scripts/train-card-classifier.ts",
+    "benchmark:recognition": "tsx scripts/benchmark-screenshot-recognition.ts",
     "test": "vitest run",
     "test:watch": "vitest",
     "check": "tsc -b"
@@ -21,20 +18,13 @@
     "@types/node": "^26.6.11",
     "@types/pngjs": "^6.0.5",
     "jpeg-js": "0.4.4",
-    "protobufjs": "7.6.6",
+    "pngjs": "^7.0.0",
     "tsx": "^4.23.15",
     "typescript": "^5.9.3",
     "vite": "^7.2.2",
     "vitest": "^4.0.8"
   },
-  "dependencies": {
-    "onnxruntime-web": "1.31.1",
-    "pngjs": "^7.0.0",
-    "tesseract.js": "^7.0.0"
-  },
   "allowScripts": {
-    "esbuild@0.28.2": true,
-    "protobufjs@7.6.6": true,
-    "tesseract.js@7.0.0": true
+    "esbuild@0.28.2": true
   }
 }

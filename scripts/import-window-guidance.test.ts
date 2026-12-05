@@ -13,7 +13,7 @@ const imageImportSource = readFileSync(
 describe("image import failure guidance UI", () => {
   it("formats errors escaping the full board recognition boundary", () => {
     expect(imageImportSource).toMatch(
-      /export async function recognizeGameImage\([\s\S]*?try \{[\s\S]*?return await recognizeGameImageInternal\(file, progress, options\);[\s\S]*?\} catch \(error\) \{[\s\S]*?throw new Error\(formatImageRecognitionError\(error\), \{ cause: error \}\);/,
+      /export async function recognizeGameImage\([\s\S]*?runRecognitionWorker\(file, progress, options\.signal\)[\s\S]*?\} catch \(error\) \{[\s\S]*?throw new Error\(formatImageRecognitionError\(error\), \{ cause: error \}\);/,
     );
   });
 
@@ -22,7 +22,7 @@ describe("image import failure guidance UI", () => {
       /import \{[\s\S]*formatImageRecognitionError,[\s\S]*recognizeGameImage,[\s\S]*\} from "\.\/image-import";/,
     );
     expect(appSource).toMatch(
-      /catch \(error\) \{\s*this\.importedRecognition = null;\s*this\.imageImportStatus\.dataset\.tone = "error";\s*this\.imageImportStatus\.textContent = formatImageRecognitionError\(error\);/,
+      /catch \(error\) \{[\s\S]*?this\.importedRecognition = null;[\s\S]*?this\.imageImportStatus\.dataset\.tone = "error";[\s\S]*?this\.imageImportStatus\.textContent = formatImageRecognitionError\(error\);/,
     );
     expect(appSource).toContain(
       'this.imageImportProgressText.textContent = "Recognition failed";',

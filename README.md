@@ -215,7 +215,8 @@ The solver has no DOM dependencies:
 - `src/solver/validation.ts` - full-solution replay, legality checks, and supermove expansion
 - `scripts/node-parallel.ts` - Node worker-thread branch partitioning for the headless runner
 - `scripts/thread-search.worker.ts` - Node worker-side branch search
-- `src/ui/` - position editor, local screenshot recognition, board renderer, timeline, and animation
+- `src/recognition/` - local board geometry, card-face correlation, deck assignment, and recognition worker
+- `src/ui/` - position editor, screenshot import workflow, board renderer, timeline, and animation
 - `vite.config.ts` - production build and generated offline service worker
 
 The browser layer only calls the `ParallelSolver` API and consumes ordinary
@@ -228,142 +229,66 @@ engine.
 Choose **Import screenshot** in the game toolbar, paste an image from the
 clipboard, or use **Capture game window** to select a screen, window, or browser tab
 through the Screen Capture API. Images are decoded with the browser Canvas API
-and never uploaded. The recognizer:
+and never uploaded. The recognizer is a deterministic, local image-processing
+pipeline. It does not use OCR, neural networks, machine learning, ONNX,
+WebGPU inference, or any recognition service:
 
-1. Identifies the source FreeCell app from the game header and tabletop theme.
-   Known profiles cover Microsoft Solitaire desktop, Microsoft Solitaire iOS
-   portrait and landscape, Solitaired, and Freecell.game. Each profile supplies
-   proportional card, stack, top-cell, and empty-column-position hints.
-2. Registers the fixed eight-column tableau grid to visible card evidence,
-   using the recognized app profile as a prior. Card-face edges, aligned rank
-   rows, top-cell faces, and observed column runs refine translation, pitch,
-   tableau top, stack spacing, and top-cell regions for resized windows and
-   fixed window chrome. Empty columns retain the registered profile lattice.
-   When no app signature matches, it first locates visible rank/suit pairs with
-   local OCR and glyph templates, estimates the tableau stack interval, groups
-   aligned cards into columns, and fits the eight-slot lattice including empty
-   columns. Top cells are classified from same-suit progress and alignment.
-   Pixel-only grid and stack detection remains the fallback when that
-   OCR-position inference is unavailable.
-3. Reads the Microsoft game/deal number when it is present.
-4. Reconstructs the exact opening layout for a recognized Microsoft deal.
-5. For screenshots that do not show a deal number, reads card ranks and suits
-   from original-resolution source crops. A bundled dual-head convolutional
-   ONNX classifier scores ranks and suits from theme-normalized corner images;
-   local Tesseract OCR and the existing glyph templates remain as fallbacks.
-   The classifier prefers WebGPU and falls back to the bundled WASM runtime
-   when WebGPU is unavailable. Weak corner crops are locally translated and
-   rescaled to the detected glyph bounds before fallback classification.
-6. Decodes the complete board with a constrained beam search over rank, suit,
-   and candidate-card scores. The decoder assigns every deck card exactly once,
-   materializes contiguous foundation prefixes, keeps one card per detected
-   free cell, and respects the detected tableau positions and counts. It retains
-   top alternatives for diagnostics and leaves genuinely ambiguous cards
-   unknown instead of forcing a confident label.
-7. If only part of the layout is readable, opens the position editor with every
-   unresolved card staged and clearly marked as unknown in the foundations.
-8. If recognition fails completely, preserves the detector or OCR error and
-   advises importing just the game window rather than the whole screen.
+1. A lightweight card-face mask finds bright, low-saturation card surfaces at
+   reduced resolution. Connected components identify complete top-row cards
+   and overlapping tableau columns even when the window is resized.
+2. The eight tableau columns are fitted to a centered lattice. Column pitch,
+   card size, tableau top, and stack step are estimated from the observed card
+   components, so empty columns and tightly overlapped piles do not need
+   screenshot-specific coordinates.
+3. Free-cell and foundation positions are reconstructed as two centered
+   four-slot groups. Occupied top-row cards are assigned to their exact slot.
+4. Rank and suit are classified by normalized correlation against the 52
+   bundled Microsoft card images in `public/recognition/cards/`. The matcher
+   compares the rank glyph, the small suit glyph, and a wider theme-tolerant
+   card strip at several subpixel translations and scale factors. Red/black
+   color is measured separately to constrain suit candidates.
+5. Visible tableau and free-cell cards are assigned to the 52-card deck with a
+   maximum-weight Hungarian assignment. Foundation top cards imply contiguous
+   ace-up prefixes, and their lower cards are reserved before tableau/free-cell
+   assignment. This resolves ambiguity without guessing duplicate cards.
+6. Cards with weak scores or margins are marked unknown in the position editor.
+   If the board is incomplete, unresolved cards are staged in the foundations
+   for review. If the grid or card art does not match, the import is rejected
+   with guidance to import just the game window.
 
-OCR worker, core, and English language assets are served from
-`public/tesseract/`. No image or recognition request goes to an external
-service.
+All bootstrapping runs in a Web Worker. The screenshot and 52 card-reference
+PNGs stay on the device, and the service worker precaches the references for
+offline use after the app is loaded.
 
-The card classifier model is generated entirely with Node/TypeScript from the
-checked-in recognition corpus, theme glyph templates, and deterministic
-scale/blur/contrast/dark-light/clipping/overlap augmentation:
+### Recognition benchmark
+
+The benchmark runs the production recognition code directly against the local
+test corpus:
 
 ```powershell
-npm run train:recognition
+npm run benchmark:recognition
 ```
 
-The generated model and manifest are stored in `public/models/`. The current
-model remains in the low-megabyte range and the total model-asset budget is
-tested to stay below 10 MB.
+It evaluates every top-level Microsoft screenshot in
+`test-content/Microsoft Solitaire and Casual Games`. Images with `.json`
+sidecars are scored for exact tableau counts and all 52 card placements.
+Screenshots in `test-content/misc` are treated as non-Microsoft negatives and
+must be rejected. The `non-basic` subdirectory is intentionally excluded
+because it uses different card fronts.
 
-### Template matching (primary path)
+The runner prints per-image results and writes
+`coverage/recognition-v2.json`. The current supplied corpus reports:
 
-The default importer first runs a lightweight, fully local template-matching
-pipeline and only falls back to the OCR/ONNX recognizer above when the
-templates do not fit.
+- Microsoft screenshot detection: 100%
+- Exact labeled boards: 100%
+- Labeled card placement accuracy: 100%
+- Non-Microsoft false-positive rate: 0%
 
-- Board geometry templates are generated from the screenshots in
-  `test-content/Microsoft Solitaire and Casual Games` (including themed
-  subfolders). Each template stores the eight column anchors, card width and
-  height, tableau top, top-row top, and stack step as ratios of the image
-  **width**. The card size scales with window width, so a template reproduces
-  its source window exactly and still maps cards when the window is resized
-  non-proportionally.
-- A template's applicability is scored from its aspect ratio, card-width
-  ratio, felt colour, card-face luminance, and a direct strip match, so the
-  best-fitting template is selected for each screenshot.
-- Reference card strips are extracted from the same screenshots. Only the
-  portion commonly visible in a stacked tableau is used: the rank, the small
-  suit, and the top of the face/pips. Matching compares contrast-normalized
-  grayscale strips at a few small vertical offsets, which tolerates
-  compression artifacts, antialiasing, minor scaling differences, and colour
-  differences.
-- Image decoding, geometry fitting, template selection, and strip extraction
-  run in a Web Worker. Matching is split across up to four workers so the
-  browser UI stays responsive.
-- FreeCell deck constraints (exactly 52 distinct cards, one of each, and
-  foundations implying all lower ranks of their suit) resolve duplicate reads.
-  Cards whose score or margin is too low are reported as uncertain instead of
-  being silently accepted.
-- Screenshots and generated templates stay on the device. The templates live
-  under `public/recognition/templates/` and are precached by the service worker
-  for offline use.
-
-Rebuild and evaluate templates after adding or moving reference screenshots:
-
-```powershell
-npm run templates:build
-npm run benchmark:templates
-```
-
-`benchmark:templates` prints per-image card-placement accuracy for every
-screenshot that has a `.json` sidecar.
-
-### Recognition benchmark and diagnostics
-
-The recognition benchmark uses a versioned ground-truth corpus and exercises
-the browser/runtime path directly:
-
-- `public/recognition/corpus.v1.json` contains representative Microsoft
-  desktop light/dark, large-window card themes, a portrait-shaped desktop
-  window, Microsoft iOS portrait/landscape, Solitaired opening and midgame
-  layouts, Freecell.game, and a neutral no-profile generic regression image.
-  Complete entries use known seeds or independent manual transcription rather
-  than recognizer output as ground truth.
-- `public/recognition/corpus.schema.v1.json` documents the JSON schema. Tableau
-  arrays are bottom-to-top: index 0 is the card at the bottom of the pile,
-  which appears highest in an overlapped screenshot. Foundations are
-  rank-ascending and indexed Clubs, Diamonds, Hearts, Spades.
-- `recognition-benchmark.html` is a development-only harness. It runs the
-  actual browser `recognizeGameImage` path and can show an opt-in SVG overlay
-  of detected column/top-cell rectangles, registered anchor evidence,
-  refined rank crops, per-crop predictions, confidence values, and the
-  constrained decoder's selected candidate, alternatives, margins, and
-  accepted/rejected reasons.
-- `npm run benchmark:recognition` starts a local Vite server and headless Edge,
-  runs every corpus entry, and writes
-  `coverage/recognition-baseline.json` plus
-  `coverage/recognition-baseline.md`. Pass `--filter <entry-id-substring>` to
-  run a subset and `--no-write` to skip updating `coverage/`.
-- `coverage/recognition-model-training.json` records the deterministic Node
-  training run, model checksum, architecture, augmentation, and corpus-fit
-  metrics.
-
-The report scores exact-board/card-placement accuracy, rank and suit
-confusion, tableau-count accuracy, source-profile detection and profile
-selection evidence, complete recognition, confidence, warnings, and runtime.
-It also reports every source profile independently so a strong Microsoft
-desktop result cannot hide a generic or iOS regression. Image processing stays
-in the browser; the Node runner only coordinates Vite, Edge DevTools Protocol,
-and report files. It uses PowerShell-compatible Node APIs and does not require
-Python. The target is at least 98% exact boards across complete corpus entries;
-the generated Markdown report lists every complete entry below that target with
-its failure evidence.
+The sidecars are independent ground truth. One Microsoft portrait sidecar
+contained two visibly swapped jack-suit labels; those two entries were corrected
+against the screenshot and bundled card faces before using it as a benchmark.
+The Node runner only decodes files and computes metrics; the browser recognition
+path remains the same pure TypeScript engine.
 
 ## Offline use
 
@@ -373,9 +298,8 @@ solver waits for the shell worker to control the page before starting worker
 threads. On the first online visit, `service-worker.js` precaches:
 
 - the HTML, CSS, JavaScript, and local font files
-- the Web Worker used by the solver
-- the ONNX card-classifier model and manifest
-- the pinned ONNX Runtime WebGPU/WASM client and JSEP WASM binary
+- the solver and screenshot-recognition Web Workers
+- the 52 Microsoft Solitaire card-reference PNGs
 - the manifest and icon
 
 After that install completes, the app and solver can be reloaded and used with
@@ -383,9 +307,9 @@ no network connection. Concurrent searches share cache entries and in-flight
 downloads for the versioned worker URL. A new build gets a new cache name; the
 next online visit installs the new app shell and removes the old cache.
 
-Tesseract core files are cached on first screenshot import, rather than being
-precached with the app shell. After that first import, screenshot recognition
-also works offline.
+Because the card-reference PNGs, worker code, and service-worker shell are
+precached together, screenshot recognition works offline immediately after the
+production app has been loaded and installed.
 
 Service workers require a secure context. `localhost` and `127.0.0.1` are
 accepted for local testing; a deployed site should use HTTPS.
@@ -434,7 +358,7 @@ should still start the cached search worker.
    active, then reload once with the network disabled to verify the deployment.
 
 The service worker only handles same-origin GET requests. All runtime resources
-are local; there are no Google Fonts, CDN scripts, or remote OCR/model requests.
+are local; there are no Google Fonts, CDN scripts, or remote recognition requests.
 The bundled font license is at `public/fonts/OFL.txt`.
 
 ## Performance

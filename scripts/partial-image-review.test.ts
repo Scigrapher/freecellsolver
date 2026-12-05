@@ -6,6 +6,10 @@ const imageImport = readFileSync(
   new URL("../src/ui/image-import.ts", import.meta.url),
   "utf8",
 );
+const decodeBoard = readFileSync(
+  new URL("../src/recognition/decode-board.ts", import.meta.url),
+  "utf8",
+);
 const styles = readFileSync(
   new URL("../src/styles.css", import.meta.url),
   "utf8",
@@ -24,28 +28,28 @@ describe("partial image import review", () => {
   it("turns an incomplete assignment into a reviewable position", () => {
     expect(imageImport).toContain("reviewPosition: EditorPosition");
     expect(imageImport).toContain("isPartial: boolean");
-    expect(imageImport).toContain(
+    expect(decodeBoard).toContain(
       "export function buildPartialReviewPosition(",
     );
-    expect(imageImport).toMatch(
-      /reviewPosition = buildPartialReviewPosition\(\{[\s\S]*?knownFoundations: foundations,[\s\S]*?uncertainCards: uncertainCardValues,/,
+    expect(decodeBoard).toMatch(
+      /reviewPosition = buildPartialReviewPosition\(\{[\s\S]*?knownFoundations: foundation\.counts,[\s\S]*?uncertainCards: uniqueUnknown,/,
     );
-    expect(imageImport).toContain("snapshot: complete ? snapshot : null");
-    expect(imageImport).toMatch(/isPartial: !assigned\.complete/);
+    expect(imageImport).toContain("isPartial: result.snapshot === null");
   });
 
   it("keeps a dead-end only when no board cards were detected", () => {
-    expect(imageImport).toMatch(
-      /assigned\.recognizedCards === 0 && !detectedAnyCards[\s\S]*?throw new Error\(/,
-    );
+    expect(readFileSync(
+      new URL("../src/recognition/recognize-screenshot.ts", import.meta.url),
+      "utf8",
+    )).toMatch(/nodes\.length < 6[\s\S]*?throw new Error\(/);
     expect(imageImport).toContain(
       "Import just the game window, not the whole screen.",
     );
   });
 
-  it("falls back to a staged review position if assignment throws", () => {
-    expect(imageImport).toMatch(
-      /try \{\s*assigned = assignCards\(cardGuesses, topRow, deck, geometry\);\s*\} catch \(error\) \{[\s\S]*?const reviewPosition = buildPartialReviewPosition\(\{[\s\S]*?snapshot: null,\s*reviewPosition,\s*complete: false,/,
+  it("falls back to a staged review position if assignment is incomplete", () => {
+    expect(decodeBoard).toMatch(
+      /nodes\.length === remainingDeck\.length[\s\S]*?maximumWeightAssignment[\s\S]*?else \{[\s\S]*?Unresolved cards were staged for review/,
     );
   });
 

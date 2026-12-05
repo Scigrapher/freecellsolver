@@ -15,8 +15,8 @@ describe("recognition diagnostics", () => {
       analysisHeight: 600,
     });
     diagnostics.setSourceProfile({
-      id: "generic",
-      confidence: 0.5,
+      id: "microsoft-solitaire-freecell",
+      confidence: 0.95,
       method: "fallback",
       reason: "test",
     });
@@ -35,7 +35,7 @@ describe("recognition diagnostics", () => {
     });
     diagnostics.addCrop({
       id: "crop",
-      kind: "tableau-rank",
+      kind: "tableau-column",
       rect: { x: 10, y: 20, width: 30, height: 40 },
       column: 0,
       row: 1,
@@ -44,7 +44,6 @@ describe("recognition diagnostics", () => {
         rank: "A",
         suit: "S",
         confidence: 1.5,
-        rankScores: [0.9],
         decision: {
           status: "accepted",
           reason: "selected by the global constrained decoder",
@@ -70,7 +69,7 @@ describe("recognition diagnostics", () => {
 
     const snapshot = diagnostics.snapshot();
     expect(snapshot.image?.width).toBe(2000);
-    expect(snapshot.sourceProfile?.id).toBe("generic");
+    expect(snapshot.sourceProfile?.id).toBe("microsoft-solitaire-freecell");
     expect(snapshot.geometry[0].rects[0]).toEqual({
       x: 0,
       y: 2,
@@ -80,7 +79,6 @@ describe("recognition diagnostics", () => {
     expect(snapshot.anchors[0].confidence).toBe(1);
     expect(snapshot.anchors[0].notes).toEqual(["registered"]);
     expect(snapshot.crops[0].prediction?.confidence).toBe(1);
-    expect(snapshot.crops[0].prediction?.rankScores).toEqual([0.9]);
     expect(snapshot.crops[0].prediction?.decision).toEqual({
       status: "accepted",
       reason: "selected by the global constrained decoder",

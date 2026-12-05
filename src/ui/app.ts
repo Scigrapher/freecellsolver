@@ -138,6 +138,8 @@ export class FreeCellApp {
   private importedJsonSnapshot: PositionSnapshot | null = null;
   private importPreviewUrl: string | null = null;
   private isImportingImage = false;
+  private imageImportAbortController: AbortController | null = null;
+  private imageCaptureAbortController: AbortController | null = null;
   private isCapturingScreen = false;
   private linkedHoverStep: number | null = null;
   private linkedFocusStep: number | null = null;
@@ -784,17 +786,24 @@ export class FreeCellApp {
     });
     this.imageImportDialog.addEventListener("close", () => {
       void this.runAction("Close image import", () => {
-        if (!this.isImportingImage) {
-          this.imageDropZone.classList.remove("is-drag-over");
+        this.imageDropZone.classList.remove("is-drag-over");
+        if (
+          this.isImportingImage ||
+          this.imageImportAbortController ||
+          this.isCapturingScreen ||
+          this.imageCaptureAbortController
+        ) {
+          this.cancelImageImport();
         }
       });
     });
     this.root
       .querySelector<HTMLButtonElement>("#image-import-cancel")
       ?.addEventListener("click", () => {
-        void this.runAction("Cancel image import", () =>
-          this.imageImportDialog.close("cancel"),
-        );
+        void this.runAction("Cancel image import", () => {
+          this.cancelImageImport();
+          this.imageImportDialog.close("cancel");
+        });
       });
     this.imageReviewButton.addEventListener("click", () => {
       void this.runAction("Review the imported layout", () =>
@@ -1043,7 +1052,11 @@ export class FreeCellApp {
     this.isPlaying = false;
     this.playbackPreviewActive = false;
     this.isImportingImage = false;
+    this.imageImportAbortController?.abort();
+    this.imageImportAbortController = null;
     this.isCapturingScreen = false;
+    this.imageCaptureAbortController?.abort();
+    this.imageCaptureAbortController = null;
     this.editorDragSource = null;
     this.editorDraggedCard = null;
     this.editorDragSuppressClickUntil = 0;
@@ -1268,6 +1281,8 @@ export class FreeCellApp {
     }
 
     this.resetImageImport();
+    const controller = new AbortController();
+    this.imageCaptureAbortController = controller;
     this.isCapturingScreen = true;
     this.updateImageImportControls();
     this.imageImportStatus.dataset.tone = "working";
@@ -1280,12 +1295,28 @@ export class FreeCellApp {
         video: true,
         audio: false,
       });
+      if (controller.signal.aborted) {
+        return;
+      }
       this.imageImportStatus.textContent = "Capturing the selected screen...";
       const file = await captureDisplayFrame(stream);
+      if (
+        controller.signal.aborted ||
+        this.imageCaptureAbortController !== controller
+      ) {
+        return;
+      }
+      this.imageCaptureAbortController = null;
       this.isCapturingScreen = false;
       this.updateImageImportControls();
       await this.importImage(file);
     } catch (error) {
+      if (
+        controller.signal.aborted ||
+        this.imageCaptureAbortController !== controller
+      ) {
+        return;
+      }
       const cancelled =
         error instanceof DOMException &&
         (error.name === "AbortError" || error.name === "NotAllowedError");
@@ -1298,8 +1329,11 @@ export class FreeCellApp {
       this.imageImportProgress.hidden = true;
     } finally {
       stream?.getTracks().forEach((track) => track.stop());
-      this.isCapturingScreen = false;
-      this.updateImageImportControls();
+      if (this.imageCaptureAbortController === controller) {
+        this.imageCaptureAbortController = null;
+        this.isCapturingScreen = false;
+        this.updateImageImportControls();
+      }
     }
   }
 
@@ -1376,7 +1410,9 @@ export class FreeCellApp {
     const cancelButton =
       this.root.querySelector<HTMLButtonElement>("#image-import-cancel");
     if (cancelButton) {
-      cancelButton.disabled = busy;
+      // Keep Cancel available while work is in progress so the click can abort
+      // recognition instead of merely closing a disabled dialog.
+      cancelButton.disabled = false;
     }
   }
 
@@ -1385,6 +1421,24 @@ export class FreeCellApp {
     this.imageImportProgressText.textContent = update.label;
     this.imageImportProgressValue.textContent = `${Math.round(progress * 100)}%`;
     this.imageImportProgressBar.value = progress;
+  }
+
+  private cancelImageImport(): void {
+    const controller = this.imageImportAbortController;
+    this.imageImportAbortController = null;
+    if (controller && !controller.signal.aborted) {
+      controller.abort();
+    }
+    const captureController = this.imageCaptureAbortController;
+    this.imageCaptureAbortController = null;
+    if (captureController && !captureController.signal.aborted) {
+      captureController.abort();
+    }
+    this.isImportingImage = false;
+    this.isCapturingScreen = false;
+    this.imageImportProgress.hidden = true;
+    this.imageImportProgressBar.value = 0;
+    this.updateImageImportControls();
   }
 
   private async importImage(file: File): Promise<void> {
@@ -1416,6 +1470,8 @@ export class FreeCellApp {
     this.imageImportProgressValue.textContent = "0%";
     this.imageImportProgressBar.value = 0;
     this.imageImportProgress.hidden = false;
+    const controller = new AbortController();
+    this.imageImportAbortController = controller;
     this.isImportingImage = true;
     this.updateImageImportControls();
     this.updateImageImportProgress({
@@ -1424,9 +1480,19 @@ export class FreeCellApp {
     });
 
     try {
-      const result = await recognizeGameImage(file, (update) =>
-        this.updateImageImportProgress(update),
+      const result = await recognizeGameImage(
+        file,
+        (update) => {
+          if (this.imageImportAbortController !== controller) {
+            return;
+          }
+          this.updateImageImportProgress(update);
+        },
+        { signal: controller.signal },
       );
+      if (this.imageImportAbortController !== controller) {
+        return;
+      }
       this.importedRecognition = result;
       this.renderImageImportResult(result);
       this.updateImageImportProgress({
@@ -1434,13 +1500,25 @@ export class FreeCellApp {
         progress: 1,
       });
     } catch (error) {
+      if (this.imageImportAbortController !== controller) {
+        return;
+      }
+      if (controller.signal.aborted) {
+        this.imageImportStatus.dataset.tone = "warning";
+        this.imageImportStatus.textContent = "Image import cancelled.";
+        this.imageImportProgressText.textContent = "Import cancelled";
+        return;
+      }
       this.importedRecognition = null;
       this.imageImportStatus.dataset.tone = "error";
       this.imageImportStatus.textContent = formatImageRecognitionError(error);
       this.imageImportProgressText.textContent = "Recognition failed";
     } finally {
-      this.isImportingImage = false;
-      this.updateImageImportControls();
+      if (this.imageImportAbortController === controller) {
+        this.imageImportAbortController = null;
+        this.isImportingImage = false;
+        this.updateImageImportControls();
+      }
     }
   }
 

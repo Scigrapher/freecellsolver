@@ -8,24 +8,13 @@ export interface RecognitionRect {
   height: number;
 }
 
-export type RecognitionCropKind =
-  | "tableau-column"
-  | "tableau-rank"
-  | "tableau-suit"
-  | "top-slot"
-  | "top-rank"
-  | "top-suit"
-  | "ocr-rank"
-  | "ocr-suit";
+export type RecognitionCropKind = "tableau-column" | "top-slot";
 
 export interface RecognitionPredictionDiagnostic {
   card: string | null;
   rank: string | null;
   suit: string | null;
   confidence: number;
-  raw?: string;
-  rankScores?: number[];
-  suitScores?: number[];
   decision?: RecognitionDecisionDiagnostic;
   candidates?: RecognitionCandidateDiagnostic[];
 }
@@ -173,12 +162,6 @@ export class RecognitionDiagnosticsCollector
               0,
               Math.min(1, finiteNonNegative(crop.prediction.confidence)),
             ),
-            rankScores: crop.prediction.rankScores
-              ? [...crop.prediction.rankScores]
-              : undefined,
-            suitScores: crop.prediction.suitScores
-              ? [...crop.prediction.suitScores]
-              : undefined,
             decision: crop.prediction.decision
               ? { ...crop.prediction.decision }
               : undefined,
@@ -214,12 +197,6 @@ export class RecognitionDiagnosticsCollector
         prediction: crop.prediction
           ? {
               ...crop.prediction,
-              rankScores: crop.prediction.rankScores
-                ? [...crop.prediction.rankScores]
-                : undefined,
-              suitScores: crop.prediction.suitScores
-                ? [...crop.prediction.suitScores]
-                : undefined,
               decision: crop.prediction.decision
                 ? { ...crop.prediction.decision }
                 : undefined,

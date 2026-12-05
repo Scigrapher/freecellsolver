@@ -32,13 +32,7 @@ export function createOfflineServiceWorkerSource(
     ".",
     "./index.html",
     ...sortedBuiltAssets.map(({ fileName }) => `./${fileName}`),
-    ...sortedPublicAssets
-      .filter(
-        ({ fileName }) =>
-          !fileName.startsWith("tesseract/core/") &&
-          !fileName.startsWith("recognition/corpus/"),
-      )
-      .map(({ fileName }) => `./${fileName}`),
+    ...sortedPublicAssets.map(({ fileName }) => `./${fileName}`),
   ];
 
   const versionHash = createHash("sha256");
@@ -199,11 +193,6 @@ function offlineServiceWorker(): Plugin {
 
 export default defineConfig({
   base: "./",
-  resolve: {
-    // Use onnxruntime-web's external-WASM entry so Vite emits only the
-    // pinned JSEP runtime that the app explicitly configures and precaches.
-    conditions: ["onnxruntime-web-use-extern-wasm"],
-  },
   worker: {
     format: "es",
   },
@@ -212,10 +201,6 @@ export default defineConfig({
     rollupOptions: {
       input: {
         main: resolve(import.meta.dirname, "index.html"),
-        recognitionBenchmark: resolve(
-          import.meta.dirname,
-          "recognition-benchmark.html",
-        ),
       },
     },
   },

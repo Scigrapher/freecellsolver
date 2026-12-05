@@ -125,44 +125,25 @@ describe("offline service worker generation", () => {
           content: "worker bundle",
         },
         {
-          fileName: "assets/ort-wasm-simd-threaded.jsep-abc123.wasm",
-          content: "onnx runtime wasm",
+          fileName: "assets/screenshot-recognizer-worker-abc123.js",
+          content: "recognition worker",
         },
         { fileName: "assets/index-app.js.map", content: "source map" },
       ],
       [
         { fileName: "manifest.webmanifest", content: "{}" },
-        { fileName: "tesseract/core/runtime.js", content: "lazy core" },
-        {
-          fileName: "recognition/corpus/images/example.jpg",
-          content: "benchmark image",
-        },
-        {
-          fileName: "models/freecell-card-classifier-v1.onnx",
-          content: "model",
-        },
-        {
-          fileName: "models/freecell-card-classifier-v1.json",
-          content: "manifest",
-        },
+        { fileName: "recognition/cards/AS.png", content: "card image" },
       ],
     );
 
     expect(source).toContain('"./assets/index-app.js"');
     expect(source).toContain('"./assets/search.worker-abc123.js"');
     expect(source).toContain(
-      '"./assets/ort-wasm-simd-threaded.jsep-abc123.wasm"',
+      '"./assets/screenshot-recognizer-worker-abc123.js"',
     );
-    expect(source).toContain(
-      '"./models/freecell-card-classifier-v1.onnx"',
-    );
-    expect(source).toContain(
-      '"./models/freecell-card-classifier-v1.json"',
-    );
+    expect(source).toContain('"./recognition/cards/AS.png"');
     expect(source).toContain('"./manifest.webmanifest"');
     expect(source).not.toContain("index-app.js.map");
-    expect(source).not.toContain("tesseract/core/runtime.js");
-    expect(source).not.toContain("recognition/corpus/images/example.jpg");
     expect(source).toContain("cache.match(requestUrl, { ignoreVary: true })");
     expect(source).toContain("pendingFetches.get(requestUrl)");
   });
