@@ -61,6 +61,8 @@ interface RawComponent {
   count: number;
 }
 
+type CardSurfaceMode = "light" | "all";
+
 function clamp(value: number, minimum: number, maximum: number): number {
   return Math.max(minimum, Math.min(maximum, value));
 }
@@ -77,6 +79,7 @@ function cardFacePixel(
   image: RgbaImage,
   x: number,
   y: number,
+  mode: CardSurfaceMode,
 ): boolean {
   const offset = (y * image.width + x) * 4;
   if (image.data[offset + 3] < 192) {
@@ -89,11 +92,17 @@ function cardFacePixel(
   const minimum = Math.min(red, green, blue);
   const luma = red * 0.2126 + green * 0.7152 + blue * 0.0722;
   const saturation = maximum - minimum;
-  // The table background is a saturated green in every Microsoft theme.
-  // Card faces can be white, black, parchment, or heavily illustrated, so
-  // reject green-dominant pixels instead of requiring a bright card surface.
+  // Backgrounds vary by theme, but green-dominant pixels are almost never card
+  // surfaces. Keep that as a cheap rejection hint before matching the broader
+  // white, black, parchment, and illustrated card palettes.
   if (green > red * 1.08 && green > blue * 1.08) {
     return false;
+  }
+  if (mode === "light") {
+    // Most themes render cards as a bright, nearly neutral surface. Requiring
+    // that surface instead of accepting every non-green pixel keeps scenery,
+    // foliage, rock, and UI chrome from joining card columns across the board.
+    return saturation <= 52 && luma >= 145;
   }
   if (saturation < 64 && (luma > 120 || luma < 95)) {
     return true;
@@ -106,7 +115,10 @@ function cardFacePixel(
   );
 }
 
-function buildCoarseMask(image: RgbaImage): CoarseMask {
+function buildCoarseMask(
+  image: RgbaImage,
+  mode: CardSurfaceMode,
+): CoarseMask {
   const scale = Math.max(2, Math.round(image.width / 900));
   const width = Math.floor(image.width / scale);
   const height = Math.floor(image.height / scale);
@@ -125,7 +137,7 @@ function buildCoarseMask(image: RgbaImage): CoarseMask {
           if (sourceX >= image.width) {
             continue;
           }
-          hits += cardFacePixel(image, sourceX, sourceY) ? 1 : 0;
+          hits += cardFacePixel(image, sourceX, sourceY, mode) ? 1 : 0;
           samples += 1;
         }
       }
@@ -133,6 +145,30 @@ function buildCoarseMask(image: RgbaImage): CoarseMask {
     }
   }
   return { mask, width, height, scale };
+}
+
+function erode(
+  mask: Uint8Array,
+  width: number,
+  height: number,
+): Uint8Array {
+  const next = new Uint8Array(mask.length);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const index = y * width + x;
+      if (mask[index] === 0) {
+        continue;
+      }
+      const left = x === 0 ? 0 : mask[index - 1];
+      const right = x + 1 === width ? 0 : mask[index + 1];
+      const top = y === 0 ? 0 : mask[index - width];
+      const bottom = y + 1 === height ? 0 : mask[index + width];
+      if (left && right && top && bottom) {
+        next[index] = 1;
+      }
+    }
+  }
+  return next;
 }
 
 function dilate(
@@ -296,6 +332,13 @@ function findMajorCardBlobs(
   return major.length === 0 ? null : { cardWidth, major };
 }
 
+function alignedCardLeft(blob: CardBlob, cardWidth: number): number {
+  // Background pixels commonly extend a component to the left or right. The
+  // right edge is the most stable side for Microsoft's card columns because
+  // neighboring scenery does not overlap the next column's card.
+  return blob.x + blob.width - cardWidth;
+}
+
 function clusterCardRows(
   blobs: readonly CardBlob[],
   tolerance: number,
@@ -420,6 +463,7 @@ function detectCardColumnSpan(
   x: number,
   top: number,
   cardWidth: number,
+  mode: CardSurfaceMode,
 ): CardBlob | null {
   const left = Math.max(0, Math.floor(x + cardWidth * 0.12));
   const right = Math.min(
@@ -442,7 +486,7 @@ function detectCardColumnSpan(
     let hits = 0;
     let samples = 0;
     for (let sampleX = left; sampleX < right; sampleX += 2) {
-      hits += cardFacePixel(image, sampleX, y) ? 1 : 0;
+      hits += cardFacePixel(image, sampleX, y, mode) ? 1 : 0;
       samples += 1;
     }
     const active = hits / Math.max(1, samples) >= 0.3;
@@ -512,7 +556,9 @@ function fitTableauLattice(
     residual /= Math.max(1, observedX.length);
     residual +=
       (observedX.length - uniqueSlots.size) * cardWidth * 0.75 +
-      Math.abs(pitch - priorPitch) * 0.08;
+      // Card pitch is fixed by the game layout. A stronger prior keeps one
+      // scenery-widened component from shifting the whole lattice.
+      Math.abs(pitch - priorPitch) * 0.6;
     if (!best || residual < best.residual) {
       best = { base: centeredBase, pitch, slots, residual };
     }
@@ -770,9 +816,13 @@ function topSlotLayout(
   }));
 }
 
-export function detectBoardGeometry(image: RgbaImage): BoardGeometry | null {
-  const coarse = buildCoarseMask(image);
-  const closed = dilate(coarse.mask, coarse.width, coarse.height, 2);
+function detectBoardGeometryForMode(
+  image: RgbaImage,
+  mode: CardSurfaceMode,
+): BoardGeometry | null {
+  const coarse = buildCoarseMask(image, mode);
+  const opened = erode(coarse.mask, coarse.width, coarse.height);
+  const closed = dilate(opened, coarse.width, coarse.height, 2);
   const blobs = findComponents(closed, coarse.width, coarse.height)
     .map((component) =>
       refineComponent(component, coarse.mask, coarse.width, coarse.scale),
@@ -782,8 +832,8 @@ export function detectBoardGeometry(image: RgbaImage): BoardGeometry | null {
   if (!cardBlobs) {
     return null;
   }
-  const cardWidth = Math.round(cardBlobs.cardWidth);
-  const cardHeight = Math.round(cardWidth * CARD_ASPECT);
+  let cardWidth = Math.round(cardBlobs.cardWidth);
+  let cardHeight = Math.round(cardWidth * CARD_ASPECT);
   const cardRows = clusterCardRows(
     cardBlobs.major,
     cardWidth * 0.3,
@@ -817,19 +867,38 @@ export function detectBoardGeometry(image: RgbaImage): BoardGeometry | null {
   if (tableauBlobs.length === 0) {
     return null;
   }
-  const lattice = fitTableauLattice(
-    tableauBlobs.map((blob) => blob.x),
+  let lattice = fitTableauLattice(
+    tableauBlobs.map((blob) => alignedCardLeft(blob, cardWidth)),
     image.width,
     cardWidth,
   );
+  for (let iteration = 0; iteration < 2; iteration += 1) {
+    const refinedWidth = Math.round(
+      lattice.pitch / TABLEAU_PITCH_RATIO,
+    );
+    if (
+      refinedWidth <= 0 ||
+      Math.abs(refinedWidth - cardWidth) < 1
+    ) {
+      break;
+    }
+    cardWidth = refinedWidth;
+    cardHeight = Math.round(cardWidth * CARD_ASPECT);
+    lattice = fitTableauLattice(
+      tableauBlobs.map((blob) => alignedCardLeft(blob, cardWidth)),
+      image.width,
+      cardWidth,
+    );
+  }
   const columnBlobs: Array<CardBlob | null> = Array.from(
     { length: TABLEAU_COUNT },
     () => null,
   );
   const observedColumns: BoardGeometry["observedColumns"] = [];
   tableauBlobs.forEach((blob) => {
+    const cardLeft = alignedCardLeft(blob, cardWidth);
     const slot = clamp(
-      Math.round((blob.x - lattice.base) / lattice.pitch),
+      Math.round((cardLeft - lattice.base) / lattice.pitch),
       0,
       7,
     );
@@ -843,7 +912,13 @@ export function detectBoardGeometry(image: RgbaImage): BoardGeometry | null {
       continue;
     }
     const x = Math.round(lattice.base + slot * lattice.pitch);
-    const blob = detectCardColumnSpan(image, x, tableauTop, cardWidth);
+    const blob = detectCardColumnSpan(
+      image,
+      x,
+      tableauTop,
+      cardWidth,
+      mode,
+    );
     if (blob) {
       columnBlobs[slot] = blob;
       observedColumns.push({ column: slot, blob });
@@ -896,8 +971,8 @@ export function detectBoardGeometry(image: RgbaImage): BoardGeometry | null {
     ...blob,
     slot: slots.reduce(
       (best, slot, index) =>
-        Math.abs(slot.x - blob.x) <
-        Math.abs(slots[best].x - blob.x)
+        Math.abs(slot.x - alignedCardLeft(blob, cardWidth)) <
+        Math.abs(slots[best].x - alignedCardLeft(blob, cardWidth))
           ? index
           : best,
       0,
@@ -952,4 +1027,16 @@ export function detectBoardGeometry(image: RgbaImage): BoardGeometry | null {
     confidence: structureConfidence,
     warnings,
   };
+}
+
+export function detectBoardGeometry(image: RgbaImage): BoardGeometry | null {
+  const lightGeometry = detectBoardGeometryForMode(image, "light");
+  if (
+    lightGeometry &&
+    lightGeometry.observedColumns.length >= 4 &&
+    lightGeometry.confidence >= 0.75
+  ) {
+    return lightGeometry;
+  }
+  return detectBoardGeometryForMode(image, "all") ?? lightGeometry;
 }

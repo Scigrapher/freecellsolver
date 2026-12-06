@@ -233,11 +233,13 @@ and never uploaded. The recognizer is a deterministic, local image-processing
 pipeline. It does not use OCR, neural networks, machine learning, ONNX,
 WebGPU inference, or any recognition service:
 
-1. A lightweight card-surface mask rejects the green table and finds white,
-   black, parchment, and illustrated card faces at reduced resolution.
-   Connected components identify complete top-row cards and overlapping tableau
-   columns even when the window is resized. A column scan recovers tableau
-   stacks that UI overlays merge into oversized components.
+1. A lightweight card-surface mask does not assume a green table. Bright,
+   nearly neutral card faces are isolated first, with black, parchment, and
+   illustrated cards handled by a broad fallback. Morphological opening and
+   edge alignment keep scenery, foliage, rock, and UI overlays from joining
+   card columns. Connected components identify complete top-row cards and
+   overlapping tableau columns even when the window is resized. A column scan
+   recovers tableau stacks that UI overlays merge into oversized components.
 2. The eight tableau columns are fitted to a centered lattice. Column pitch,
    card size, tableau top, and stack step are estimated from the observed card
    components, so empty columns and tightly overlapped piles do not need

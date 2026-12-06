@@ -191,6 +191,38 @@ function nodeRect(
   };
 }
 
+function topCardCropRects(
+  geometry: BoardGeometry,
+  card: BoardGeometry["topCards"][number],
+): Rect[] {
+  const slot = geometry.topSlots[card.slot];
+  const leftCandidates = [
+    slot.x,
+    card.x,
+    card.x + Math.round((card.width - geometry.cardWidth) / 2),
+    card.x + Math.round(card.width - geometry.cardWidth),
+  ];
+  return [...new Set(leftCandidates.map((x) => Math.round(x)))].map((x) =>
+    nodeRect(
+      x,
+      slot.y,
+      geometry.cardWidth,
+      geometry.cardHeight,
+    ),
+  );
+}
+
+function alignedTopCardRect(
+  geometry: BoardGeometry,
+  card: BoardGeometry["topCards"][number],
+): Rect {
+  const slotX = geometry.topSlots[card.slot].x;
+  return topCardCropRects(geometry, card).sort(
+    (left, right) =>
+      Math.abs(left.x - slotX) - Math.abs(right.x - slotX),
+  )[0];
+}
+
 function matchTopNodes(
   image: RgbaImage,
   geometry: BoardGeometry,
@@ -205,22 +237,36 @@ function matchTopNodes(
       continue;
     }
     seenSlots.add(card.slot);
-    const rect = nodeRect(
-      card.x,
-      card.y,
-      geometry.cardWidth,
+    // Components and slot estimates can both be shifted slightly by scenery.
+    // Re-evaluate the small set of plausible card-left positions and keep the
+    // strongest face match.
+    let rect = alignedTopCardRect(geometry, card);
+    let match = matchVisibleCardStrip(
+      image,
+      rect,
+      profile,
       geometry.cardHeight,
     );
+    for (const candidate of topCardCropRects(geometry, card)) {
+      if (candidate.x === rect.x) {
+        continue;
+      }
+      const candidateMatch = matchVisibleCardStrip(
+        image,
+        candidate,
+        profile,
+        geometry.cardHeight,
+      );
+      if (candidateMatch.confidence > match.confidence) {
+        rect = candidate;
+        match = candidateMatch;
+      }
+    }
     nodes.push({
       kind: card.slot >= 4 ? "foundation" : "freecell",
       slot: card.slot,
       rect,
-      match: matchVisibleCardStrip(
-        image,
-        rect,
-        profile,
-        geometry.cardHeight,
-      ),
+      match,
     });
   }
   return nodes;
@@ -282,14 +328,7 @@ function collectProfileSelectionSamples(
       continue;
     }
     seenSlots.add(card.slot);
-    samples.push({
-      rect: nodeRect(
-        card.x,
-        card.y,
-        geometry.cardWidth,
-        geometry.cardHeight,
-      ),
-    });
+    samples.push({ rect: alignedTopCardRect(geometry, card) });
   }
   return samples;
 }
