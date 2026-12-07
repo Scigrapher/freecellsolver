@@ -1529,8 +1529,11 @@ h1 span {
 }
 
 .settings-dialog {
-  width: min(620px, calc(100% - 32px));
-  max-height: calc(100vh - 32px);
+  --settings-edge-x: max(16px, env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px));
+  --settings-edge-y: max(16px, env(safe-area-inset-top, 0px), env(safe-area-inset-bottom, 0px));
+  width: min(620px, calc(100vw - var(--settings-edge-x) - var(--settings-edge-x)));
+  max-height: calc(100vh - var(--settings-edge-y) - var(--settings-edge-y));
+  max-height: calc(100dvh - var(--settings-edge-y) - var(--settings-edge-y));
   padding: 0;
   overflow: hidden;
   border: 1px solid rgba(29, 41, 35, 0.13);
@@ -1546,7 +1549,8 @@ h1 span {
 }
 
 .settings-form {
-  max-height: calc(100vh - 32px);
+  max-height: calc(100vh - var(--settings-edge-y) - var(--settings-edge-y));
+  max-height: calc(100dvh - var(--settings-edge-y) - var(--settings-edge-y));
   padding: 24px;
   overflow: auto;
 }
@@ -2748,6 +2752,71 @@ fieldset.settings-field {
 
   .image-import-actions {
     flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 720px), (max-height: 620px) {
+  .settings-dialog {
+    --settings-edge-y: max(24px, env(safe-area-inset-top, 0px), env(safe-area-inset-bottom, 0px));
+  }
+
+  .settings-form {
+    display: flex;
+    min-height: 0;
+    overflow: hidden;
+    flex-direction: column;
+  }
+
+  .settings-header {
+    flex: 0 0 auto;
+  }
+
+  .settings-scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+  }
+
+  .settings-actions {
+    flex: 0 0 auto;
+  }
+}
+
+@media (max-height: 620px) {
+  .settings-form {
+    padding: 14px 18px;
+  }
+
+  .settings-header {
+    gap: 12px;
+  }
+
+  .settings-header h2 {
+    font-size: 1.5rem;
+  }
+
+  .settings-intro {
+    margin-bottom: 12px;
+    font-size: 0.74rem;
+  }
+
+  .settings-grid {
+    gap: 10px;
+  }
+
+  .settings-field {
+    padding: 10px;
+  }
+
+  .settings-section-heading {
+    margin-top: 6px;
+    padding-top: 10px;
+  }
+
+  .settings-actions {
+    margin-top: 12px;
   }
 }
 

@@ -501,6 +501,7 @@ export class FreeCellApp {
             <button class="dialog-close" value="done" aria-label="Close settings">×</button>
           </div>
 
+          <div class="settings-scroll">
           <p class="settings-intro">
             Solver settings apply to the next solve. Playback timings are configured
             at 1&times; and scale with the selected playback speed.
@@ -608,6 +609,8 @@ export class FreeCellApp {
               </div>
               <small id="animation-pause-help">The quiet interval after one solution move finishes.</small>
             </fieldset>
+          </div>
+
           </div>
 
           <div class="settings-actions">
