@@ -469,9 +469,9 @@ function printSummary(summary: BenchmarkSummary, elapsedMs: number): void {
 function parseArgs(args: string[]): CliOptions {
   const parsed: CliOptions = {
     games: 0,
-    maxExpanded: 500_000,
+    maxExpanded: 10_000_000,
     maxTableEntries: DEFAULT_MAX_TABLE_ENTRIES,
-    timeLimitMs: 180_000,
+    timeLimitMs: 0,
     weight: DEFAULT_SEARCH_WEIGHT,
     optimal: false,
     dealSource: "random",
@@ -695,14 +695,14 @@ Options:
   --games <count>          Cap games; random deals are continuous by default
   --seed <uint32>          Base random deal seed (default: random)
   --threads <count>        Worker threads per solution (default: CPU count)
-  --max-expanded <count>   Expansion cap per branch; 0 disables it (default: 500000)
+  --max-expanded <count>   Expansion cap per branch; 0 disables it (default: 10000000)
   --max-table-entries <n>  Table entries per branch; 0 removes the cap
                            (min: 65536; default: 2097152, or 0 with --max-expanded 0)
-  --time-limit-ms <ms>     Time limit per search mode; 0 disables it (default: 180000)
+  --time-limit-ms <ms>     Time limit per search mode; 0 disables it (default: 0)
   --optimal                Prove a minimum-move solution (slower; ignores --weight)
   --move-mode <mode>       both, supermoves, or single-card (default: both)
   --hash-bits <bits>       Zobrist hash width: 64 or 128 (default: 64)
-  --weight <number>        Weighted A* heuristic weight (default: 1)
+  --weight <number>        Weighted A* heuristic weight (default: 1.0)
   --refresh-ms <ms>        Live terminal refresh interval (default: 250)
   --print-solutions        Print every solved game in standard notation
   --validate-solutions     Replay every solved game with legal single-card

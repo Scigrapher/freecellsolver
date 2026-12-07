@@ -533,19 +533,19 @@ export class FreeCellApp {
 
             <label class="settings-field" for="max-expanded">
               <span>Max expansions per branch</span>
-              <input id="max-expanded" type="number" min="0" step="1" value="400000" />
+              <input id="max-expanded" type="number" min="0" step="1" value="10000000" />
               <small>State cap for each root branch. Use 0 to disable the limit.</small>
             </label>
 
             <label class="settings-field" for="solver-time-limit">
               <span>Time limit per mode</span>
-              <input id="solver-time-limit" type="number" min="0" step="1000" value="180000" />
+              <input id="solver-time-limit" type="number" min="0" step="1000" value="0" />
               <small>Milliseconds. Use 0 to disable the time limit.</small>
             </label>
 
             <label class="settings-field" for="heuristic-weight">
               <span>Heuristic weight</span>
-              <input id="heuristic-weight" type="number" min="0.1" step="0.01" value="1.28" />
+              <input id="heuristic-weight" type="number" min="0.1" step="0.01" value="1.0" />
               <small>Lower values search more broadly; 1.0 is unweighted A*.</small>
             </label>
 
@@ -1672,9 +1672,9 @@ export class FreeCellApp {
     this.threadSelect.value = String(Math.max(1, Math.min(4, hardwareThreads)));
     this.hashBitsSelect.value = "64";
     this.moveModeSelect.value = DEFAULT_MOVE_MODE;
-    this.maxExpandedInput.value = "400000";
-    this.timeLimitInput.value = "180000";
-    this.weightInput.value = "1.28";
+    this.maxExpandedInput.value = "10000000";
+    this.timeLimitInput.value = "0";
+    this.weightInput.value = "1.0";
     this.highlightDurationRange.value = String(
       DEFAULT_ANIMATION_TIMINGS.highlightMs,
     );

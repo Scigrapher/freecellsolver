@@ -41,7 +41,7 @@ export interface SearchOptions {
 
 export const DEFAULT_MAX_TABLE_ENTRIES = 2_097_152;
 export const MIN_TABLE_ENTRIES = 65_536;
-export const DEFAULT_SEARCH_WEIGHT = 1;
+export const DEFAULT_SEARCH_WEIGHT = 1.0;
 const MAX_INDEXABLE_TABLE_CAPACITY = 2 ** 30;
 
 export type SearchLimitReason =
@@ -369,7 +369,7 @@ export function solveFromState(
   const maxExpanded =
     options.maxExpanded === 0
       ? Number.POSITIVE_INFINITY
-      : options.maxExpanded ?? 500_000;
+      : options.maxExpanded ?? 10_000_000;
   const maxTableEntries =
     options.maxTableEntries ??
     (options.maxExpanded === 0 ? 0 : DEFAULT_MAX_TABLE_ENTRIES);

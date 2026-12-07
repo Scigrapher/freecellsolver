@@ -77,12 +77,12 @@ export class ParallelSolver {
     await waitForOfflineShell();
 
     const startedAt = Date.now();
-    const maxExpanded = options.maxExpandedPerBranch ?? 400_000;
+    const maxExpanded = options.maxExpandedPerBranch ?? 10_000_000;
     const optimal = options.optimal ?? false;
     const weight = optimal ? 1 : options.weight ?? DEFAULT_SEARCH_WEIGHT;
     const supermoves = options.supermoves ?? true;
     const hashBits = options.hashBits ?? 64;
-    const timeLimit = options.timeLimitMs ?? 180_000;
+    const timeLimit = options.timeLimitMs ?? 0;
     const deadline = deadlineForTimeLimit(startedAt, timeLimit);
 
     const prepared = GameState.fromSnapshot(snapshot, hashBits);

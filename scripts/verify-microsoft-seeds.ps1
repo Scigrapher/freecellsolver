@@ -9,10 +9,10 @@ param(
   [int]$Threads = [Environment]::ProcessorCount,
 
   [ValidateRange(0, [int]::MaxValue)]
-  [int]$MaxExpanded = 500000,
+  [int]$MaxExpanded = 10000000,
 
   [ValidateRange(0, [int]::MaxValue)]
-  [int]$TimeLimitMs = 180000,
+  [int]$TimeLimitMs = 0,
 
   [ValidateRange(0.0001, 100)]
   [double]$Weight = 1,

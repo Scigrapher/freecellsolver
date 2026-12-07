@@ -74,7 +74,7 @@ export async function solveWithThreads(
   const prepared = GameState.fromSnapshot(snapshot, hashBits);
   const prefixMoves = advanceSafeFoundations(prepared);
   const deadline = options.deadline ?? Number.POSITIVE_INFINITY;
-  const maxExpandedPerBranch = options.maxExpandedPerBranch ?? 500_000;
+  const maxExpandedPerBranch = options.maxExpandedPerBranch ?? 10_000_000;
   const maxTableEntriesPerBranch =
     options.maxTableEntriesPerBranch ??
     (options.maxExpandedPerBranch === 0 ? 0 : DEFAULT_MAX_TABLE_ENTRIES);

@@ -89,7 +89,18 @@ function cardSurfacePixel(
   if (mode === "dark") {
     return maximum - minimum <= 80 && luma >= 8;
   }
-  return maximum - minimum <= 52 && luma >= 145;
+  if (mode === "light") {
+    return maximum - minimum <= 52 && luma >= 145;
+  }
+  if (maximum - minimum < 64 && (luma > 120 || luma < 95)) {
+    return true;
+  }
+  return (
+    red > 150 &&
+    green > 120 &&
+    blue < maximum * 0.94 &&
+    green <= red * 1.08
+  );
 }
 
 function cardSurfaceCoverage(
@@ -116,6 +127,28 @@ function cardSurfaceCoverage(
     }
   }
   return hits / Math.max(1, samples);
+}
+
+function estimateCardHeight(
+  blobs: readonly CardBlob[],
+  cardWidth: number,
+): number {
+  // Large mobile faces use a shorter card body than the classic iPhone-sized
+  // portraits. Isolated top-row or single-card components expose that height.
+  const candidates = blobs.filter((blob) => {
+    const aspect = blob.height / blob.width;
+    return (
+      blob.width >= cardWidth * 0.82 &&
+      blob.width <= cardWidth * 1.18 &&
+      aspect >= 1.15 &&
+      aspect <= 1.75
+    );
+  });
+  const estimate =
+    candidates.length > 0
+      ? median(candidates.map((blob) => blob.height))
+      : cardWidth * MOBILE_CARD_ASPECT;
+  return Math.round(clamp(estimate, cardWidth * 1.15, cardWidth * 1.75));
 }
 
 function clusterByTop(
@@ -329,6 +362,46 @@ function countCardTops(
   };
 }
 
+function estimateStackStep(
+  surfaceHeights: readonly number[],
+  cardWidth: number,
+  cardHeight: number,
+): number {
+  const usableHeights = surfaceHeights.filter(
+    (height) => height >= cardHeight * 1.15,
+  );
+  if (usableHeights.length === 0) {
+    return cardWidth * 0.5;
+  }
+
+  let bestStep = cardWidth * 0.5;
+  let bestResidual = Number.POSITIVE_INFINITY;
+  for (
+    let step = cardWidth * 0.25;
+    step <= cardWidth * 0.56;
+    step += 0.25
+  ) {
+    let residual = 0;
+    for (const height of usableHeights) {
+      const intervals = Math.max(
+        0,
+        Math.round((height - cardHeight) / step),
+      );
+      const count = clamp(intervals + 1, 1, 20);
+      residual += Math.abs(
+        height - cardHeight - (count - 1) * step,
+      );
+    }
+    residual /= usableHeights.length;
+    residual += Math.abs(step - cardWidth * 0.4) * 0.05;
+    if (residual < bestResidual) {
+      bestResidual = residual;
+      bestStep = step;
+    }
+  }
+  return bestStep;
+}
+
 function buildPortraitTopSlots(
   image: RgbaImage,
   cardWidth: number,
@@ -516,7 +589,7 @@ function detectMobileBoardGeometryForMode(
     return null;
   }
   const cardWidth = tableau.cardWidth;
-  const cardHeight = Math.round(cardWidth * MOBILE_CARD_ASPECT);
+  const cardHeight = estimateCardHeight(surfaceBlobs, cardWidth);
   const tableauTop = tableau.tableauTop;
   const lattice = fitMobileTableauLattice(
     tableau.blobs.map((blob) => blob.x),
@@ -550,8 +623,9 @@ function detectMobileBoardGeometryForMode(
       observedByColumn[column] = blob;
     }
   }
-  const tableauCounts: number[] = [];
-  const columnSteps: number[] = [];
+  const surfaces: Array<CardBlob | null> = [];
+  const detectedCounts: number[] = [];
+  const detectedSteps: number[] = [];
   for (let column = 0; column < TABLEAU_COUNT; column += 1) {
     const rect = columns[column];
     const surface = detectCardColumnSpan(
@@ -561,32 +635,79 @@ function detectMobileBoardGeometryForMode(
       cardWidth,
       mode,
     );
+    surfaces.push(surface);
+    if (!surface) {
+      detectedCounts.push(0);
+      detectedSteps.push(0);
+      continue;
+    }
+    const detected = countCardTops(image, rect.x, tableauTop, cardWidth);
+    detectedCounts.push(detected.count);
+    detectedSteps.push(detected.step);
+  }
+  const reliableSteps = detectedSteps.filter(
+    (step, column) => detectedCounts[column] > 1 && step > 0,
+  );
+  const referenceStep =
+    reliableSteps.length > 0
+      ? median(reliableSteps)
+      : estimateStackStep(
+          surfaces.flatMap((surface) => surface?.height ?? []),
+          cardWidth,
+          cardHeight,
+        );
+  const usesLargeCardLayout = cardHeight / cardWidth < 1.47;
+  const tableauCounts: number[] = [];
+  const columnSteps: number[] = [];
+  for (let column = 0; column < TABLEAU_COUNT; column += 1) {
+    const surface = surfaces[column];
     if (!surface) {
       tableauCounts.push(0);
       columnSteps.push(0);
       continue;
     }
-    const detected = countCardTops(image, rect.x, tableauTop, cardWidth);
+    const columnHeight =
+      observedByColumn[column]?.height ?? surface.height;
+    const detectedCount = detectedCounts[column];
+    const detectedStep = detectedSteps[column];
+    const geometricCount = clamp(
+      Math.round(
+        (columnHeight - cardHeight) /
+          Math.max(1, referenceStep),
+      ) + 1,
+      1,
+      20,
+    );
     const fallbackCount = clamp(
       Math.round(
-        (surface.height - cardHeight) /
+        (columnHeight - cardHeight) /
           Math.max(1, cardWidth * 0.5),
       ) + 1,
       1,
       20,
     );
-    const count =
-      detected.count > 0 ? detected.count : fallbackCount;
+    // Overlapped large faces can have no full-width top edge to count. Their
+    // complete component height still gives an exact stack count.
+    const count = usesLargeCardLayout
+      ? geometricCount
+      : detectedCount > 0
+        ? detectedCount
+        : fallbackCount;
     tableauCounts.push(count);
     columnSteps.push(
       count <= 1
         ? cardWidth * 0.5
-        : detected.step > 0
-          ? detected.step
-          : Math.max(
+        : usesLargeCardLayout
+          ? Math.max(
               0,
-              (surface.height - cardHeight) / (count - 1),
-            ),
+              (columnHeight - cardHeight) / (count - 1),
+            )
+          : detectedStep > 0
+            ? detectedStep
+            : Math.max(
+                0,
+                (columnHeight - cardHeight) / (count - 1),
+              ),
     );
   }
   const observedSteps = columnSteps
@@ -696,10 +817,25 @@ export function detectMobileBoardGeometry(
   // Basic iOS boards use the same bright card bodies as the desktop themes.
   // Non-basic dark boards need a separate low-luma mask because the app
   // background is pure black while the card bodies remain slightly brighter.
-  return (
-    detectMobileBoardGeometryForMode(image, "light") ??
-    detectMobileBoardGeometryForMode(image, "dark")
-  );
+  const light = detectMobileBoardGeometryForMode(image, "light");
+  if (
+    light &&
+    light.observedColumns.length >= 4 &&
+    light.confidence >= 0.75
+  ) {
+    return light;
+  }
+  // Parchment and illustrated themes can hide entire columns from the bright
+  // mask. Compare the dark and broad fallbacks only when that happens.
+  const dark = detectMobileBoardGeometryForMode(image, "dark");
+  const broad = detectMobileBoardGeometryForMode(image, "all");
+  const score = (geometry: MobileBoardGeometry): number =>
+    geometry.observedColumns.length * 4 +
+    geometry.topSlots.filter((slot) => slot.occupied).length * 2 +
+    geometry.confidence;
+  return [light, dark, broad]
+    .filter((geometry): geometry is MobileBoardGeometry => geometry !== null)
+    .sort((left, right) => score(right) - score(left))[0] ?? null;
 }
 
 /**

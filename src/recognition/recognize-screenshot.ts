@@ -23,7 +23,6 @@ import {
   type CardProfileSelectionSample,
 } from "./card-matcher";
 import {
-  getCardFaceProfilesForBoardSize,
   getCardFaceProfilesForPlatformAndSize,
   getAllCardFaceProfiles,
 } from "./card-face-profiles";
@@ -373,8 +372,10 @@ export function recognizeScreenshot(
   progress({ label: "Identifying the card theme", progress: 0.16 });
   const isMobile =
     detectedGeometry.profileId === "microsoft-solitaire-mobile";
+  // Mobile screenshots can use either the small iPhone faces or the large
+  // iPad/Android faces, so let descriptor similarity select the size family.
   const sizedProfiles = isMobile
-    ? getCardFaceProfilesForBoardSize("small")
+    ? getAllCardFaceProfiles()
     : getCardFaceProfilesForPlatformAndSize("uwp", "large");
   const matchingSizeProfiles = profiles.filter((profile) =>
     sizedProfiles.some((candidate) => candidate.id === profile.id),
