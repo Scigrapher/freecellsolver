@@ -1528,12 +1528,16 @@ h1 span {
   font-size: 0.65rem;
 }
 
+:is(.editor-dialog, .image-import-dialog, .settings-dialog) {
+  --dialog-edge-x: max(16px, env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px));
+  --dialog-edge-y: max(16px, env(safe-area-inset-top, 0px), env(safe-area-inset-bottom, 0px));
+  max-width: calc(100vw - var(--dialog-edge-x) - var(--dialog-edge-x));
+  max-height: calc(100vh - var(--dialog-edge-y) - var(--dialog-edge-y));
+  max-height: calc(100dvh - var(--dialog-edge-y) - var(--dialog-edge-y));
+}
+
 .settings-dialog {
-  --settings-edge-x: max(16px, env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px));
-  --settings-edge-y: max(16px, env(safe-area-inset-top, 0px), env(safe-area-inset-bottom, 0px));
-  width: min(620px, calc(100vw - var(--settings-edge-x) - var(--settings-edge-x)));
-  max-height: calc(100vh - var(--settings-edge-y) - var(--settings-edge-y));
-  max-height: calc(100dvh - var(--settings-edge-y) - var(--settings-edge-y));
+  width: min(620px, calc(100vw - var(--dialog-edge-x) - var(--dialog-edge-x)));
   padding: 0;
   overflow: hidden;
   border: 1px solid rgba(29, 41, 35, 0.13);
@@ -1549,8 +1553,8 @@ h1 span {
 }
 
 .settings-form {
-  max-height: calc(100vh - var(--settings-edge-y) - var(--settings-edge-y));
-  max-height: calc(100dvh - var(--settings-edge-y) - var(--settings-edge-y));
+  max-height: calc(100vh - var(--dialog-edge-y) - var(--dialog-edge-y));
+  max-height: calc(100dvh - var(--dialog-edge-y) - var(--dialog-edge-y));
   padding: 24px;
   overflow: auto;
 }
@@ -1699,8 +1703,7 @@ fieldset.settings-field {
 }
 
 .editor-dialog {
-  width: min(1040px, calc(100% - 32px));
-  max-height: calc(100vh - 32px);
+  width: min(1040px, calc(100vw - var(--dialog-edge-x) - var(--dialog-edge-x)));
   padding: 0;
   overflow: hidden;
   border: 1px solid rgba(29, 41, 35, 0.13);
@@ -1716,7 +1719,8 @@ fieldset.settings-field {
 }
 
 .editor-form {
-  max-height: calc(100vh - 32px);
+  max-height: calc(100vh - var(--dialog-edge-y) - var(--dialog-edge-y));
+  max-height: calc(100dvh - var(--dialog-edge-y) - var(--dialog-edge-y));
   padding: 24px;
   overflow: auto;
 }
@@ -2172,8 +2176,7 @@ fieldset.settings-field {
 }
 
 .image-import-dialog {
-  width: min(860px, calc(100% - 32px));
-  max-height: calc(100vh - 32px);
+  width: min(860px, calc(100vw - var(--dialog-edge-x) - var(--dialog-edge-x)));
   padding: 0;
   overflow: hidden;
   border: 1px solid rgba(29, 41, 35, 0.13);
@@ -2189,7 +2192,8 @@ fieldset.settings-field {
 }
 
 .image-import-form {
-  max-height: calc(100vh - 32px);
+  max-height: calc(100vh - var(--dialog-edge-y) - var(--dialog-edge-y));
+  max-height: calc(100dvh - var(--dialog-edge-y) - var(--dialog-edge-y));
   padding: 24px;
   overflow: auto;
 }
@@ -2706,7 +2710,8 @@ fieldset.settings-field {
     padding: 18px;
   }
 
-  .editor-header h2 {
+  .editor-header h2,
+  .image-import-header h2 {
     font-size: 1.6rem;
   }
 
@@ -2724,6 +2729,10 @@ fieldset.settings-field {
 
   .column-editor {
     grid-template-columns: repeat(4, minmax(52px, 1fr));
+  }
+
+  .editor-actions {
+    flex-wrap: wrap;
   }
 
   .editor-top-row {
@@ -2756,22 +2765,22 @@ fieldset.settings-field {
 }
 
 @media (max-width: 720px), (max-height: 620px) {
-  .settings-dialog {
-    --settings-edge-y: max(24px, env(safe-area-inset-top, 0px), env(safe-area-inset-bottom, 0px));
+  :is(.editor-dialog, .image-import-dialog, .settings-dialog) {
+    --dialog-edge-y: max(24px, env(safe-area-inset-top, 0px), env(safe-area-inset-bottom, 0px));
   }
 
-  .settings-form {
+  :is(.editor-form, .image-import-form, .settings-form) {
     display: flex;
     min-height: 0;
     overflow: hidden;
     flex-direction: column;
   }
 
-  .settings-header {
+  :is(.editor-header, .image-import-header, .settings-header) {
     flex: 0 0 auto;
   }
 
-  .settings-scroll {
+  :is(.editor-scroll, .image-import-scroll, .settings-scroll) {
     flex: 1 1 auto;
     min-height: 0;
     overflow-y: auto;
@@ -2779,25 +2788,25 @@ fieldset.settings-field {
     scrollbar-gutter: stable;
   }
 
-  .settings-actions {
+  :is(.editor-actions, .image-import-actions, .settings-actions) {
     flex: 0 0 auto;
   }
 }
 
 @media (max-height: 620px) {
-  .settings-form {
+  :is(.editor-form, .image-import-form, .settings-form) {
     padding: 14px 18px;
   }
 
-  .settings-header {
+  :is(.editor-header, .image-import-header, .settings-header) {
     gap: 12px;
   }
 
-  .settings-header h2 {
+  :is(.editor-header, .image-import-header, .settings-header) h2 {
     font-size: 1.5rem;
   }
 
-  .settings-intro {
+  :is(.editor-intro, .image-import-intro, .settings-intro) {
     margin-bottom: 12px;
     font-size: 0.74rem;
   }
@@ -2815,6 +2824,8 @@ fieldset.settings-field {
     padding-top: 10px;
   }
 
+  .editor-actions,
+  .image-import-actions,
   .settings-actions {
     margin-top: 12px;
   }

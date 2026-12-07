@@ -36,53 +36,115 @@ function mediaBlock(query: string): string {
   throw new Error(`Unclosed media query ${marker}`);
 }
 
-describe("mobile solver settings dialog", () => {
-  it("reserves safe space and uses the dynamic usable viewport height", () => {
-    const dialog = ruleFor(styles, ".settings-dialog");
+describe("phone-safe dialogs", () => {
+  it("reserves safe space and uses the dynamic usable viewport for every dialog", () => {
+    const dialog = ruleFor(
+      styles,
+      ":is(.editor-dialog, .image-import-dialog, .settings-dialog)",
+    );
 
     expect(dialog).toContain(
-      "--settings-edge-x: max(16px, env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px))",
+      "--dialog-edge-x: max(16px, env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px))",
     );
     expect(dialog).toContain(
-      "--settings-edge-y: max(16px, env(safe-area-inset-top, 0px), env(safe-area-inset-bottom, 0px))",
+      "--dialog-edge-y: max(16px, env(safe-area-inset-top, 0px), env(safe-area-inset-bottom, 0px))",
     );
     expect(dialog).toContain(
-      "calc(100vw - var(--settings-edge-x) - var(--settings-edge-x))",
+      "max-width: calc(100vw - var(--dialog-edge-x) - var(--dialog-edge-x))",
     );
     expect(dialog).toContain(
-      "max-height: calc(100vh - var(--settings-edge-y) - var(--settings-edge-y))",
+      "max-height: calc(100vh - var(--dialog-edge-y) - var(--dialog-edge-y))",
     );
     expect(dialog).toContain(
-      "max-height: calc(100dvh - var(--settings-edge-y) - var(--settings-edge-y))",
+      "max-height: calc(100dvh - var(--dialog-edge-y) - var(--dialog-edge-y))",
     );
+
+    for (const selector of [
+      ".settings-dialog",
+      ".editor-dialog",
+      ".image-import-dialog",
+    ]) {
+      expect(ruleFor(styles, selector)).toContain(
+        "calc(100vw - var(--dialog-edge-x) - var(--dialog-edge-x))",
+      );
+    }
     expect(index).toContain("viewport-fit=cover");
   });
 
-  it("keeps desktop scrolling unchanged outside constrained viewports", () => {
-    expect(ruleFor(styles, ".settings-form")).toContain("overflow: auto");
+  it("keeps desktop scrolling and bounds the forms with the same dialog height", () => {
+    for (const selector of [
+      ".settings-form",
+      ".editor-form",
+      ".image-import-form",
+    ]) {
+      const form = ruleFor(styles, selector);
+      expect(form).toContain("overflow: auto");
+      expect(form).toContain(
+        "max-height: calc(100dvh - var(--dialog-edge-y) - var(--dialog-edge-y))",
+      );
+    }
   });
 
-  it("fixes the header and action buttons around an internal scroll area on small displays", () => {
+  it("fixes headers and actions around an internal scroll region", () => {
     const constrained = mediaBlock(
       "max-width: 720px), (max-height: 620px",
     );
-
-    expect(ruleFor(constrained, ".settings-form")).toContain("display: flex");
-    expect(ruleFor(constrained, ".settings-form")).toContain("min-height: 0");
-    expect(ruleFor(constrained, ".settings-form")).toContain("overflow: hidden");
-    expect(ruleFor(constrained, ".settings-form")).toContain(
-      "flex-direction: column",
+    const forms = ruleFor(
+      constrained,
+      ":is(.editor-form, .image-import-form, .settings-form)",
     );
-    expect(ruleFor(constrained, ".settings-header")).toContain("flex: 0 0 auto");
-    expect(ruleFor(constrained, ".settings-actions")).toContain("flex: 0 0 auto");
-    expect(ruleFor(constrained, ".settings-scroll")).toContain("flex: 1 1 auto");
-    expect(ruleFor(constrained, ".settings-scroll")).toContain("min-height: 0");
-    expect(ruleFor(constrained, ".settings-scroll")).toContain("overflow-y: auto");
-    expect(ruleFor(constrained, ".settings-scroll")).toContain(
-      "overscroll-behavior: contain",
+    const headers = ruleFor(
+      constrained,
+      ":is(.editor-header, .image-import-header, .settings-header)",
+    );
+    const scrollRegions = ruleFor(
+      constrained,
+      ":is(.editor-scroll, .image-import-scroll, .settings-scroll)",
+    );
+    const actions = ruleFor(
+      constrained,
+      ":is(.editor-actions, .image-import-actions, .settings-actions)",
+    );
+
+    expect(forms).toContain("display: flex");
+    expect(forms).toContain("min-height: 0");
+    expect(forms).toContain("overflow: hidden");
+    expect(forms).toContain("flex-direction: column");
+    expect(headers).toContain("flex: 0 0 auto");
+    expect(scrollRegions).toContain("flex: 1 1 auto");
+    expect(scrollRegions).toContain("min-height: 0");
+    expect(scrollRegions).toContain("overflow-y: auto");
+    expect(scrollRegions).toContain("overscroll-behavior: contain");
+    expect(actions).toContain("flex: 0 0 auto");
+  });
+
+  it("wraps the editor and importer contents without moving action buttons into the scroll region", () => {
+    expect(app).toMatch(
+      /<div class="editor-scroll">[\s\S]*<\/div>\s*<div class="editor-actions">/,
+    );
+    expect(app).toMatch(
+      /<div class="image-import-scroll">[\s\S]*<\/div>\s*<div class="image-import-actions">/,
     );
     expect(app).toMatch(
       /<\/fieldset>\s*<\/div>\s*<\/div>\s*<div class="settings-actions">/,
+    );
+  });
+
+  it("adapts editor grids and action rows at phone widths", () => {
+    const narrow = mediaBlock("max-width: 720px");
+
+    expect(ruleFor(narrow, ".column-editor")).toContain(
+      "repeat(4, minmax(52px, 1fr))",
+    );
+    expect(ruleFor(narrow, ".freecell-editor")).toContain(
+      "repeat(2, 1fr)",
+    );
+    expect(ruleFor(narrow, ".editor-actions")).toContain("flex-wrap: wrap");
+    expect(ruleFor(narrow, ".image-import-summary")).toContain(
+      "repeat(2, minmax(0, 1fr))",
+    );
+    expect(ruleFor(narrow, ".image-import-actions")).toContain(
+      "flex-wrap: wrap",
     );
   });
 
@@ -92,9 +154,19 @@ describe("mobile solver settings dialog", () => {
     );
     const short = mediaBlock("max-height: 620px");
 
-    expect(ruleFor(constrained, ".settings-dialog")).toContain(
-      "--settings-edge-y: max(24px, env(safe-area-inset-top, 0px), env(safe-area-inset-bottom, 0px))",
+    expect(
+      ruleFor(
+        constrained,
+        ":is(.editor-dialog, .image-import-dialog, .settings-dialog)",
+      ),
+    ).toContain(
+      "--dialog-edge-y: max(24px, env(safe-area-inset-top, 0px), env(safe-area-inset-bottom, 0px))",
     );
-    expect(ruleFor(short, ".settings-form")).toContain("padding: 14px 18px");
+    expect(
+      ruleFor(
+        short,
+        ":is(.editor-form, .image-import-form, .settings-form)",
+      ),
+    ).toContain("padding: 14px 18px");
   });
 });

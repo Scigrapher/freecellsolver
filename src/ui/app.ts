@@ -384,36 +384,38 @@ export class FreeCellApp {
             </div>
             <button class="dialog-close" value="cancel" aria-label="Close editor">×</button>
           </div>
-          <p class="editor-intro">
-            Drag one card at a time between tableau columns, free cells, and the
-            foundation staging area. Drop onto a tableau card to insert there, or drag
-            foundation cards back into play to build the position you want. For faster
-            entry, click a tableau column to choose a stacking target, then click any
-            card to move it to the top of that column.
-          </p>
-          <div class="editor-review-notice" id="editor-review-notice" role="status"
-            aria-live="polite" hidden></div>
+          <div class="editor-scroll">
+            <p class="editor-intro">
+              Drag one card at a time between tableau columns, free cells, and the
+              foundation staging area. Drop onto a tableau card to insert there, or drag
+              foundation cards back into play to build the position you want. For faster
+              entry, click a tableau column to choose a stacking target, then click any
+              card to move it to the top of that column.
+            </p>
+            <div class="editor-review-notice" id="editor-review-notice" role="status"
+              aria-live="polite" hidden></div>
 
-          <div class="editor-section editor-top-row">
-            <div>
-              <h3>Free cells</h3>
-              <div class="freecell-editor" id="freecell-editor"></div>
+            <div class="editor-section editor-top-row">
+              <div>
+                <h3>Free cells</h3>
+                <div class="freecell-editor" id="freecell-editor"></div>
+              </div>
+              <div>
+                <h3>Foundations</h3>
+                <div class="foundation-editor" id="foundation-editor"></div>
+              </div>
             </div>
-            <div>
-              <h3>Foundations</h3>
-              <div class="foundation-editor" id="foundation-editor"></div>
+
+            <div class="editor-section">
+              <h3>Tableau columns</h3>
+              <p class="editor-click-help" id="editor-click-help" role="status"
+                aria-live="polite"></p>
+              <div class="column-editor" id="column-editor"></div>
             </div>
-          </div>
 
-          <div class="editor-section">
-            <h3>Tableau columns</h3>
-            <p class="editor-click-help" id="editor-click-help" role="status"
-              aria-live="polite"></p>
-            <div class="column-editor" id="column-editor"></div>
-          </div>
-
-          <div class="editor-validation" id="editor-validation" role="status" aria-live="polite">
-            Checking position…
+            <div class="editor-validation" id="editor-validation" role="status" aria-live="polite">
+              Checking position…
+            </div>
           </div>
           <div class="editor-actions">
             <button class="button button-quiet editor-clear" value="clear" type="button" id="editor-clear">
@@ -439,46 +441,48 @@ export class FreeCellApp {
             <button class="dialog-close" value="cancel" aria-label="Close image import">&times;</button>
           </div>
 
-          <p class="image-import-intro">
-            Drop, upload, paste, or capture a screenshot, or paste a
-            <code>freecell-game-state/v1</code> JSON object. Images are decoded and
-            recognized entirely in this browser and never leave this device. FreeCell,
-            Microsoft Solitaire Collection, different card themes, and window sizes are
-            supported.
-          </p>
+          <div class="image-import-scroll">
+            <p class="image-import-intro">
+              Drop, upload, paste, or capture a screenshot, or paste a
+              <code>freecell-game-state/v1</code> JSON object. Images are decoded and
+              recognized entirely in this browser and never leave this device. FreeCell,
+              Microsoft Solitaire Collection, different card themes, and window sizes are
+              supported.
+            </p>
 
-          <input id="image-file" class="visually-hidden" type="file"
-            accept="image/png,image/jpeg,image/webp,image/avif,image/bmp" />
+            <input id="image-file" class="visually-hidden" type="file"
+              accept="image/png,image/jpeg,image/webp,image/avif,image/bmp" />
 
-          <div class="image-drop-zone" id="image-drop-zone" role="button" tabindex="0">
-            <img id="image-preview" alt="Uploaded game screenshot preview" hidden />
-            <div class="image-drop-hint" id="image-drop-hint">
-              <strong>Drop, paste, or capture a screenshot — or paste game-state JSON</strong>
-              <span>Press Ctrl+V or Command+V, choose a file, or capture a window. JSON can be pasted anywhere while this dialog is open.</span>
+            <div class="image-drop-zone" id="image-drop-zone" role="button" tabindex="0">
+              <img id="image-preview" alt="Uploaded game screenshot preview" hidden />
+              <div class="image-drop-hint" id="image-drop-hint">
+                <strong>Drop, paste, or capture a screenshot — or paste game-state JSON</strong>
+                <span>Press Ctrl+V or Command+V, choose a file, or capture a window. JSON can be pasted anywhere while this dialog is open.</span>
+              </div>
+              <div class="image-source-actions">
+                <button class="button button-primary image-choose-button" id="image-choose"
+                  type="button">Choose screenshot</button>
+                <button class="button button-quiet image-capture-button" id="image-capture"
+                  type="button"
+                  title="Select the game window to attempt to import the game">Capture game window</button>
+              </div>
             </div>
-            <div class="image-source-actions">
-              <button class="button button-primary image-choose-button" id="image-choose"
-                type="button">Choose screenshot</button>
-              <button class="button button-quiet image-capture-button" id="image-capture"
-                type="button"
-                title="Select the game window to attempt to import the game">Capture game window</button>
+
+            <div class="image-import-progress" id="image-import-progress" hidden>
+              <div>
+                <span id="image-progress-label">Preparing image</span>
+                <span id="image-progress-value">0%</span>
+              </div>
+              <progress id="image-progress-bar" max="1" value="0"></progress>
             </div>
-          </div>
 
-          <div class="image-import-progress" id="image-import-progress" hidden>
-            <div>
-              <span id="image-progress-label">Preparing image</span>
-              <span id="image-progress-value">0%</span>
+            <div class="image-import-status" id="image-import-status" data-tone="idle">
+              Waiting for a screenshot or game-state JSON.
             </div>
-            <progress id="image-progress-bar" max="1" value="0"></progress>
-          </div>
 
-          <div class="image-import-status" id="image-import-status" data-tone="idle">
-            Waiting for a screenshot or game-state JSON.
+            <div class="image-import-summary" id="image-import-summary" hidden></div>
+            <div class="image-import-warnings" id="image-import-warnings" hidden></div>
           </div>
-
-          <div class="image-import-summary" id="image-import-summary" hidden></div>
-          <div class="image-import-warnings" id="image-import-warnings" hidden></div>
 
           <div class="image-import-actions">
             <button class="button button-quiet" value="cancel" type="button" id="image-import-cancel">
