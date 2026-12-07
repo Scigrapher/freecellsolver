@@ -21,6 +21,13 @@ npm run preview
 `npm run dev` does not register the offline service worker. Use the production
 build and preview commands when testing offline behavior.
 
+## Deploying to GitHub Pages
+
+The **Deploy to GitHub Pages** workflow builds the site and publishes `dist` on
+pushes to `main` or when started manually from the Actions tab. In the
+repository settings, open **Pages**, set **Build and deployment > Source** to
+**GitHub Actions**, and save.
+
 Tests:
 
 ```powershell
