@@ -13,17 +13,35 @@ import {
 } from "./card-animation";
 
 describe("moving card overlay geometry", () => {
-  it("converts viewport coordinates to document coordinates", () => {
-    const geometry = movingCardGeometry(
-      { left: 120, top: 240, width: 80, height: 112 },
-      { left: 500, top: 360, width: 80, height: 112 },
-      25,
-      70,
+  it("anchors moving cards to the board regardless of page scroll", () => {
+    const boardOrigin = { left: 100, top: 200 };
+    const source = { left: 120, top: 240, width: 80, height: 112 };
+    const destination = { left: 500, top: 360, width: 80, height: 112 };
+    const scrollX = 25;
+    const scrollY = 70;
+
+    const unscrolled = movingCardGeometry(source, destination, boardOrigin);
+    const scrolled = movingCardGeometry(
+      {
+        ...source,
+        left: source.left + scrollX,
+        top: source.top + scrollY,
+      },
+      {
+        ...destination,
+        left: destination.left + scrollX,
+        top: destination.top + scrollY,
+      },
+      {
+        left: boardOrigin.left + scrollX,
+        top: boardOrigin.top + scrollY,
+      },
     );
 
-    expect(geometry).toMatchObject({
-      documentLeft: 145,
-      documentTop: 310,
+    expect(scrolled).toEqual(unscrolled);
+    expect(unscrolled).toMatchObject({
+      boardLeft: 20,
+      boardTop: 40,
       translateX: 380,
       translateY: 120,
       scaleX: 1,
@@ -35,8 +53,7 @@ describe("moving card overlay geometry", () => {
     const geometry = movingCardGeometry(
       { left: 10, top: 20, width: 100, height: 140 },
       { left: 210, top: 70, width: 50, height: 70 },
-      0,
-      0,
+      { left: 0, top: 0 },
     );
 
     expect(geometry.scaleX).toBe(0.5);
@@ -50,14 +67,12 @@ describe("moving card overlay geometry", () => {
     const before = movingCardGeometry(
       source,
       { left: 400, top: 160, width: 80, height: 112 },
-      0,
-      0,
+      { left: 0, top: 0 },
     );
     const after = movingCardGeometry(
       source,
       { left: 280, top: 120, width: 60, height: 84 },
-      0,
-      0,
+      { left: 0, top: 0 },
     );
 
     expect(before.translateX).toBe(360);
@@ -72,8 +87,7 @@ describe("moving card overlay geometry", () => {
     const geometry = movingCardGeometry(
       { left: 10, top: 20, width: 0, height: 0 },
       { left: 30, top: 50, width: 80, height: 112 },
-      0,
-      0,
+      { left: 0, top: 0 },
     );
 
     expect(geometry.width).toBe(1);

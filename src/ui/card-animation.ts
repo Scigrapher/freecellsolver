@@ -6,14 +6,19 @@ export interface CardAnimationRect {
 }
 
 export interface MovingCardGeometry {
-  readonly documentLeft: number;
-  readonly documentTop: number;
+  readonly boardLeft: number;
+  readonly boardTop: number;
   readonly width: number;
   readonly height: number;
   readonly translateX: number;
   readonly translateY: number;
   readonly scaleX: number;
   readonly scaleY: number;
+}
+
+export interface BoardAnimationOrigin {
+  readonly left: number;
+  readonly top: number;
 }
 
 export const DEFAULT_HIGHLIGHT_DURATION_MS = 3_000;
@@ -141,22 +146,29 @@ export function shouldHighlightPlaybackMove(
   return foundationFinishStart === null || stepIndex < foundationFinishStart;
 }
 
+/**
+ * Converts viewport-anchored card rectangles into the board's local coordinate
+ * space so the moving-card overlay follows the board when the page scrolls.
+ */
 export function movingCardGeometry(
   source: CardAnimationRect,
   destination: CardAnimationRect,
-  scrollX: number,
-  scrollY: number,
+  boardOrigin: BoardAnimationOrigin,
 ): MovingCardGeometry {
   const width = Math.max(1, source.width);
   const height = Math.max(1, source.height);
+  const sourceLeft = source.left - boardOrigin.left;
+  const sourceTop = source.top - boardOrigin.top;
+  const destinationLeft = destination.left - boardOrigin.left;
+  const destinationTop = destination.top - boardOrigin.top;
 
   return {
-    documentLeft: source.left + scrollX,
-    documentTop: source.top + scrollY,
+    boardLeft: sourceLeft,
+    boardTop: sourceTop,
     width,
     height,
-    translateX: destination.left - source.left,
-    translateY: destination.top - source.top,
+    translateX: destinationLeft - sourceLeft,
+    translateY: destinationTop - sourceTop,
     scaleX: Math.max(1, destination.width) / width,
     scaleY: Math.max(1, destination.height) / height,
   };

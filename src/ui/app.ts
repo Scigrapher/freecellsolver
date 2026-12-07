@@ -39,6 +39,7 @@ import {
   scaledPlaybackDuration,
   shouldHighlightPlaybackMove,
   type AnimationTimings,
+  type BoardAnimationOrigin,
   type CardAnimationRect,
   type ConfigurableAnimationTiming,
 } from "./card-animation";
@@ -2178,8 +2179,7 @@ export class FreeCellApp {
     const geometry = movingCardGeometry(
       sourceRect,
       destinationRect,
-      window.scrollX,
-      window.scrollY,
+      this.boardAnimationOrigin(),
     );
     return [
       {
@@ -2191,6 +2191,14 @@ export class FreeCellApp {
         filter: "drop-shadow(0 8px 12px rgba(22, 35, 30, .18))",
       },
     ];
+  }
+
+  private boardAnimationOrigin(): BoardAnimationOrigin {
+    const boardRect = this.board.getBoundingClientRect();
+    return {
+      left: boardRect.left + this.board.clientLeft,
+      top: boardRect.top + this.board.clientTop,
+    };
   }
 
   /**
@@ -2765,8 +2773,8 @@ export class FreeCellApp {
     const layer = document.createElement("div");
     layer.className = "card-animation-layer";
     layer.setAttribute("aria-hidden", "true");
-    document.body.append(layer);
     this.movingCardLayer = layer;
+    const boardOrigin = this.boardAnimationOrigin();
 
     const movingCards: Array<{
       code: string | null;
@@ -2778,13 +2786,12 @@ export class FreeCellApp {
       const geometry = movingCardGeometry(
         sourceRect,
         sourceRect,
-        window.scrollX,
-        window.scrollY,
+        boardOrigin,
       );
       const wrapper = document.createElement("div");
       wrapper.className = "card-animation-layer-card";
-      wrapper.style.left = `${geometry.documentLeft}px`;
-      wrapper.style.top = `${geometry.documentTop}px`;
+      wrapper.style.left = `${geometry.boardLeft}px`;
+      wrapper.style.top = `${geometry.boardTop}px`;
       wrapper.style.width = `${geometry.width}px`;
       wrapper.style.height = `${geometry.height}px`;
       wrapper.style.setProperty("--card-width", `${geometry.width}px`);
@@ -2813,8 +2820,10 @@ export class FreeCellApp {
     // Hide the moved cards in the post-move DOM itself. Applying the class
     // after renderBoard could let the browser paint them at their destination
     // for one frame before the overlay animation starts.
+    // renderBoard replaces the board's children, so attach the overlay afterward.
     this.currentState = destinationState;
     this.renderBoard(true, movingCardCodes);
+    this.board.append(layer);
 
     const animations: Promise<Animation>[] = [];
     movingCards.forEach(({ code, wrapper, sourceRect }, index) => {
@@ -2834,8 +2843,7 @@ export class FreeCellApp {
       const geometry = movingCardGeometry(
         sourceRect,
         newRect,
-        window.scrollX,
-        window.scrollY,
+        this.boardAnimationOrigin(),
       );
       if (
         Math.abs(dx) < 1 &&
