@@ -2,6 +2,8 @@ import { CARD_COUNT, RANK_LABELS, SUITS } from "../solver/cards";
 
 export const CARD_FACE_PROFILE_ENCODING = "int8-base64/v2";
 export const CARD_FACE_PROFILE_QUANTIZATION_SCALE = 16;
+export type CardFaceProfilePlatform = "uwp" | "ios";
+export type CardFaceProfileSize = "large" | "small";
 
 export interface CardFaceProfileLayout {
   rankSize: number;
@@ -36,6 +38,8 @@ export interface CardFaceProfileLayout {
 export interface EncodedCardFaceProfile {
   id: string;
   label: string;
+  platform?: CardFaceProfilePlatform;
+  size?: CardFaceProfileSize;
   cardAspectRatio: number;
   layout: CardFaceProfileLayout;
   suitIsRed: boolean[];
@@ -55,6 +59,8 @@ export interface CardFaceProfileData {
 export interface CardFaceProfile {
   id: string;
   label: string;
+  platform?: CardFaceProfilePlatform;
+  size?: CardFaceProfileSize;
   cardAspectRatio: number;
   layout: CardFaceProfileLayout;
   suitIsRed: readonly boolean[];
@@ -179,6 +185,20 @@ export function validateCardFaceProfileData(
       throw new Error(`Duplicate or empty card-face profile id "${profile.id}".`);
     }
     profileIds.add(profile.id);
+    if (
+      profile.platform !== undefined &&
+      profile.platform !== "uwp" &&
+      profile.platform !== "ios"
+    ) {
+      throw new Error(`Profile ${profile.id} has an invalid platform.`);
+    }
+    if (
+      profile.size !== undefined &&
+      profile.size !== "large" &&
+      profile.size !== "small"
+    ) {
+      throw new Error(`Profile ${profile.id} has an invalid size.`);
+    }
     validateLayout(profile);
     if (profile.suitIsRed.length !== SUITS.length) {
       throw new Error(`Profile ${profile.id} has an invalid suit color table.`);

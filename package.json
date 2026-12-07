@@ -10,6 +10,7 @@
     "benchmark": "tsx scripts/benchmark.ts",
     "benchmark:hash": "tsx scripts/hash-benchmark.ts",
     "benchmark:recognition": "tsx scripts/benchmark-screenshot-recognition.ts",
+    "benchmark:recognition:ios": "tsx scripts/benchmark-ios-recognition.ts",
     "generate:card-faces": "tsx scripts/generate-card-face-descriptors.ts",
     "test": "vitest run",
     "test:watch": "vitest",

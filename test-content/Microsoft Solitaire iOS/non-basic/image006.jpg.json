@@ -1,27 +1,27 @@
 {
-  "$schema": "../game-state-sidecar.schema.v1.json",
+  "$schema": "../../game-state-sidecar.schema.v1.json",
   "schemaVersion": "freecell-test-content-game-state/v1",
   "orientation": {
     "tableau": "top-to-bottom",
     "freeCells": "left-to-right",
     "foundations": "rank-ascending"
   },
-  "image": "Microsoft Solitaire iOS/image006.jpg",
+  "image": "Microsoft Solitaire iOS/non-basic/image006.jpg",
   "imageWidth": 2622,
   "imageHeight": 1206,
   "completeness": "complete",
   "representation": "standard-game-state",
   "tableauCounts": [
-    6,
+    5,
     8,
     7,
     7,
     0,
     6,
-    7,
-    4
+    10,
+    2
   ],
-  "notes": "Complete in-progress board. Portrait and landscape screenshots show the same position; foundations show only their exposed cards, with lower ranks reconstructed in rank order.",
+  "notes": "Complete in-progress board. Portrait and landscape screenshots show the same position; foundations show only their exposed cards, with lower ranks reconstructed in rank order. Tableau counts and order were visually verified against the screenshot and corrected: 6D moved from column 1 to column 7, and 7S/5C moved from column 8 to column 7.",
   "gameState": {
     "schemaVersion": "freecell-game-state/v1",
     "orientation": {
@@ -40,8 +40,7 @@
         "2H",
         "KS",
         "JC",
-        "JH",
-        "6D"
+        "JH"
       ],
       [
         "8S",
@@ -87,13 +86,14 @@
         "8C",
         "KC",
         "9S",
-        "8H"
+        "8H",
+        "7S",
+        "6D",
+        "5C"
       ],
       [
         "9D",
-        "6H",
-        "7S",
-        "5C"
+        "6H"
       ]
     ],
     "freeCells": [

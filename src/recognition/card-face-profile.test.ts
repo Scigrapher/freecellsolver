@@ -11,6 +11,7 @@ import {
   assertGeneratedProfileCoverage,
   getAllCardFaceProfiles,
   getCardFaceProfile,
+  getCardFaceProfilesForPlatformAndSize,
   resolveCardFaceProfiles,
 } from "./card-face-profiles";
 
@@ -35,12 +36,17 @@ describe("generated card-face profiles", () => {
   });
 
   it("exposes complete bundled profiles without reference images", () => {
-    expect(CARD_FACE_PROFILE_SUMMARIES).toContainEqual({
+    const defaultSummary = CARD_FACE_PROFILE_SUMMARIES.find(
+      (profile) => profile.id === DEFAULT_CARD_FACE_PROFILE_ID,
+    );
+    expect(defaultSummary).toMatchObject({
       id: DEFAULT_CARD_FACE_PROFILE_ID,
-      label: "Microsoft Solitaire Classic",
+      label: "Microsoft Solitaire UWP Large Classic",
+      platform: "uwp",
+      size: "large",
       cardCount: CARD_COUNT,
     });
-    expect(CARD_FACE_PROFILE_SUMMARIES).toHaveLength(19);
+    expect(CARD_FACE_PROFILE_SUMMARIES).toHaveLength(69);
     expect(
       CARD_FACE_PROFILE_SUMMARIES.every(
         (profile) => profile.cardCount === CARD_COUNT,
@@ -74,6 +80,20 @@ describe("generated card-face profiles", () => {
           profile.suitTemplates.length === SUITS.length &&
           profile.suitTemplates.every((templates) => templates.length > 0) &&
           profile.stripTemplates.length === CARD_COUNT,
+      ),
+    ).toBe(true);
+  });
+
+  it("keeps desktop profiles on UWP large assets", () => {
+    const desktopProfiles = getCardFaceProfilesForPlatformAndSize(
+      "uwp",
+      "large",
+    );
+    expect(desktopProfiles.length).toBeGreaterThan(0);
+    expect(
+      desktopProfiles.every(
+        (profile) =>
+          profile.platform === "uwp" && profile.size === "large",
       ),
     ).toBe(true);
   });

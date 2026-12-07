@@ -22,8 +22,16 @@ import {
   selectCardFaceProfile,
   type CardProfileSelectionSample,
 } from "./card-matcher";
-import { getAllCardFaceProfiles } from "./card-face-profiles";
+import {
+  getCardFaceProfilesForBoardSize,
+  getCardFaceProfilesForPlatformAndSize,
+  getAllCardFaceProfiles,
+} from "./card-face-profiles";
 import type { CardFaceProfile } from "./card-face-profile";
+import {
+  detectMobileBoardGeometry,
+  mobileBoardGeometryToBoardGeometry,
+} from "./mobile-board-geometry";
 import {
   analyzeFoundationCards,
   decodeBoard,
@@ -46,6 +54,12 @@ export interface ScreenshotRecognition {
   cardFaceProfile: {
     id: string;
     label: string;
+  };
+  boardProfile: {
+    id:
+      | "microsoft-solitaire-desktop"
+      | "microsoft-solitaire-mobile";
+    orientation: "desktop" | "portrait" | "landscape";
   };
   geometry: BoardGeometry;
   metrics: {
@@ -347,21 +361,94 @@ export function recognizeScreenshot(
     throw new Error("No card-face profiles are available.");
   }
   progress({ label: "Locating card positions", progress: 0.08 });
-  const detectedGeometry = detectBoardGeometry(image);
+  const mobileGeometry = detectMobileBoardGeometry(image);
+  const detectedGeometry = mobileGeometry
+    ? mobileBoardGeometryToBoardGeometry(mobileGeometry)
+    : detectBoardGeometry(image);
   if (!detectedGeometry) {
     throw new Error(
       "The screenshot does not contain a recognizable FreeCell board.",
     );
   }
   progress({ label: "Identifying the card theme", progress: 0.16 });
-  const selectedProfile =
-    profiles.length === 1
-      ? profiles[0]
-      : selectCardFaceProfile(
+  const isMobile =
+    detectedGeometry.profileId === "microsoft-solitaire-mobile";
+  const sizedProfiles = isMobile
+    ? getCardFaceProfilesForBoardSize("small")
+    : getCardFaceProfilesForPlatformAndSize("uwp", "large");
+  const matchingSizeProfiles = profiles.filter((profile) =>
+    sizedProfiles.some((candidate) => candidate.id === profile.id),
+  );
+  const profileCandidates =
+    matchingSizeProfiles.length > 0 ? matchingSizeProfiles : profiles;
+  let selectedProfile = profileCandidates[0];
+  if (profileCandidates.length > 1) {
+    const selectionSamples =
+      collectProfileSelectionSamples(detectedGeometry);
+    const selection = selectCardFaceProfile(
+      image,
+      selectionSamples,
+      profileCandidates,
+    );
+    selectedProfile = selection.profile;
+    // Several Microsoft themes share the same bright UWP rank/suit strip.
+    // Keep Classic as the deterministic mobile tie-breaker when it is
+    // effectively tied for the best descriptor score.
+    if (isMobile) {
+      const classic = profileCandidates.find(
+        (profile) => profile.id === "ms-uwp-small-classic",
+      );
+      const classicScore = selection.scores.find(
+        (score) => score.profile.id === classic?.id,
+      )?.score;
+      if (
+        classic &&
+        classicScore !== undefined &&
+        selection.score - classicScore <= 0.01
+      ) {
+        selectedProfile = classic;
+      }
+    }
+    if (!isMobile) {
+      const classic = profileCandidates.find(
+        (profile) => profile.id === "ms-classic",
+      );
+      if (classic && classic.id !== selection.profile.id) {
+        const comparison = selectCardFaceProfile(
           image,
-          collectProfileSelectionSamples(detectedGeometry),
-          profiles,
-        ).profile;
+          selectionSamples,
+          [classic, selection.profile],
+        );
+        const classicScore = comparison.scores.find(
+          (score) => score.profile.id === classic.id,
+        )?.score;
+        const selectedScore = comparison.scores.find(
+          (score) => score.profile.id === selection.profile.id,
+        )?.score;
+        if (
+          classicScore !== undefined &&
+          selectedScore !== undefined &&
+          selectedScore - classicScore <= 0.09
+        ) {
+          try {
+            return recognizeScreenshot(image, [classic], progress);
+          } catch (error) {
+            if (
+              error instanceof Error &&
+              error.message === CARD_FACE_NOT_RECOGNIZED_MESSAGE
+            ) {
+              return recognizeScreenshot(
+                image,
+                [selection.profile],
+                progress,
+              );
+            }
+            throw error;
+          }
+        }
+      }
+    }
+  }
   progress({ label: "Matching top-row cards", progress: 0.3 });
   const topNodes = matchTopNodes(image, detectedGeometry, selectedProfile);
   const foundation = analyzeFoundationCards(topNodes);
@@ -468,6 +555,12 @@ export function recognizeScreenshot(
     cardFaceProfile: {
       id: selectedProfile.id,
       label: selectedProfile.label,
+    },
+    boardProfile: {
+      id:
+        detectedGeometry.profileId ??
+        "microsoft-solitaire-desktop",
+      orientation: detectedGeometry.orientation ?? "desktop",
     },
     geometry,
     metrics: {

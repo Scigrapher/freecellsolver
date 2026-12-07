@@ -21,6 +21,12 @@ export interface TopCardBlob extends CardBlob {
 }
 
 export interface BoardGeometry {
+  profileId?:
+    | "microsoft-solitaire-desktop"
+    | "microsoft-solitaire-mobile";
+  orientation?: "desktop" | "portrait" | "landscape";
+  imageWidth?: number;
+  imageHeight?: number;
   cardWidth: number;
   cardHeight: number;
   tableauTop: number;
@@ -61,7 +67,7 @@ interface RawComponent {
   count: number;
 }
 
-type CardSurfaceMode = "light" | "all";
+export type CardSurfaceMode = "light" | "dark" | "all";
 
 function clamp(value: number, minimum: number, maximum: number): number {
   return Math.max(minimum, Math.min(maximum, value));
@@ -103,6 +109,12 @@ function cardFacePixel(
     // that surface instead of accepting every non-green pixel keeps scenery,
     // foliage, rock, and UI chrome from joining card columns across the board.
     return saturation <= 52 && luma >= 145;
+  }
+  if (mode === "dark") {
+    // Dark themes use near-black card bodies on a pure-black app background.
+    // The small luma floor keeps the background out while accepting card
+    // borders, faces, and their bright rank/suit glyphs.
+    return saturation <= 80 && luma >= 8;
   }
   if (saturation < 64 && (luma > 120 || luma < 95)) {
     return true;
@@ -301,6 +313,20 @@ function refineComponent(
   };
 }
 
+export function detectCardSurfaceBlobs(
+  image: RgbaImage,
+  mode: CardSurfaceMode = "light",
+): CardBlob[] {
+  const coarse = buildCoarseMask(image, mode);
+  const opened = erode(coarse.mask, coarse.width, coarse.height);
+  const closed = dilate(opened, coarse.width, coarse.height, 2);
+  return findComponents(closed, coarse.width, coarse.height)
+    .map((component) =>
+      refineComponent(component, coarse.mask, coarse.width, coarse.scale),
+    )
+    .filter((blob): blob is CardBlob => blob !== null);
+}
+
 function findMajorCardBlobs(
   blobs: readonly CardBlob[],
   imageWidth: number,
@@ -458,7 +484,7 @@ function detectColumnStack(
   };
 }
 
-function detectCardColumnSpan(
+export function detectCardColumnSpan(
   image: RgbaImage,
   x: number,
   top: number,
@@ -1010,6 +1036,10 @@ function detectBoardGeometryForMode(
     );
   }
   return {
+    profileId: "microsoft-solitaire-desktop",
+    orientation: "desktop",
+    imageWidth: image.width,
+    imageHeight: image.height,
     cardWidth,
     cardHeight,
     tableauTop,

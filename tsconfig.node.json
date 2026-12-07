@@ -22,6 +22,7 @@
     "src/recognition/card-face-profile.ts",
     "src/recognition/card-face-profiles.ts",
     "src/recognition/card-matcher.ts",
+    "src/recognition/mobile-board-geometry.ts",
     "src/recognition/profiles/*.json",
     "src/recognition/decode-board.ts",
     "src/recognition/recognize-screenshot.ts",

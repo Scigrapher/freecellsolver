@@ -7,6 +7,8 @@ import {
   validateCardFaceProfileData,
   type CardFaceProfile,
   type CardFaceProfileData,
+  type CardFaceProfilePlatform,
+  type CardFaceProfileSize,
   type EncodedCardFaceProfile,
 } from "./card-face-profile";
 
@@ -22,6 +24,8 @@ export const DEFAULT_CARD_FACE_PROFILE_ID = data.defaultProfileId;
 export interface CardFaceProfileSummary {
   id: string;
   label: string;
+  platform?: CardFaceProfilePlatform;
+  size?: CardFaceProfileSize;
   cardCount: number;
 }
 
@@ -29,6 +33,8 @@ export const CARD_FACE_PROFILE_SUMMARIES: readonly CardFaceProfileSummary[] =
   data.profiles.map((profile) => ({
     id: profile.id,
     label: profile.label,
+    platform: profile.platform,
+    size: profile.size,
     cardCount: profile.stripTemplates.length,
   }));
 
@@ -54,6 +60,29 @@ export function getAllCardFaceProfiles(): readonly CardFaceProfile[] {
   return data.profiles.map((profile) => getCardFaceProfile(profile.id));
 }
 
+export function getCardFaceProfilesForBoardSize(
+  size: CardFaceProfileSize,
+): readonly CardFaceProfile[] {
+  const profiles = data.profiles
+    .filter((profile) => (profile.size ?? "large") === size)
+    .map((profile) => getCardFaceProfile(profile.id));
+  return profiles.length > 0 ? profiles : getAllCardFaceProfiles();
+}
+
+export function getCardFaceProfilesForPlatformAndSize(
+  platform: CardFaceProfilePlatform,
+  size: CardFaceProfileSize,
+): readonly CardFaceProfile[] {
+  const profiles = data.profiles
+    .filter(
+      (profile) =>
+        profile.platform === platform &&
+        (profile.size ?? "large") === size,
+    )
+    .map((profile) => getCardFaceProfile(profile.id));
+  return profiles.length > 0 ? profiles : getAllCardFaceProfiles();
+}
+
 /**
  * An explicit id forces one profile. Omitting it keeps theme
  * auto-detection enabled across every bundled Microsoft Solitaire face.
@@ -75,6 +104,8 @@ function decodeProfile(
   return {
     id: profile.id,
     label: profile.label,
+    platform: profile.platform,
+    size: profile.size,
     cardAspectRatio: profile.cardAspectRatio,
     layout: profile.layout,
     suitIsRed: [...profile.suitIsRed],
