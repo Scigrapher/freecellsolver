@@ -505,3 +505,13 @@ before choosing a solution, so it is usually much slower than the default
 weighted search.
 
 The current move set follows standard FreeCell restrictions: foundation cards are permanent, a move from an empty tableau column or an empty column reshuffle is considered a transposition, and supermove capacity is based on available free cells and empty columns.
+
+## License
+
+Unless otherwise noted, this project is licensed under the MIT License. See
+[`LICENSE`](LICENSE) for the full text.
+
+The bundled DM Sans, DM Mono, and Playfair Display fonts remain under the SIL
+Open Font License 1.1; see [`public/fonts/OFL.txt`](public/fonts/OFL.txt).
+Third-party dependency attribution and licensing information is in
+[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
